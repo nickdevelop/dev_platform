@@ -220,6 +220,3 @@ func TestBackgroundReconcilerClearsStaleRunningTurns(t *testing.T) {
 	// 优雅关闭服务
 	env.svc.Close()
 }
-
-
-

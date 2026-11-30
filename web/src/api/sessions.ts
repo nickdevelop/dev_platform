@@ -13,6 +13,9 @@ import type { ImageAttachment, MessageModel, MessageUsage } from './messageTypes
 export type { BackendId, Capabilities } from './agents'
 export type { ImageAttachment, ImageMediaType, MessageModel, MessageUsage } from './messageTypes'
 
+// Mirrors the AgentSession kind enum: single-agent session or collaborative team session.
+export type SessionKind = 'agent' | 'collab'
+
 // Mirrors the AgentSession status enum.
 export type SessionStatus = 'active' | 'stopped' | 'disconnected'
 
@@ -24,6 +27,7 @@ export type TurnState = 'idle' | 'running'
 export interface AgentSession {
   id: string
   projectId: number
+  kind?: SessionKind
   backend: BackendId
   instanceId: string
   nativeSessionId: string

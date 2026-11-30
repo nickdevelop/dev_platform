@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ProjectSettingsView from '../features/projects/ProjectSettingsView.vue'
+import { ElMessageBox } from 'element-plus'
+import ProjectSettingsDialog from '../features/projects/ProjectSettingsDialog.vue'
 import { useProjectsStore } from '../stores/projects'
 import { installTestCSRF } from './csrf-fixture'
 import type { ProjectWorktree } from '../api/worktrees'
@@ -31,14 +32,14 @@ function jsonResponse(body: unknown, status = 200): Response {
   return { status, json: async () => body } as Response
 }
 
-function mountView() {
-  return mount(ProjectSettingsView, {
-    props: { projectId: 1 },
+function mountDialog() {
+  return mount(ProjectSettingsDialog, {
+    props: { projectId: 1, visible: true },
     attachTo: document.body,
   })
 }
 
-describe('ProjectSettingsView', () => {
+describe('ProjectSettingsDialog', () => {
   let worktrees: ProjectWorktree[]
 
   beforeEach(() => {
@@ -51,6 +52,7 @@ describe('ProjectSettingsView', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
     document.body.innerHTML = ''
   })
@@ -70,6 +72,9 @@ describe('ProjectSettingsView', () => {
         }
         if (url.endsWith('/api/projects/1/git/branches')) {
           return jsonResponse({ branches: ['main', 'develop'], current: 'main' })
+        }
+        if (url.endsWith('/api/projects/1/git/commits?limit=20')) {
+          return jsonResponse({ commits: [] })
         }
         if (url.endsWith('/api/projects/1/worktrees') && method === 'GET') {
           return jsonResponse({ worktrees })
@@ -101,32 +106,33 @@ describe('ProjectSettingsView', () => {
   it('shows the project identity and saves a display name', async () => {
     const calls = stubApi()
     const projects = useProjectsStore()
-    const wrapper = mountView()
+    const wrapper = mountDialog()
     await flushPromises()
 
-    expect(wrapper.find('h1').text()).toBe('alpha')
+    expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('/data/projects/alpha')
     expect(wrapper.find('[data-test="project-settings-git-status"]').text()).toContain('main')
 
-    await wrapper.find('#project-display-name').setValue('alpha-renamed')
-    await wrapper.find('form').trigger('submit')
+    await wrapper.find('#project-name-input').setValue('alpha-renamed')
+    const saveBtn = wrapper.findAll('button').find((b) => b.text().trim() === '保存')
+    expect(saveBtn).toBeDefined()
+    await saveBtn!.trigger('click')
     await flushPromises()
 
     const save = calls.find((call) => call.url.endsWith('/api/projects/1/name'))
     expect(save?.method).toBe('POST')
     expect(save?.body).toEqual({ name: 'alpha-renamed' })
     expect(projects.byId(1)?.name).toBe('alpha-renamed')
-    expect(wrapper.text()).toContain('已保存')
   })
 
   it('creates a worktree and renders it in the list', async () => {
     const calls = stubApi()
-    const wrapper = mountView()
+    const wrapper = mountDialog()
     await flushPromises()
 
     expect(wrapper.find('[data-test="worktree-empty"]').exists()).toBe(true)
-    await wrapper.find('#worktree-branch').setValue('feature/login')
-    await wrapper.find('[data-test="worktree-create-form"]').trigger('submit')
+    await wrapper.find('#wt-branch-input').setValue('feature/login')
+    await wrapper.find('[data-test="worktree-create-btn"]').trigger('click')
     await flushPromises()
 
     const create = calls.find((call) => call.url.endsWith('/api/projects/1/worktrees') && call.method === 'POST')
@@ -139,18 +145,22 @@ describe('ProjectSettingsView', () => {
 
   it('creates a worktree based on commit id and renders it', async () => {
     const calls = stubApi()
-    const wrapper = mountView()
+    const wrapper = mountDialog()
     await flushPromises()
 
     // Switch to commit mode
-    await wrapper.find('[data-test="base-type-commit"]').trigger('click')
+    const commitRadio = wrapper.find('[data-test="base-type-commit"] input')
+    if (commitRadio.exists()) {
+      await commitRadio.setValue(true)
+    } else {
+      await wrapper.find('[data-test="base-type-commit"]').trigger('click')
+    }
     await flushPromises()
 
     expect(wrapper.find('[data-test="worktree-commit-input"]').exists()).toBe(true)
 
-    // Fill in commit hash
-    await wrapper.find('#worktree-commit').setValue('7a3f8c123456')
-    await wrapper.find('[data-test="worktree-create-form"]').trigger('submit')
+    await wrapper.find('#wt-commit-input').setValue('7a3f8c123456')
+    await wrapper.find('[data-test="worktree-create-btn"]').trigger('click')
     await flushPromises()
 
     const create = calls.find((call) => call.url.endsWith('/api/projects/1/worktrees') && call.method === 'POST')
@@ -165,28 +175,27 @@ describe('ProjectSettingsView', () => {
   it('removes a worktree after confirmation', async () => {
     worktrees = [worktree()]
     const calls = stubApi()
-    const wrapper = mountView()
+    const confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as any)
+    const wrapper = mountDialog()
     await flushPromises()
 
     await wrapper.find('[data-test="worktree-remove-btn"]').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('会被停止')
-    await wrapper.find('[data-test="worktree-remove-confirm"]').trigger('click')
-    await flushPromises()
 
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
     const remove = calls.find((call) => call.method === 'DELETE')
     expect(remove?.url).toBe('/api/projects/1/worktrees/5')
     expect(wrapper.findAll('[data-test="worktree-row"]')).toHaveLength(0)
   })
 
-  it('explains a non-git project instead of offering a worktree form', async () => {
+  it('hides git worktree section for a non-git project', async () => {
     const projects = useProjectsStore()
     projects.projects = [{ ...project, isGit: false }]
     stubApi()
-    const wrapper = mountView()
+    const wrapper = mountDialog()
     await flushPromises()
 
-    expect(wrapper.find('[data-test="worktree-not-git"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="worktree-create-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="project-settings-git-status"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="worktree-create-btn"]').exists()).toBe(false)
   })
 })

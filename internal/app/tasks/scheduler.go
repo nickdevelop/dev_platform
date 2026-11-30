@@ -229,6 +229,8 @@ type Scheduler struct {
 	stopCh   chan struct{}
 	sem      chan struct{}
 	wg       sync.WaitGroup
+	mu       sync.Mutex
+	inFlight map[uint]struct{}
 }
 
 // NewScheduler creates a task scheduler.
@@ -241,6 +243,7 @@ func NewScheduler(svc *Service, checkInterval time.Duration) *Scheduler {
 		interval: checkInterval,
 		stopCh:   make(chan struct{}),
 		sem:      make(chan struct{}, maxConcurrentTasks),
+		inFlight: make(map[uint]struct{}),
 	}
 }
 
@@ -286,13 +289,18 @@ func (s *Scheduler) tick(now time.Time) {
 
 	for _, task := range tasks {
 		t := task
+		if !s.claimTask(t.ID) {
+			continue
+		}
 		select {
 		case <-s.stopCh:
+			s.releaseTask(t.ID)
 			return
 		case s.sem <- struct{}{}:
 			s.wg.Add(1)
 			go func() {
 				defer func() {
+					s.releaseTask(t.ID)
 					<-s.sem
 					s.wg.Done()
 				}()
@@ -300,6 +308,25 @@ func (s *Scheduler) tick(now time.Time) {
 			}()
 		}
 	}
+}
+
+func (s *Scheduler) claimTask(taskID uint) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.inFlight == nil {
+		s.inFlight = make(map[uint]struct{})
+	}
+	if _, busy := s.inFlight[taskID]; busy {
+		return false
+	}
+	s.inFlight[taskID] = struct{}{}
+	return true
+}
+
+func (s *Scheduler) releaseTask(taskID uint) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.inFlight, taskID)
 }
 
 func (s *Scheduler) dispatch(t Task, now time.Time) {

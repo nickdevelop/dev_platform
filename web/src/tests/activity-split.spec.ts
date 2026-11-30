@@ -4,7 +4,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { ElMessageBox } from 'element-plus'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import MessageView from '../features/chat/rendering/MessageView.vue'
 import SessionChatPanel from '../features/chat/SessionChatPanel.vue'
@@ -12,9 +11,6 @@ import { useAgentsStore } from '../stores/agents'
 import { useSessionsStore, type ChatEntry } from '../stores/sessions'
 import { clearModelCache } from '../shared/modelCache'
 import type { AgentSession, Capabilities } from '../api/sessions'
-import * as filesApi from '../api/files'
-import FileSidebar from '../features/files/FileSidebar.vue'
-import FileViewer from '../features/files/FileViewer.vue'
 import { installTestCSRF } from './csrf-fixture'
 
 function capabilities(overrides: Partial<Capabilities> = {}): Capabilities {
@@ -477,7 +473,7 @@ describe('split message/activity log', () => {
   })
 })
 
-describe('activity pane floating button and in-tab popup', () => {
+describe('conversation message isolation and flat activity rendering', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     FakeEventSource.instances = []
@@ -504,58 +500,7 @@ describe('activity pane floating button and in-tab popup', () => {
     return wrapper
   }
 
-  it('defaults to collapsed with right-side trigger and collapsed preview state', async () => {
-    const wrapper = await mountPanel()
-    expect(wrapper.find('[data-test="conversation-scroll"]').exists()).toBe(true)
-    // The message composer is in the message column.
-    expect(wrapper.find('.message-column form.send').exists()).toBe(true)
-    // The activity pane is hidden by default and represented by the right trigger.
-    expect(wrapper.find('[data-test="activity-pane"]').exists()).toBe(false)
-    const toggleBtn = wrapper.find('[data-test="toggle-preview-btn"]')
-    expect(toggleBtn.exists()).toBe(true)
-    expect(toggleBtn.attributes('aria-pressed')).toBe('false')
-    expect(toggleBtn.attributes('title')).toBe('展开预览面板')
-    // Bulky right rail has been removed in favor of top-bar layout button and clean collapsed edge
-    expect(wrapper.find('[data-test="chat-side-rail-right"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="chat-side-rail-left"]').exists()).toBe(false)
-  })
-
-  it('opens in-tab popup on preview button click and persists expanded choice', async () => {
-    const wrapper = await mountPanel()
-    const toggleBtn = wrapper.find('[data-test="toggle-preview-btn"]')
-    expect(toggleBtn.exists()).toBe(true)
-
-    await toggleBtn.trigger('click')
-    expect(wrapper.find('[data-test="activity-pane"]').exists()).toBe(true)
-    // The workspace pane shows the permanent file tree tab and file tree view by default
-    expect(wrapper.find('[data-test="tab-filetree"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="filetree-drawer"]').exists()).toBe(true)
-    expect(localStorage.getItem('dev-platform-activity-pane-v1')).toBe('expanded')
-  })
-
-  it('has no self collapse button in preview pane and ignores Escape, leaving it open', async () => {
-    const wrapper = await mountPanel()
-    await wrapper.find('[data-test="toggle-preview-btn"]').trigger('click')
-    expect(wrapper.find('[data-test="activity-pane"]').exists()).toBe(true)
-
-    // Verify preview pane header does not contain legacy activity-hide button
-    expect(wrapper.find('[data-test="activity-hide"]').exists()).toBe(false)
-
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-    await flushPromises()
-
-    expect(wrapper.find('[data-test="activity-pane"]').exists()).toBe(true)
-    expect(localStorage.getItem('dev-platform-activity-pane-v1')).toBe('expanded')
-  })
-
-  it('starts expanded when stored choice says so', async () => {
-    localStorage.setItem('dev-platform-activity-pane-v1', 'expanded')
-    const wrapper = await mountPanel()
-    expect(wrapper.find('[data-test="activity-pane"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="activity-hide"]').exists()).toBe(false)
-  })
-
-  it('keeps conversation area clean without thinking and tool calls, restoring the 链路 tab', async () => {
+  it('keeps conversation area clean without thinking and tool calls', async () => {
     const sessionsStore = useSessionsStore()
     const wrapper = await mountPanel()
 
@@ -572,273 +517,6 @@ describe('activity pane floating button and in-tab popup', () => {
     expect(conversationArea.text()).toContain('hi')
     expect(conversationArea.text()).not.toContain('thinking...')
     expect(conversationArea.text()).not.toContain('call')
-
-    // The preview pane does not show thinking/tool activity pane, and displays file tree tab
-    await wrapper.find('[data-test="toggle-preview-btn"]').trigger('click')
-    const pane = wrapper.find('[data-test="activity-pane"]')
-    expect(pane.find('.activity-title').exists()).toBe(false)
-    expect(pane.find('[data-test="tab-activity"]').exists()).toBe(false)
-    expect(pane.find('[data-test="tab-filetree"]').exists()).toBe(true)
-  })
-})
-
-describe('three-column chat layout with preview tabs and file tree drawer', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
-    FakeEventSource.instances = []
-    vi.stubGlobal('EventSource', FakeEventSource)
-    localStorage.clear()
-    const agents = useAgentsStore()
-    vi.spyOn(agents, 'loadBackends').mockResolvedValue(undefined as never)
-    vi.spyOn(agents, 'loadInstances').mockResolvedValue(undefined as never)
-    vi.spyOn(filesApi, 'getFileTree').mockResolvedValue([
-      { name: 'main.go', path: 'src/main.go', isDir: false },
-      { name: 'README.md', path: 'README.md', isDir: false },
-    ])
-    vi.spyOn(filesApi, 'getGitStatus').mockResolvedValue([])
-    vi.spyOn(filesApi, 'getFileContent').mockImplementation(async (_pid, path) => ({
-      path,
-      size: 100,
-      lines: 10,
-      mimeType: 'text/plain',
-      isBinary: false,
-      content: `content of ${path}`,
-    }))
-  })
-
-  afterEach(() => {
-    useSessionsStore().unsubscribeAll()
-    clearModelCache()
-    vi.unstubAllGlobals()
-  })
-
-  async function mountPanel() {
-    stubSessionList([session('sess-1')])
-    const wrapper = mount(SessionChatPanel, {
-      props: { projectId: 1, sessionId: 'sess-1' },
-      global: { plugins: [testRouter()] },
-    })
-    await flushPromises()
-    return wrapper
-  }
-
-  it('renders the message column and unified workspace pane with file tree as a permanent tab', async () => {
-    localStorage.setItem('dev-platform-activity-pane-v1', 'expanded')
-    const wrapper = await mountPanel()
-
-    // Bulky side rail is completely eliminated
-    expect(wrapper.find('[data-test="chat-side-rail-left"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="chat-side-rail-right"]').exists()).toBe(false)
-
-    // 1st column: message area
-    expect(wrapper.find('.message-column').exists()).toBe(true)
-
-    // 2nd column: unified workspace pane
-    const preview = wrapper.find('[data-test="activity-pane"]')
-    expect(preview.exists()).toBe(true)
-
-    // No activity tab; permanent file tree tab is shown by default
-    expect(preview.find('[data-test="tab-activity"]').exists()).toBe(false)
-    const filetreeTab = preview.find('[data-test="tab-filetree"]')
-    expect(filetreeTab.exists()).toBe(true)
-    expect(filetreeTab.classes()).toContain('is-active')
-    expect(filetreeTab.text()).toContain('工作区文件')
-
-    // File tree drawer view is visible when file tree tab is active
-    const filetree = preview.find('[data-test="filetree-drawer"]')
-    expect(filetree.exists()).toBe(true)
-    expect(filetree.isVisible()).toBe(true)
-    expect(filetree.text()).toContain('所有文件')
-  })
-
-  it('opens a file as a preview tab when selected in the file tree and auto-expands preview if collapsed', async () => {
-    localStorage.setItem('dev-platform-activity-pane-v1', 'expanded')
-    const wrapper = await mountPanel()
-
-    expect(wrapper.find('[data-test="activity-pane"]').exists()).toBe(true)
-
-    // Select a file from file sidebar
-    const sidebar = wrapper.findComponent(FileSidebar)
-    expect(sidebar.exists()).toBe(true)
-    sidebar.vm.$emit('select', 'src/main.go')
-    await flushPromises()
-
-    // Preview pane has active file tab
-    const preview = wrapper.find('[data-test="activity-pane"]')
-    expect(preview.exists()).toBe(true)
-
-    // A file tab should be created and activated
-    const fileTabs = preview.findAll('[data-test="tab-file"]')
-    expect(fileTabs.length).toBe(1)
-    expect(fileTabs[0].text()).toContain('main.go')
-    expect(fileTabs[0].classes()).toContain('is-active')
-
-    // FileViewer is mounted for the active file
-    const viewer = preview.findComponent(FileViewer)
-    expect(viewer.exists()).toBe(true)
-    expect(viewer.props('activePath')).toBe('src/main.go')
-    await vi.waitFor(() => expect(viewer.find('.empty-state').exists()).toBe(false))
-    expect(viewer.text()).toContain('content of src/main.go')
-  })
-
-  it('switches between file tabs and falls back to file tree tab when all tabs are closed', async () => {
-    localStorage.setItem('dev-platform-activity-pane-v1', 'expanded')
-    const wrapper = await mountPanel()
-    const sidebar = wrapper.findComponent(FileSidebar)
-
-    // Open two files
-    sidebar.vm.$emit('select', 'src/main.go')
-    await flushPromises()
-    sidebar.vm.$emit('select', 'README.md')
-    await flushPromises()
-
-    const preview = wrapper.find('[data-test="activity-pane"]')
-    let fileTabs = preview.findAll('[data-test="tab-file"]')
-    expect(fileTabs.length).toBe(2)
-    expect(fileTabs[1].classes()).toContain('is-active') // README.md is active
-
-    // Switch to main.go tab
-    await fileTabs[0].trigger('click')
-    expect(fileTabs[0].classes()).toContain('is-active')
-
-    // Close main.go tab
-    const closeMainBtn = fileTabs[0].find('[data-test="close-file-tab"]')
-    await closeMainBtn.trigger('click')
-    await flushPromises()
-
-    // Remaining file tab is README.md and becomes active
-    fileTabs = preview.findAll('[data-test="tab-file"]')
-    expect(fileTabs.length).toBe(1)
-    expect(fileTabs[0].text()).toContain('README.md')
-    expect(fileTabs[0].classes()).toContain('is-active')
-
-    // Close README.md tab -> falls back to file tree tab
-    const closeReadmeBtn = fileTabs[0].find('[data-test="close-file-tab"]')
-    await closeReadmeBtn.trigger('click')
-    await flushPromises()
-
-    expect(preview.findAll('[data-test="tab-file"]').length).toBe(0)
-    const filetreeTab = preview.find('[data-test="tab-filetree"]')
-    expect(filetreeTab.classes()).toContain('is-active')
-    expect(preview.find('[data-test="filetree-drawer"]').isVisible()).toBe(true)
-  })
-
-  it('closing a dirty file tab asks for confirmation before discarding', async () => {
-    const confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue(new Error('cancel'))
-    localStorage.setItem('dev-platform-activity-pane-v1', 'expanded')
-    const wrapper = await mountPanel()
-    const sidebar = wrapper.findComponent(FileSidebar)
-
-    sidebar.vm.$emit('select', 'src/main.go')
-    await flushPromises()
-
-    const preview = wrapper.find('[data-test="activity-pane"]')
-    // Mark the open file as dirty through the viewer's dirty-change event
-    preview.findComponent(FileViewer).vm.$emit('dirty-change', 'src/main.go', true)
-    await flushPromises()
-    expect(preview.find('[data-test="tab-dirty-dot"]').exists()).toBe(true)
-
-    // Cancel the discard confirmation → tab stays open
-    await preview.find('[data-test="close-file-tab"]').trigger('click')
-    await flushPromises()
-    expect(confirmSpy).toHaveBeenCalled()
-    expect(preview.findAll('[data-test="tab-file"]').length).toBe(1)
-
-    // Confirm the discard → tab closes
-    confirmSpy.mockReset()
-    confirmSpy.mockResolvedValue('confirm' as never)
-    await preview.find('[data-test="close-file-tab"]').trigger('click')
-    await flushPromises()
-    expect(preview.findAll('[data-test="tab-file"]').length).toBe(0)
-
-    confirmSpy.mockRestore()
-  })
-
-  it('switches between file tree tab and opened file tab seamlessly', async () => {
-    localStorage.setItem('dev-platform-activity-pane-v1', 'expanded')
-    const wrapper = await mountPanel()
-    const sidebar = wrapper.findComponent(FileSidebar)
-
-    // Open file
-    sidebar.vm.$emit('select', 'src/main.go')
-    await flushPromises()
-
-    const preview = wrapper.find('[data-test="activity-pane"]')
-    const fileTab = preview.find('[data-test="tab-file"]')
-    const filetreeTab = preview.find('[data-test="tab-filetree"]')
-    expect(fileTab.classes()).toContain('is-active')
-    expect(filetreeTab.classes()).not.toContain('is-active')
-
-    // Click file tree tab to switch back to file tree
-    await filetreeTab.trigger('click')
-    expect(filetreeTab.classes()).toContain('is-active')
-    expect(fileTab.classes()).not.toContain('is-active')
-    expect(preview.find('[data-test="filetree-drawer"]').isVisible()).toBe(true)
-
-    // Click file tab to return to preview
-    await fileTab.trigger('click')
-    expect(fileTab.classes()).toContain('is-active')
-    expect(filetreeTab.classes()).not.toContain('is-active')
-  })
-
-  it('supports closing preview pane via head close button', async () => {
-    localStorage.setItem('dev-platform-activity-pane-v1', 'expanded')
-    const wrapper = await mountPanel()
-
-    const preview = wrapper.find('[data-test="activity-pane"]')
-    expect(preview.exists()).toBe(true)
-
-    // Collapse preview pane via head close button
-    const closeBtn = preview.find('[data-test="close-preview-pane-btn"]')
-    expect(closeBtn.exists()).toBe(true)
-    await closeBtn.trigger('click')
-    await flushPromises()
-
-    expect(wrapper.find('[data-test="activity-pane"]').exists()).toBe(false)
-    expect(localStorage.getItem('dev-platform-activity-pane-v1')).toBe('collapsed')
-  })
-
-  it('supports resizing preview pane width via resizer handle and persists width', async () => {
-    localStorage.setItem('dev-platform-activity-pane-v1', 'expanded')
-    localStorage.setItem('dev-platform-preview-width-v1', '460')
-    const wrapper = await mountPanel()
-
-    const preview = wrapper.find('[data-test="activity-pane"]')
-    expect(preview.exists()).toBe(true)
-    const resizer = preview.find('[data-test="preview-resizer"]')
-    expect(resizer.exists()).toBe(true)
-
-    // Trigger mousedown on resizer
-    await resizer.trigger('mousedown', { button: 0, clientX: 500 })
-
-    // Simulate drag mousemove (clientX from 500 to 450 -> delta = 50px wider)
-    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 450 }))
-    await flushPromises()
-
-    // Trigger mouseup
-    window.dispatchEvent(new MouseEvent('mouseup'))
-    await flushPromises()
-
-    expect(localStorage.getItem('dev-platform-preview-width-v1')).toBe('510')
-  })
-
-  it('keeps chat-header inside message-column and places preview and file tree in unified workspace without right rail', async () => {
-    localStorage.setItem('dev-platform-activity-pane-v1', 'expanded')
-    const wrapper = await mountPanel()
-
-    const split = wrapper.find('[data-test="conversation-split"]')
-    expect(split.exists()).toBe(true)
-
-    // chat-header is inside message-column, matching the main chat column width
-    const msgColumn = split.find('.message-column')
-    expect(msgColumn.exists()).toBe(true)
-    const header = msgColumn.find('.chat-header')
-    expect(header.exists()).toBe(true)
-
-    // Workspace pane is a sibling of message-column inside the split; rail is completely removed
-    expect(split.find('[data-test="activity-pane"]').exists()).toBe(true)
-    expect(split.find('[data-test="filetree-drawer"]').exists()).toBe(true)
-    expect(split.find('[data-test="chat-side-rail-right"]').exists()).toBe(false)
   })
 
   it('renders thinking and tools as flat detail blocks with full arguments', async () => {

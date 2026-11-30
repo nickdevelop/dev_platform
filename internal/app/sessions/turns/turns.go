@@ -205,5 +205,3 @@ func (t *Tracker) RunningSessions() []RunningSession {
 	}
 	return running
 }
-
-

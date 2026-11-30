@@ -2,15 +2,45 @@ package projects
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"devplatform/internal/app/paths"
 )
+
+const transferIdleTimeout = 60 * time.Second
+
+// deadlineReadCloser advances the connection read deadline before each chunk read
+// so large uploads (up to 1 GiB) are not killed by the server's fixed ReadTimeout
+// while stalled clients still time out.
+type deadlineReadCloser struct {
+	rc *http.ResponseController
+	io.ReadCloser
+}
+
+func (d *deadlineReadCloser) Read(p []byte) (int, error) {
+	_ = d.rc.SetReadDeadline(time.Now().Add(transferIdleTimeout))
+	return d.ReadCloser.Read(p)
+}
+
+// deadlineWriteAdvancer advances the connection write deadline on each chunk read
+// before DataFromReader writes it, protecting large file downloads/previews from
+// the server's fixed WriteTimeout.
+type deadlineWriteAdvancer struct {
+	rc *http.ResponseController
+	io.ReadCloser
+}
+
+func (d *deadlineWriteAdvancer) Read(p []byte) (int, error) {
+	_ = d.rc.SetWriteDeadline(time.Now().Add(transferIdleTimeout))
+	return d.ReadCloser.Read(p)
+}
 
 // RegisterRoutes registers the project management routes under r. The caller
 // must protect r with session authentication (auth.RequireSession); CSRF
@@ -588,7 +618,9 @@ func (s *Service) handleFileRaw(c *gin.Context) {
 		return
 	}
 	defer reader.Close()
-	c.DataFromReader(http.StatusOK, size, mimeType, reader, nil)
+	rc := http.NewResponseController(c.Writer)
+	_ = rc.SetWriteDeadline(time.Now().Add(transferIdleTimeout))
+	c.DataFromReader(http.StatusOK, size, mimeType, &deadlineWriteAdvancer{rc: rc, ReadCloser: reader}, nil)
 }
 
 // handleFileDownload streams the file content with attachment disposition for browser downloading.
@@ -613,9 +645,11 @@ func (s *Service) handleFileDownload(c *gin.Context) {
 	}
 	defer reader.Close()
 
+	rc := http.NewResponseController(c.Writer)
+	_ = rc.SetWriteDeadline(time.Now().Add(transferIdleTimeout))
 	filename := filepath.Base(filepath.Clean(filePath))
 	c.Header("Content-Disposition", "attachment; filename="+strconv.Quote(filename))
-	c.DataFromReader(http.StatusOK, size, mimeType, reader, nil)
+	c.DataFromReader(http.StatusOK, size, mimeType, &deadlineWriteAdvancer{rc: rc, ReadCloser: reader}, nil)
 }
 
 // handleFileUpload receives multipart file uploads and writes them into the project.
@@ -629,6 +663,13 @@ func (s *Service) handleFileUpload(c *gin.Context) {
 		return
 	}
 	targetDir := c.Query("path")
+
+	rc := http.NewResponseController(c.Writer)
+	_ = rc.SetReadDeadline(time.Now().Add(transferIdleTimeout))
+	_ = rc.SetWriteDeadline(time.Now().Add(transferIdleTimeout))
+	if c.Request.Body != nil {
+		c.Request.Body = &deadlineReadCloser{rc: rc, ReadCloser: c.Request.Body}
+	}
 
 	form, err := c.MultipartForm()
 	if err != nil {
@@ -751,10 +792,12 @@ func (s *Service) handlePreviewFile(c *gin.Context) {
 	}
 	defer reader.Close()
 
+	rc := http.NewResponseController(c.Writer)
+	_ = rc.SetWriteDeadline(time.Now().Add(transferIdleTimeout))
 	// Enforce CSP sandbox and prevent MIME-sniffing
 	c.Header("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-modals;")
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.DataFromReader(http.StatusOK, size, mimeType, reader, nil)
+	c.DataFromReader(http.StatusOK, size, mimeType, &deadlineWriteAdvancer{rc: rc, ReadCloser: reader}, nil)
 }
 
 // handleGitStatus returns the list of changed files in the git workspace (or a specific commit).

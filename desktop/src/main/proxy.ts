@@ -124,12 +124,18 @@ export class DesktopProxy {
     })
   }
 
-  private getTarget(): { host: string; port: number; isHttps: boolean; basePath: string } | null {
+  private getTarget(): {
+    host: string
+    port: number
+    isHttps: boolean
+    basePath: string
+    allowInsecureTls: boolean
+  } | null {
     const active = this.connectionStore.getActiveConnection()
     if (active.type === 'local') {
       const localPort = this.serviceManager.getPort()
       if (!localPort) return null
-      return { host: '127.0.0.1', port: localPort, isHttps: false, basePath: '' }
+      return { host: '127.0.0.1', port: localPort, isHttps: false, basePath: '', allowInsecureTls: false }
     }
 
     if (active.type === 'remote' && active.url) {
@@ -142,6 +148,7 @@ export class DesktopProxy {
           port,
           isHttps,
           basePath: parsed.pathname.replace(/\/+$/, ''),
+          allowInsecureTls: Boolean(active.allowInsecureTls),
         }
       } catch (e) {
         console.error('[DesktopProxy] Invalid remote URL:', active.url, e)
@@ -166,7 +173,21 @@ export class DesktopProxy {
   }
 
   private serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string): void {
-    let filePath = path.join(this.webDir, pathname.replace(/^\/+/, ''))
+    const rootDir = path.resolve(this.webDir)
+    let rel = pathname
+    try {
+      rel = decodeURIComponent(pathname)
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain' })
+      res.end('Invalid path')
+      return
+    }
+    const filePath = path.resolve(rootDir, rel.replace(/^\/+/, ''))
+    if (filePath !== rootDir && !filePath.startsWith(rootDir + path.sep)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' })
+      res.end('Forbidden')
+      return
+    }
 
     // Check if path exists and is a file
     if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
@@ -225,7 +246,7 @@ export class DesktopProxy {
         path: targetPath,
         method: req.method,
         headers,
-        rejectUnauthorized: false, // Allow self-signed certificates in internal dev servers
+        rejectUnauthorized: !target.allowInsecureTls,
       },
       (targetRes) => {
         // Forward status and headers
@@ -264,6 +285,12 @@ export class DesktopProxy {
       if (!res.headersSent) {
         res.writeHead(502, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: 'bad_gateway', message: `Failed to connect to backend: ${err.message}` }))
+      }
+    })
+
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        proxyReq.destroy()
       }
     })
 
@@ -329,7 +356,7 @@ export class DesktopProxy {
     }
 
     const targetSocket = target.isHttps
-      ? tls.connect({ host: target.host, port: target.port, rejectUnauthorized: false }, () => onConnected(targetSocket))
+      ? tls.connect({ host: target.host, port: target.port, rejectUnauthorized: !target.allowInsecureTls }, () => onConnected(targetSocket))
       : net.connect({ host: target.host, port: target.port }, () => onConnected(targetSocket))
 
     socket.on('error', (err: Error) => {

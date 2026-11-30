@@ -165,6 +165,24 @@ func (r *Store) TouchUpdatedAt(id string, at time.Time) error {
 	})
 }
 
+// TouchCollabByNative updates updated_at and optional title/status for a collaborative session row.
+func (r *Store) TouchCollabByNative(nativeSessionID, title, status string, at time.Time) error {
+	updates := map[string]any{
+		"updated_at": at,
+	}
+	if title != "" {
+		updates["title"] = title
+	}
+	if status != "" {
+		updates["status"] = status
+	}
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		return tx.Model(&database.AgentSession{}).
+			Where("kind = ? AND native_session_id = ?", "collab", nativeSessionID).
+			Updates(updates).Error
+	})
+}
+
 // Delete removes one index row by id. Re-binding a session onto a new instance
 // uses it to merge away the duplicate row discovery may have created for the
 // same native session under that instance.

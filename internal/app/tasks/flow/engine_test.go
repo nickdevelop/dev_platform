@@ -63,12 +63,14 @@ func (f *fakeCompleter) Complete(ctx context.Context, req chat.CompletionRequest
 }
 
 type fakeTaskRepo struct {
-	mu       sync.Mutex
-	task     tasks.Task
-	roles    []tasks.FlowRole
-	runs     map[uint]tasks.FlowRun
-	messages map[uint][]tasks.FlowMessage
-	nextID   uint
+	mu            sync.Mutex
+	taskInfo      GroupTaskInfo
+	groupInfo     GroupInfo
+	roles         []tasks.FlowRole
+	lastRunStatus string
+	runs          map[uint]tasks.FlowRun
+	messages      map[uint][]tasks.FlowMessage
+	nextID        uint
 }
 
 func newFakeTaskRepo() *fakeTaskRepo {
@@ -79,34 +81,17 @@ func newFakeTaskRepo() *fakeTaskRepo {
 	}
 }
 
-func (r *fakeTaskRepo) Get(id uint) (tasks.Task, error) {
+func (r *fakeTaskRepo) GetGroupTask(taskID uint) (GroupTaskInfo, GroupInfo, []tasks.FlowRole, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.task, nil
+	return r.taskInfo, r.groupInfo, r.roles, nil
 }
 
-func (r *fakeTaskRepo) Update(t tasks.Task) error {
+func (r *fakeTaskRepo) UpdateTaskLastRun(taskID uint, status string, runAt time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.task = t
+	r.lastRunStatus = status
 	return nil
-}
-
-func (r *fakeTaskRepo) ListRoles(taskID uint) ([]tasks.FlowRole, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.roles, nil
-}
-
-func (r *fakeTaskRepo) GetRole(id uint) (tasks.FlowRole, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, role := range r.roles {
-		if role.ID == id {
-			return role, nil
-		}
-	}
-	return tasks.FlowRole{}, tasks.ErrRoleNotFound
 }
 
 func (r *fakeTaskRepo) CreateFlowRun(run tasks.FlowRun) (tasks.FlowRun, error) {
@@ -218,15 +203,18 @@ func TestFlowEngineTextOnlyTurnFailsRun(t *testing.T) {
 	// neither invokes a tool nor asks the user must fail the run. Legacy text
 	// markers ("[任务完成]", "@角色") must not resurrect the old fallback.
 	repo := newFakeTaskRepo()
-	task := tasks.Task{
-		ID:                10,
-		Title:             "构建多Agent协作功能",
-		TaskType:          tasks.TaskTypeFlow,
-		ProjectID:         1,
-		OrchestratorModel: "gpt-4o",
-		PromptTemplate:    "实现协同中控与角色分工",
+	repo.taskInfo = GroupTaskInfo{
+		ID:          10,
+		GroupID:     1,
+		Title:       "构建多Agent协作功能",
+		ProjectID:   1,
+		Prompt:      "实现协同中控与角色分工",
 	}
-	repo.task = task
+	repo.groupInfo = GroupInfo{
+		ID:                1,
+		Name:              "研发团队",
+		OrchestratorModel: "gpt-4o",
+	}
 	repo.roles = []tasks.FlowRole{
 		{
 			ID:           1,
@@ -258,10 +246,11 @@ func TestFlowEngineTextOnlyTurnFailsRun(t *testing.T) {
 
 	launcher := &fakeSessionLauncher{}
 	engine := NewEngine(repo, launcher, resolver, completer, NewEventBus())
+	engine.SetGroupProvider(repo)
 
-	run, err := engine.StartRun(context.Background(), task, "manual", "")
+	run, err := engine.StartGroupRun(context.Background(), 1, 10, "manual", "")
 	if err != nil {
-		t.Fatalf("StartRun: %v", err)
+		t.Fatalf("StartGroupRun: %v", err)
 	}
 
 	if run.Status != tasks.FlowRunRunning {
@@ -279,12 +268,8 @@ func TestFlowEngineTextOnlyTurnFailsRun(t *testing.T) {
 				t.Fatalf("expected no-tool-call error, got %q", r.Error)
 			}
 
-			updatedTask, err := repo.Get(task.ID)
-			if err != nil {
-				t.Fatalf("repo.Get: %v", err)
-			}
-			if updatedTask.LastRunStatus != tasks.RunFailed {
-				t.Fatalf("expected task last run status failed, got %s", updatedTask.LastRunStatus)
+			if repo.lastRunStatus != "failed" {
+				t.Fatalf("expected task last run status failed, got %s", repo.lastRunStatus)
 			}
 
 			// Text mentions must not dispatch roles: no agent session launched.
@@ -313,14 +298,17 @@ func TestFlowEngineTextOnlyTurnFailsRun(t *testing.T) {
 
 func TestFlowEngineCancel(t *testing.T) {
 	repo := newFakeTaskRepo()
-	task := tasks.Task{
-		ID:                10,
-		Title:             "长期运行流程",
-		TaskType:          tasks.TaskTypeFlow,
-		ProjectID:         1,
+	repo.taskInfo = GroupTaskInfo{
+		ID:        10,
+		GroupID:   1,
+		Title:     "长期运行流程",
+		ProjectID: 1,
+	}
+	repo.groupInfo = GroupInfo{
+		ID:                1,
+		Name:              "研发团队",
 		OrchestratorModel: "gpt-4o",
 	}
-	repo.task = task
 	repo.roles = []tasks.FlowRole{
 		{ID: 1, TaskID: 10, Name: "角色A", Backend: "llm", Model: "gpt-4o"},
 	}
@@ -331,10 +319,11 @@ func TestFlowEngineCancel(t *testing.T) {
 	completer := &fakeCompleter{}
 	launcher := &fakeSessionLauncher{}
 	engine := NewEngine(repo, launcher, resolver, completer, nil)
+	engine.SetGroupProvider(repo)
 
-	run, err := engine.StartRun(context.Background(), task, "manual", "任务目标")
+	run, err := engine.StartGroupRun(context.Background(), 1, 10, "manual", "任务目标")
 	if err != nil {
-		t.Fatalf("StartRun: %v", err)
+		t.Fatalf("StartGroupRun: %v", err)
 	}
 
 	if err := engine.CancelRun(run.ID); err != nil {
@@ -424,14 +413,17 @@ func (f *fakeDelayedSessionLauncher) History(ctx context.Context, projectID uint
 
 func TestFlowEngineWaitsForDelayedAgentSession(t *testing.T) {
 	repo := newFakeTaskRepo()
-	task := tasks.Task{
-		ID:                20,
-		Title:             "延迟启动多Agent流程",
-		TaskType:          tasks.TaskTypeFlow,
-		ProjectID:         1,
+	repo.taskInfo = GroupTaskInfo{
+		ID:        20,
+		GroupID:   1,
+		Title:     "延迟启动多Agent流程",
+		ProjectID: 1,
+	}
+	repo.groupInfo = GroupInfo{
+		ID:                1,
+		Name:              "研发团队",
 		OrchestratorModel: "gpt-4o",
 	}
-	repo.task = task
 	repo.roles = []tasks.FlowRole{
 		{
 			ID:           1,
@@ -453,10 +445,11 @@ func TestFlowEngineWaitsForDelayedAgentSession(t *testing.T) {
 	}
 	launcher := &fakeDelayedSessionLauncher{}
 	engine := NewEngine(repo, launcher, resolver, completer, nil)
+	engine.SetGroupProvider(repo)
 
-	run, err := engine.StartRun(context.Background(), task, "manual", "任务目标")
+	run, err := engine.StartGroupRun(context.Background(), 1, 20, "manual", "任务目标")
 	if err != nil {
-		t.Fatalf("StartRun: %v", err)
+		t.Fatalf("StartGroupRun: %v", err)
 	}
 
 	// Wait briefly for step execution to finish
@@ -553,14 +546,17 @@ func (f *fakeToolCompleter) Complete(ctx context.Context, req chat.CompletionReq
 
 func TestFlowEngineToolCallingOrchestration(t *testing.T) {
 	repo := newFakeTaskRepo()
-	task := tasks.Task{
-		ID:                30,
-		Title:             "基于内置大脑ToolCalling协同流程",
-		TaskType:          tasks.TaskTypeFlow,
-		ProjectID:         1,
+	repo.taskInfo = GroupTaskInfo{
+		ID:        30,
+		GroupID:   1,
+		Title:     "基于内置大脑ToolCalling协同流程",
+		ProjectID: 1,
+	}
+	repo.groupInfo = GroupInfo{
+		ID:                1,
+		Name:              "研发团队",
 		OrchestratorModel: "gpt-4o",
 	}
-	repo.task = task
 	repo.roles = []tasks.FlowRole{
 		{
 			ID:           1,
@@ -583,10 +579,11 @@ func TestFlowEngineToolCallingOrchestration(t *testing.T) {
 	launcher := &fakeDelayedSessionLauncher{}
 	bus := NewEventBus()
 	engine := NewEngine(repo, launcher, resolver, completer, bus)
+	engine.SetGroupProvider(repo)
 
-	run, err := engine.StartRun(context.Background(), task, "manual", "实现认证模块")
+	run, err := engine.StartGroupRun(context.Background(), 1, 30, "manual", "实现认证模块")
 	if err != nil {
-		t.Fatalf("StartRun: %v", err)
+		t.Fatalf("StartGroupRun: %v", err)
 	}
 
 	deadline := time.Now().Add(5 * time.Second)

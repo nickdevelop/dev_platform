@@ -69,6 +69,7 @@ const form = reactive({
   name: '',
   url: '',
   token: '',
+  allowInsecureTls: false,
 })
 
 const isEditing = computed(() => !!form.id)
@@ -92,6 +93,7 @@ function openCreateForm() {
   form.name = ''
   form.url = 'http://'
   form.token = ''
+  form.allowInsecureTls = false
   testResult.value = null
   formVisible.value = true
 }
@@ -101,6 +103,7 @@ function openEditForm(conn: ServerConnection) {
   form.name = conn.name
   form.url = conn.url || ''
   form.token = ''
+  form.allowInsecureTls = Boolean(conn.allowInsecureTls)
   testResult.value = null
   formVisible.value = true
 }
@@ -113,7 +116,7 @@ async function runTestConnection() {
   isTesting.value = true
   testResult.value = null
   try {
-    testResult.value = await test(form.url.trim(), form.token.trim() || undefined)
+    testResult.value = await test(form.url.trim(), form.token.trim() || undefined, form.allowInsecureTls)
   } catch (err: any) {
     testResult.value = { ok: false, message: err?.message || '连接失败' }
   } finally {
@@ -134,6 +137,7 @@ async function submit() {
       type: 'remote',
       url: form.url.trim(),
       token: form.token.trim() || undefined,
+      allowInsecureTls: form.url.trim().startsWith('https://') ? form.allowInsecureTls : false,
     })
     ElMessage.success(isEditing.value ? '已更新远程服务连接' : '已添加远程服务连接')
     formVisible.value = false
@@ -385,6 +389,19 @@ async function handleSwitch(conn: ServerConnection) {
                 data-test="input-connection-token"
               />
               <p class="entity-field-hint">可选。保存后由系统加密存储，不会明文回显。</p>
+            </div>
+          </el-form-item>
+
+          <el-form-item v-if="form.url.trim().startsWith('https://')" label="TLS 证书校验">
+            <div class="w-full space-y-1">
+              <div class="settings-switch-row">
+                <span>允许自签名 HTTPS 证书</span>
+                <el-switch
+                  v-model="form.allowInsecureTls"
+                  data-test="switch-allow-insecure-tls"
+                />
+              </div>
+              <p class="entity-field-hint">默认严格校验远程 HTTPS 证书；仅内网自签环境需显式开启。</p>
             </div>
           </el-form-item>
 

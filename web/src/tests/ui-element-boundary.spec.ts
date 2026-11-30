@@ -38,9 +38,10 @@ const srcRoot = join(webRoot, 'src')
 // service-proxy edit dialog, the SSH server dialog and the shared server
 // directory picker; plus the three unrouted leftovers the settings menu had
 // orphaned — SettingsRolesView, SettingsPromptsView, ProxiesView — deleted
-// outright). Lower it as pages move; see the
+// outright), 164 after removing unreachable pure-chat/groups/project views and
+// 11 zero-reference Ui* primitives. Lower it as pages move; see the
 // header note.
-const UI_PRIMITIVE_BASELINE = 341
+const UI_PRIMITIVE_BASELINE = 164
 
 // The primitives themselves are obviously allowed to mention their own names.
 const EXCLUDED_DIRS = new Set(['ui', 'tests', 'fonts', 'node_modules'])

@@ -19,7 +19,6 @@ import { useOpenTabsStore, tabKey, type OpenTab } from '../../stores/openTabs'
 import { useSettingsStore } from '../../stores/settings'
 import { useTasksStore } from '../../stores/tasks'
 import { useDraftsStore } from '../../stores/drafts'
-import { useChatsStore } from '../../stores/chats'
 import { setOpenTabsTrimGuard } from '../../stores/openTabs'
 import { useFileTreeStateStore } from '../../stores/fileTreeState'
 import CategoryRail from './CategoryRail.vue'
@@ -55,7 +54,6 @@ const fileTreeState = useFileTreeStateStore()
 const settings = useSettingsStore()
 const tasksStore = useTasksStore()
 const drafts = useDraftsStore()
-const chats = useChatsStore()
 const debug = useDebugPanelStore()
 const projectTerminal = useProjectTerminalStore()
 const workspaceDock = useWorkspaceDockStore()
@@ -333,20 +331,12 @@ const workspaceTabs = computed(() =>
   ),
 )
 
-// Tabs for the pure-chat conversation area: conversations and new-chat draft tab.
-const chatTabs = computed(() =>
-  openTabs.tabs.filter(
-    (entry) => entry.kind === 'chat' || entry.kind === 'new-chat',
-  ),
-)
-
 const activeKey = computed<string | null>(() => {
   if (!projectActive.value) return null
   if (newSessionRoute.value) return 'new-session'
   return sessionId.value
 })
 
-const activeChatKey = computed<string | null>(() => null)
 const missingProject = computed(
   () => ready.value && projectId.value !== null && !projects.byId(projectId.value),
 )
@@ -504,16 +494,6 @@ watch(
   { immediate: true },
 )
 
-watch(
-  activeChatKey,
-  (key) => {
-    if (key) {
-      openTabs.setActiveKey(key)
-    }
-  },
-  { immediate: true },
-)
-
 // Every close path (single, others, all, delete) ends with the session missing
 // from the strip, so one watch releases the remembered file trees of the rest.
 watch(
@@ -535,17 +515,6 @@ watch(
   },
 )
 
-// Chat conversation titles arrive after list loads or rename; keep tab labels fresh.
-watch(
-  () => chats.chats.map((c) => `${c.id}:${c.title ?? ''}`).join(','),
-  () => {
-    for (const c of chats.chats) {
-      if (c.title) openTabs.updateChatTitle(c.id, c.title)
-    }
-    syncTabWithRoute()
-  },
-)
-
 const projectNames = computed<Record<number, string>>(() =>
   Object.fromEntries(projects.projects.map((project) => [project.id, project.name])),
 )
@@ -553,10 +522,11 @@ const projectNames = computed<Record<number, string>>(() =>
 // Ids of the open sessions whose turn is running across all open projects.
 // The tab strip reads it to mark a running session with an animated icon before its label.
 const runningSessionIds = computed<string[]>(() => sessions.runningSessionIds)
-
-// Running chat conversation ids for marking tabs.
-const runningChatIds = computed<string[]>(() =>
-  chats.chats.filter((c) => c.running).map((c) => `chat:${c.id}`),
+const collabSessionIds = computed<string[]>(() =>
+  Object.values(sessions.sessionsByProject)
+    .flat()
+    .filter((entry) => entry.kind === 'collab')
+    .map((entry) => entry.id),
 )
 
 function selectTab(tab: OpenTab) {
@@ -578,65 +548,6 @@ function selectTab(tab: OpenTab) {
     void router.push({ name: 'session', params: { projectId: String(tab.projectId), sessionId: tab.sessionId } })
   }
 }
-
-function selectChatTab(tab: OpenTab) {
-  openTabs.setActiveKey(tabKey(tab))
-  if (tab.kind === 'new-chat') {
-    void router.push({ name: 'chat' })
-    return
-  }
-  if (tab.kind === 'chat') {
-    void router.push({ name: 'chat-detail', params: { chatId: String(tab.chatId) } })
-  }
-}
-
-function focusAfterChatClose(activeRemoved: boolean) {
-  if (!activeRemoved) return
-  const remaining = chatTabs.value
-  if (remaining.length > 0) {
-    selectChatTab(remaining[remaining.length - 1])
-  } else {
-    void router.push({ name: 'chat' })
-  }
-}
-
-function closeChatTab(tab: OpenTab) {
-  if (tab.pinned === true) return
-  const wasActive = tabKey(tab) === activeChatKey.value
-  openTabs.closeTabByKey(tabKey(tab))
-  focusAfterChatClose(wasActive)
-}
-
-function closeOtherChatTabs(tab: OpenTab) {
-  openTabs.closeOtherChatTabsByKey(tabKey(tab))
-  focusAfterChatClose(!chatTabs.value.some((entry) => tabKey(entry) === activeChatKey.value))
-}
-
-function closeAllChatTabs() {
-  openTabs.closeAllChatTabs()
-  focusAfterChatClose(!chatTabs.value.some((entry) => tabKey(entry) === activeChatKey.value))
-}
-
-function togglePinChatTab(tab: OpenTab) {
-  openTabs.togglePin(tabKey(tab))
-}
-
-function onNewChatTab() {
-  chats.startNewChat()
-  void router.push({ name: 'chat' })
-}
-
-watch(
-  () => chats.closedReason,
-  (reason) => {
-    if (reason === 'deleted' && chats.activeId !== null) {
-      const tab = chatTabs.value.find((t) => t.kind === 'chat' && t.chatId === chats.activeId)
-      if (tab) {
-        closeChatTab(tab)
-      }
-    }
-  },
-)
 
 // focusAfterClose picks a new tab when the one the URL pointed at is gone: the
 // last remaining tab in the workspace, or the workbench home when nothing is left.
@@ -927,6 +838,7 @@ watch(
             :active-key="activeKey"
             :project-names="projectNames"
             :running-session-ids="runningSessionIds"
+            :collab-session-ids="collabSessionIds"
             @select="selectTab"
             @close="closeTab"
             @toggle-pin="togglePinTab"

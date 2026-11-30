@@ -7,7 +7,7 @@ const api: DesktopIpcApi = {
   removeConnection: (id) => ipcRenderer.invoke('desktop:remove-connection', id),
   switchConnection: (id) => ipcRenderer.invoke('desktop:switch-connection', id),
   getStatus: () => ipcRenderer.invoke('desktop:get-status'),
-  testConnection: (url, token) => ipcRenderer.invoke('desktop:test-connection', url, token),
+  testConnection: (url, token, allowInsecureTls) => ipcRenderer.invoke('desktop:test-connection', url, token, allowInsecureTls),
   openDirectoryDialog: (defaultPath) => ipcRenderer.invoke('desktop:open-directory-dialog', defaultPath),
   onStatusChanged: (callback) => {
     const subscription = (_event: Electron.IpcRendererEvent, status: DesktopStatus) => callback(status)

@@ -5,15 +5,19 @@
 // the identity never disappears. Nothing here branches on a backend id.
 import { computed, ref, watch } from 'vue'
 import type { BackendId } from '../../api/agents'
+import type { SessionKind } from '../../api/sessions'
 import { useAgentsStore } from '../../stores/agents'
 
 const props = withDefaults(
   defineProps<{
     backend: BackendId
+    kind?: SessionKind
     size?: 'sm' | 'md'
   }>(),
   { size: 'md' },
 )
+
+const isCollab = computed(() => props.kind === 'collab')
 
 const agents = useAgentsStore()
 const failed = ref(false)
@@ -47,18 +51,10 @@ const chipStyle = computed<Record<string, string>>((): Record<string, string> =>
       iconUrl ? 'has-icon' : declaredColor ? 'has-color' : chipTone,
     ]"
     :style="iconUrl ? undefined : chipStyle"
-    :data-test="`agent-logo-${props.backend}`"
+    :data-test="isCollab ? 'agent-logo-collab' : `agent-logo-${props.backend}`"
   >
-    <img
-      v-if="iconUrl"
-      class="agent-logo-img"
-      :src="iconUrl"
-      alt=""
-      draggable="false"
-      @error="failed = true"
-    />
     <svg
-      v-else-if="props.backend === 'group-flow'"
+      v-if="isCollab"
       viewBox="0 0 16 16"
       width="13"
       height="13"
@@ -71,6 +67,14 @@ const chipStyle = computed<Record<string, string>>((): Record<string, string> =>
       <circle cx="8" cy="8" r="2.8" />
       <path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15M3 3l2 2M11 11l2 2M3 13l2-2M11 5l2-2" />
     </svg>
+    <img
+      v-else-if="iconUrl"
+      class="agent-logo-img"
+      :src="iconUrl"
+      alt=""
+      draggable="false"
+      @error="failed = true"
+    />
     <template v-else>{{ shortName }}</template>
   </span>
 </template>

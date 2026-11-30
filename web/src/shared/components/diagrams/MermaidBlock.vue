@@ -1,27 +1,9 @@
 <script setup lang="ts">
-// One PlantUML diagram inside an agent reply. The block is shaped like the
-// Thinking and tool blocks next to it: a title row that says what is in here,
-// and the drawing underneath. The drawing is the default — a diagram is the
-// reason the agent drew it — and the source is one click away for the person
-// who wants to copy or correct it.
-//
-// Two rules the rest of the file serves: a reply that is still arriving holds a
-// half-written fence, and asking the engine for that every few tokens is both
-// pointless (it errors on the missing @enduml) and noisy, so drawing waits for
-// `ready`. And the toggle belongs to this block alone — a message with three
-// diagrams toggles them one at a time.
-//
-// The head row is a switch, not a disclosure: it never folds the block away, it
-// exchanges the drawing for the source it came from, so it says so in words
-// (查看源码 / 返回预览) and carries no fold marker.
-//
-// A reply that finished without closing the fence (stopped, truncated, or the
-// model simply forgot) is a third case: there is nothing to draw, but the text
-// is final and someone needs to read it, so the source is shown as they would
-// have seen it today.
+// One Mermaid diagram inside an agent reply or markdown preview.
+// Shows the rendered diagram by default, with source toggle and zoomable modal.
 import { computed, ref, watch } from 'vue'
-import { renderDiagram } from '../../../plantuml/renderer'
-import PlantumlViewer from '../../../shared/components/PlantumlViewer.vue'
+import { renderMermaidDiagram } from '../../../mermaid/renderer'
+import DiagramViewer from '../DiagramViewer.vue'
 import { isDarkTheme } from '../../../theme/presets'
 import { useSettingsStore } from '../../../stores/settings'
 
@@ -35,12 +17,8 @@ const state = ref<'waiting' | 'rendering' | 'ready' | 'failed' | 'incomplete'>('
 const svg = ref('')
 const reason = ref('')
 
-// Which (source, palette) pair is currently on screen, so a re-render does not
-// redraw the diagram that is already there.
 let drawn = ''
 let request = 0
-// Once someone opens the source of a drawing themselves, a redraw for a new
-// palette must not shove them back to the picture.
 const openedSource = ref(false)
 
 const headLabel = computed(() => {
@@ -52,33 +30,29 @@ const headLabel = computed(() => {
 })
 
 const note = computed(() => {
-  if (state.value === 'waiting') return '图还没写完,等这条回复结束再画。'
+  if (state.value === 'waiting') return '图还没写完，等生成结束再绘制。'
   if (state.value === 'rendering') return '正在生成图…'
-  return '图没画完(回复在围栏结束前停止了),以下是源码。'
+  return '图未闭合（回复在围栏结束前停止），以下是源码。'
 })
 
 async function draw(): Promise<void> {
   const token = ++request
   if (!props.ready) {
-    // Settled with an unclosed fence: the drawing can never arrive, so show what
-    // is there instead of an empty promise forever.
     state.value = props.finished ? 'incomplete' : 'waiting'
     return
   }
 
-  const plantumlMode = computed(() => settings.appearance.plantumlMode ?? 'local')
-  const plantumlServerUrl = computed(() => settings.appearance.plantumlServerUrl ?? '')
-  const key = `${dark.value ? 'd' : 'l'}\u0000${plantumlMode.value}\u0000${plantumlServerUrl.value}\u0000${props.source}`
+  const currentTheme = settings.appearance.theme || 'light'
+  const key = `${currentTheme}\u0000${props.source}`
   if (drawn === key && state.value === 'ready') return
 
   state.value = 'rendering'
-  const result = await renderDiagram({
+  const result = await renderMermaidDiagram({
     source: props.source,
     dark: dark.value,
-    mode: plantumlMode.value,
-    serverUrl: plantumlServerUrl.value,
+    themeKey: currentTheme,
   })
-  if (token !== request) return // a newer reply or palette change superseded this one
+  if (token !== request) return
 
   if (result.ok) {
     svg.value = result.svg
@@ -94,16 +68,11 @@ async function draw(): Promise<void> {
 }
 
 function toggle(): void {
-  // Only a drawing has two faces: a waiting, failed or unfinished block shows
-  // the one thing it has.
   if (state.value !== 'ready') return
   openedSource.value = mode.value === 'preview'
   mode.value = mode.value === 'preview' ? 'source' : 'preview'
 }
 
-// --- Enlarged viewer: a large diagram is shrunk to the message width, so the
-// head row offers a popup that shows the same SVG zoomable. The popup is the
-// shared PlantumlViewer; this block only decides when it is open.
 const viewerOpen = ref(false)
 const canExpand = computed(() => state.value === 'ready' && svg.value !== '')
 
@@ -112,31 +81,24 @@ function openViewer(): void {
 }
 
 watch(
-  () => [
-    props.ready,
-    props.source,
-    dark.value,
-    props.finished,
-    settings.appearance.plantumlMode,
-    settings.appearance.plantumlServerUrl,
-  ],
+  () => [props.ready, props.source, dark.value, props.finished, settings.appearance.theme],
   draw,
   { immediate: true },
 )
 </script>
 
 <template>
-  <div class="plantuml-block" data-test="plantuml-block">
-    <div class="plantuml-head-row">
-      <button type="button" class="plantuml-head" :disabled="state !== 'ready'" @click="toggle">
-        <span class="plantuml-title">图表 · plantuml</span>
-        <span v-if="headLabel" class="plantuml-mode">{{ headLabel }}</span>
+  <div class="mermaid-block" data-test="mermaid-block">
+    <div class="mermaid-head-row">
+      <button type="button" class="mermaid-head" :disabled="state !== 'ready'" @click="toggle">
+        <span class="mermaid-title">图表 · mermaid</span>
+        <span v-if="headLabel" class="mermaid-mode">{{ headLabel }}</span>
       </button>
       <button
         v-if="canExpand"
         type="button"
-        class="plantuml-expand"
-        data-test="plantuml-expand"
+        class="mermaid-expand"
+        data-test="mermaid-expand"
         title="放大查看"
         aria-label="放大查看图表"
         @click="openViewer"
@@ -147,42 +109,43 @@ watch(
 
     <div
       v-if="state === 'waiting' || state === 'rendering' || state === 'incomplete'"
-      class="plantuml-note"
+      class="mermaid-note"
       role="status"
-      data-test="plantuml-waiting"
+      data-test="mermaid-waiting"
     >
       {{ note }}
     </div>
 
-    <p v-if="state === 'failed'" class="plantuml-error" role="alert" data-test="plantuml-error">
-      无法渲染:{{ reason }}
+    <p v-if="state === 'failed'" class="mermaid-error" role="alert" data-test="mermaid-error">
+      无法渲染: {{ reason }}
     </p>
 
     <div
       v-if="state === 'ready' && mode === 'preview'"
-      class="plantuml-canvas"
+      class="mermaid-canvas"
       :class="{ 'is-dark': dark }"
-      data-test="plantuml-canvas"
+      data-test="mermaid-canvas"
       v-html="svg"
     ></div>
 
     <pre
       v-if="state === 'failed' || state === 'incomplete' || mode === 'source'"
-      class="plantuml-src"
-      data-test="plantuml-source"
+      class="mermaid-src"
+      data-test="mermaid-source"
     >{{ source }}</pre>
 
-    <PlantumlViewer
+    <DiagramViewer
       :svg="svg"
       :dark="dark"
       :open="viewerOpen"
+      title="图表 · mermaid"
       @close="viewerOpen = false"
     />
   </div>
 </template>
 
 <style scoped>
-.plantuml-block {
+.mermaid-block {
   display: block;
   clear: both;
   margin: calc(var(--space-unit) * 2) 0;
@@ -192,14 +155,14 @@ watch(
   overflow: hidden;
 }
 
-.plantuml-head-row {
+.mermaid-head-row {
   display: flex;
   align-items: stretch;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface-muted);
 }
 
-.plantuml-head {
+.mermaid-head {
   display: flex;
   align-items: center;
   gap: var(--space-unit);
@@ -215,11 +178,11 @@ watch(
   cursor: pointer;
 }
 
-.plantuml-head:disabled {
+.mermaid-head:disabled {
   cursor: default;
 }
 
-.plantuml-expand {
+.mermaid-expand {
   flex-shrink: 0;
   padding: 0 calc(var(--space-unit) * 1.5);
   border: 0;
@@ -232,25 +195,25 @@ watch(
   cursor: pointer;
 }
 
-.plantuml-expand:hover {
+.mermaid-expand:hover {
   background: var(--color-border);
 }
 
-.plantuml-title {
+.mermaid-title {
   color: var(--color-text);
 }
 
-.plantuml-mode {
+.mermaid-mode {
   margin-left: auto;
   color: var(--color-primary);
 }
 
-.plantuml-note {
+.mermaid-note {
   padding: calc(var(--space-unit) * 2);
   color: var(--color-text-muted);
 }
 
-.plantuml-error {
+.mermaid-error {
   margin: 0;
   padding: var(--space-unit) calc(var(--space-unit) * 1.5);
   border-bottom: 1px solid var(--color-danger-border);
@@ -258,29 +221,41 @@ watch(
   background: var(--color-surface-muted);
 }
 
-/* The drawing is shown whole. A diagram you have to scroll inside to read is
-   not a diagram, and the message log is already the scroller here, so this
-   canvas grows the message instead of clipping. A picture wider than the pane
-   is scaled down as a picture (the engine's viewBox carries the ratio), never
-   cropped. The canvas background follows the flag the drawing was made with: a
-   dark drawing carries light ink, and neither should sit on the opposite
-   background. */
-.plantuml-canvas {
+.mermaid-canvas {
   padding: calc(var(--space-unit) * 2);
-  background: #ffffff;
+  background: var(--color-surface);
+  color: var(--color-text);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow-x: auto;
 }
 
-.plantuml-canvas.is-dark {
+.mermaid-canvas.is-dark {
   background: #1e1e2e;
 }
 
-.plantuml-canvas :deep(svg) {
+.mermaid-canvas :deep(svg) {
   display: block;
   max-width: 100%;
   height: auto;
 }
 
-.plantuml-src {
+.mermaid-canvas :deep(text) {
+  font-family: var(--font-family) !important;
+}
+
+/* Ensure node labels, edge texts, and title texts are visible and use platform text color */
+.mermaid-canvas :deep(.node .label text),
+.mermaid-canvas :deep(.edgeLabel text),
+.mermaid-canvas :deep(.cluster-label text),
+.mermaid-canvas :deep(.nodeLabel),
+.mermaid-canvas :deep(text.actor),
+.mermaid-canvas :deep(text.messageText) {
+  fill: var(--color-text) !important;
+}
+
+.mermaid-src {
   margin: 0;
   padding: calc(var(--space-unit) * 2);
   background: var(--color-surface-muted);

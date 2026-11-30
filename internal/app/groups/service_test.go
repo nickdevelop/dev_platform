@@ -2,15 +2,72 @@ package groups
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	"devplatform/internal/app/database"
+	"devplatform/internal/app/sessions"
 	"devplatform/internal/app/tasks"
 	"devplatform/internal/core/agents"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
+
+type fakeSessionIndexer struct {
+	sessionsByID map[string]sessions.Session
+	nextID       int
+}
+
+func newFakeSessionIndexer() *fakeSessionIndexer {
+	return &fakeSessionIndexer{sessionsByID: make(map[string]sessions.Session)}
+}
+
+func (f *fakeSessionIndexer) IndexCollabSession(input sessions.CollabSessionInput) (sessions.Session, error) {
+	f.nextID++
+	id := fmt.Sprintf("collab-test-%d", f.nextID)
+	now := time.Now().UTC()
+	s := sessions.Session{
+		ID:              id,
+		ProjectID:       input.ProjectID,
+		Kind:            sessions.SessionKindCollab,
+		InstanceID:      fmt.Sprintf("group-%d", input.GroupID),
+		WorktreeID:      input.WorktreeID,
+		NativeSessionID: input.NativeSessionID,
+		Title:           input.Title,
+		Model:           input.Model,
+		Status:          sessions.SessionActive,
+		Turn:            "idle",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	f.sessionsByID[id] = s
+	return s, nil
+}
+
+func (f *fakeSessionIndexer) GetCollabSession(sessionID string) (sessions.Session, error) {
+	s, ok := f.sessionsByID[sessionID]
+	if !ok {
+		return sessions.Session{}, sessions.ErrSessionNotFound
+	}
+	return s, nil
+}
+
+func (f *fakeSessionIndexer) TouchCollabSession(nativeSessionID, title string, status sessions.SessionStatus) {
+	for id, s := range f.sessionsByID {
+		if s.NativeSessionID != nativeSessionID {
+			continue
+		}
+		if title != "" {
+			s.Title = title
+		}
+		if status != "" {
+			s.Status = status
+		}
+		f.sessionsByID[id] = s
+	}
+}
 
 func setupTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -205,6 +262,7 @@ func TestCreateCollabSessionAndContext(t *testing.T) {
 	svc := NewService(repo)
 	fakeFlow := &fakeFlowController{}
 	svc.SetFlowController(fakeFlow)
+	svc.SetSessionIndexer(newFakeSessionIndexer())
 	ctx := context.Background()
 
 	// 1. Seed role and create group
@@ -235,8 +293,8 @@ func TestCreateCollabSessionAndContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateCollabSession: %v", err)
 	}
-	if res.Session.Backend != "group-flow" {
-		t.Fatalf("unexpected backend: %s", res.Session.Backend)
+	if res.Session.Kind != sessions.SessionKindCollab || res.Session.Backend != "" {
+		t.Fatalf("unexpected session kind/backend: kind=%q backend=%q", res.Session.Kind, res.Session.Backend)
 	}
 	if res.Session.WorktreeID != 2 || res.Session.ProjectID != 10 {
 		t.Fatalf("unexpected session project/worktree: %+v", res.Session)

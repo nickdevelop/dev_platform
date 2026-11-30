@@ -46,12 +46,8 @@ type SessionLauncher interface {
 	Get(projectID uint, sessionID string) (sessions.Session, error)
 }
 
-// TaskRepository abstracts database operations for tasks, roles, runs and flow messages.
+// TaskRepository abstracts database operations for flow runs and messages.
 type TaskRepository interface {
-	Get(id uint) (tasks.Task, error)
-	Update(t tasks.Task) error
-	ListRoles(taskID uint) ([]tasks.FlowRole, error)
-	GetRole(id uint) (tasks.FlowRole, error)
 	CreateFlowRun(run tasks.FlowRun) (tasks.FlowRun, error)
 	GetFlowRun(id uint) (tasks.FlowRun, error)
 	UpdateFlowRun(run tasks.FlowRun) error
@@ -181,83 +177,6 @@ func (e *Engine) deleteRunLock(runID uint) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	delete(e.runLocks, runID)
-}
-
-// StartRun creates a new FlowRun and triggers the coordinator loop.
-func (e *Engine) StartRun(ctx context.Context, task tasks.Task, triggerType string, initialPrompt string) (tasks.FlowRun, error) {
-	if task.TaskType != tasks.TaskTypeFlow {
-		return tasks.FlowRun{}, tasks.ErrInvalidTaskType
-	}
-	if strings.TrimSpace(task.OrchestratorModel) == "" {
-		task.OrchestratorModel = task.Model
-	}
-	if strings.TrimSpace(task.OrchestratorModel) == "" {
-		return tasks.FlowRun{}, tasks.ErrOrchestratorModelRequired
-	}
-
-	roles, err := e.repo.ListRoles(task.ID)
-	if err != nil {
-		return tasks.FlowRun{}, err
-	}
-	if len(roles) == 0 {
-		return tasks.FlowRun{}, tasks.ErrNoRolesConfigured
-	}
-
-	prompt := strings.TrimSpace(initialPrompt)
-	if prompt == "" {
-		prompt = strings.TrimSpace(task.PromptTemplate)
-	}
-	if prompt == "" {
-		prompt = fmt.Sprintf("执行协同流程任务：%s\n%s", task.Title, task.Description)
-	}
-
-	now := time.Now().UTC()
-	run := tasks.FlowRun{
-		TaskID:            task.ID,
-		ProjectID:         task.ProjectID,
-		Status:            tasks.FlowRunRunning,
-		CurrentStep:       0,
-		MaxSteps:          20,
-		OrchestratorModel: task.OrchestratorModel,
-		TriggerType:       triggerType,
-		Prompt:            prompt,
-		CreatedAt:         now,
-		UpdatedAt:         now,
-	}
-
-	createdRun, err := e.repo.CreateFlowRun(run)
-	if err != nil {
-		return tasks.FlowRun{}, fmt.Errorf("flow: create run: %w", err)
-	}
-
-	// Update task last run state
-	task.LastRunAt = &now
-	task.LastRunStatus = tasks.RunExecuting
-	_ = e.repo.Update(task)
-
-	// Persist initial user goal message in chat
-	userMsg := tasks.FlowMessage{
-		RunID:      createdRun.ID,
-		SenderType: tasks.SenderUser,
-		SenderName: "用户",
-		Content:    prompt,
-		Status:     tasks.FlowMsgComplete,
-		CreatedAt:  now,
-		UpdatedAt:  now,
-	}
-	savedUserMsg, err := e.repo.CreateFlowMessage(userMsg)
-	if err == nil {
-		e.eventBus.Publish(createdRun.ID, FlowEvent{
-			Type:    EventMessage,
-			RunID:   createdRun.ID,
-			Payload: savedUserMsg,
-		})
-	}
-
-	// Start asynchronous execution loop
-	e.triggerLoop(createdRun.ID)
-
-	return createdRun, nil
 }
 
 // StartGroupRun creates a FlowRun for a group task and triggers the coordinator loop.
@@ -476,39 +395,24 @@ func (e *Engine) executeLoop(ctx context.Context, runID uint) {
 			return
 		}
 
-		var task tasks.Task
-		var roles []tasks.FlowRole
-		var extraSysPrompt string
-
-		if run.GroupID > 0 && e.groupProvider != nil {
-			taskInfo, groupInfo, groupRoles, err := e.groupProvider.GetGroupTask(run.TaskID)
-			if err != nil {
-				log.Printf("flow: get group task failed: %v", err)
-				return
-			}
-			roles = groupRoles
-			extraSysPrompt = groupInfo.OrchestratorPrompt
-			task = tasks.Task{
-				ID:                taskInfo.ID,
-				Title:             taskInfo.Title,
-				Description:       taskInfo.Description,
-				TaskType:          tasks.TaskTypeFlow,
-				ProjectID:         taskInfo.ProjectID,
-				OrchestratorModel: groupInfo.OrchestratorModel,
-				PromptTemplate:    taskInfo.Prompt,
-			}
-		} else {
-			var err error
-			task, err = e.repo.Get(run.TaskID)
-			if err != nil {
-				log.Printf("flow: get task failed: %v", err)
-				return
-			}
-			roles, err = e.repo.ListRoles(task.ID)
-			if err != nil || len(roles) == 0 {
-				log.Printf("flow: no roles found for task %d", task.ID)
-				return
-			}
+		if e.groupProvider == nil {
+			log.Printf("flow: group provider not configured for run %d", run.ID)
+			return
+		}
+		taskInfo, groupInfo, roles, err := e.groupProvider.GetGroupTask(run.TaskID)
+		if err != nil {
+			log.Printf("flow: get group task failed: %v", err)
+			return
+		}
+		extraSysPrompt := groupInfo.OrchestratorPrompt
+		task := tasks.Task{
+			ID:                taskInfo.ID,
+			Title:             taskInfo.Title,
+			Description:       taskInfo.Description,
+			TaskType:          tasks.TaskTypeFlow,
+			ProjectID:         taskInfo.ProjectID,
+			OrchestratorModel: groupInfo.OrchestratorModel,
+			PromptTemplate:    taskInfo.Prompt,
 		}
 
 		// 1. Orchestrator Step: Think & Call Tools
@@ -524,9 +428,7 @@ func (e *Engine) executeLoop(ctx context.Context, runID uint) {
 			run.FinishedAt = &now
 			_ = e.repo.UpdateFlowRun(run)
 
-			if run.GroupID > 0 && e.groupProvider != nil {
-				_ = e.groupProvider.UpdateTaskLastRun(run.TaskID, "failed", now)
-			}
+			_ = e.groupProvider.UpdateTaskLastRun(run.TaskID, "failed", now)
 
 			e.eventBus.Publish(run.ID, FlowEvent{
 				Type:  EventStatus,
@@ -547,12 +449,7 @@ func (e *Engine) executeLoop(ctx context.Context, runID uint) {
 			run.FinishedAt = &now
 			_ = e.repo.UpdateFlowRun(run)
 
-			if run.GroupID > 0 && e.groupProvider != nil {
-				_ = e.groupProvider.UpdateTaskLastRun(run.TaskID, "success", now)
-			}
-
-			task.LastRunStatus = tasks.RunSuccess
-			_ = e.repo.Update(task)
+			_ = e.groupProvider.UpdateTaskLastRun(run.TaskID, "success", now)
 
 			e.eventBus.Publish(run.ID, FlowEvent{
 				Type:  EventStatus,
@@ -596,8 +493,7 @@ func (e *Engine) executeLoop(ctx context.Context, runID uint) {
 			run.FinishedAt = &now
 			_ = e.repo.UpdateFlowRun(run)
 
-			task.LastRunStatus = tasks.RunFailed
-			_ = e.repo.Update(task)
+			_ = e.groupProvider.UpdateTaskLastRun(run.TaskID, "failed", now)
 
 			e.eventBus.Publish(run.ID, FlowEvent{
 				Type:  EventStatus,

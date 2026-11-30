@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import MermaidBlock from '../features/chat/rendering/MermaidBlock.vue'
+import MermaidBlock from '../shared/components/diagrams/MermaidBlock.vue'
 import { clearMermaidCache, configureMermaidEngine } from '../mermaid/renderer'
 
 const SAMPLE_SOURCE = 'graph TD\n  A --> B'

@@ -66,7 +66,7 @@ function formatFullTime(isoString?: string): string {
   return date.toLocaleString()
 }
 
-const isCollab = computed(() => props.session.backend === 'group-flow')
+const isCollab = computed(() => props.session.kind === 'collab')
 
 const modelFull = computed(() => {
   return sessionsStore.sessionDisplayModel(props.session.id, props.session.model)
@@ -97,7 +97,7 @@ const modelLabel = computed(() => {
   >
     <!-- Row 1: Logo + Title + Optional BOT source badge -->
     <div class="session-row-top flex items-center gap-1.5 mb-0.5 min-w-0">
-      <BackendIcon :backend="session.backend" />
+      <BackendIcon :backend="session.backend" :kind="session.kind" />
       <RunningIndicator v-if="isRunning" />
       <span
         class="title truncate text-sm font-medium text-platform-text flex-1"

@@ -11,7 +11,7 @@ import { useProjectsStore } from '../../stores/projects'
 import { useWorktreesStore } from '../../stores/worktrees'
 import { FileSidebar, FileViewer } from '../files'
 import type { CodeCommentCard } from '../files/types'
-import QuickFileSearchDialog from '../chat/pane/QuickFileSearchDialog.vue'
+import QuickFileSearchDialog from '../../shared/components/quick-search/QuickFileSearchDialog.vue'
 import WorkbenchTabStrip from '../../shared/components/WorkbenchTabStrip.vue'
 
 const emit = defineEmits<{

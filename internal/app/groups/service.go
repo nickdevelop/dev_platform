@@ -2,19 +2,14 @@ package groups
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"devplatform/internal/app/database"
-	"devplatform/internal/app/events"
 	"devplatform/internal/app/sessions"
 	"devplatform/internal/app/tasks"
-	"devplatform/internal/core/agents"
 	"devplatform/internal/core/textutil"
 )
 
@@ -26,24 +21,25 @@ type GroupFlowController interface {
 	SubscribeEvents(runID uint) (<-chan tasks.FlowEvent, func())
 }
 
+// CollabSessionIndexer abstracts indexing and querying collaborative sessions in the
+// shared sessions store without touching AgentSession persistence directly.
+type CollabSessionIndexer interface {
+	IndexCollabSession(input sessions.CollabSessionInput) (sessions.Session, error)
+	GetCollabSession(sessionID string) (sessions.Session, error)
+	TouchCollabSession(nativeSessionID, title string, status sessions.SessionStatus)
+}
+
 // Service coordinates team groups, role assignments, group tasks and collaborative execution.
 type Service struct {
 	repo           *Repository
 	flowController GroupFlowController
-	eventsMgr      *events.Manager
-	flowSubs       map[uint]*groupFlowSubscription
-	subMu          sync.Mutex
-}
-
-type groupFlowSubscription struct {
-	release func()
+	sessionIndexer CollabSessionIndexer
 }
 
 // NewService creates a new groups domain service.
 func NewService(repo *Repository) *Service {
 	return &Service{
-		repo:     repo,
-		flowSubs: make(map[uint]*groupFlowSubscription),
+		repo: repo,
 	}
 }
 
@@ -52,9 +48,9 @@ func (s *Service) SetFlowController(controller GroupFlowController) {
 	s.flowController = controller
 }
 
-// SetEventsManager attaches the platform unified event bus.
-func (s *Service) SetEventsManager(mgr *events.Manager) {
-	s.eventsMgr = mgr
+// SetSessionIndexer injects the shared session index contract for collaborative sessions.
+func (s *Service) SetSessionIndexer(indexer CollabSessionIndexer) {
+	s.sessionIndexer = indexer
 }
 
 // ListGroups returns all team groups with summary stats.
@@ -301,7 +297,9 @@ func (s *Service) TriggerGroupTask(ctx context.Context, groupID uint, taskID uin
 	task.LastRunAt = &now
 	task.LastRunStatus = "running"
 	_ = s.repo.UpdateGroupTask(task)
-	s.repo.TouchAgentSessionByTaskID(taskID, "", "active")
+	if s.sessionIndexer != nil {
+		s.sessionIndexer.TouchCollabSession(fmt.Sprintf("gt-%d", taskID), "", sessions.SessionActive)
+	}
 
 	return run, nil
 }
@@ -322,74 +320,9 @@ func (s *Service) CancelRun(ctx context.Context, runID uint) error {
 	return s.flowController.CancelRun(runID)
 }
 
-// OnSubscribe implements events.ChannelHandler for the "groups" (or "tasks") channel.
-func (s *Service) OnSubscribe(ctx context.Context, busID string, req events.SubscribeRequest) (any, error) {
-	runID, err := strconv.ParseUint(req.TargetID, 10, 64)
-	if err != nil || runID == 0 {
-		return nil, events.ErrInvalidRequest
-	}
-
-	s.ensureForwarding(uint(runID))
-	return nil, nil
-}
-
-// OnUnsubscribe implements events.ChannelHandler.
-func (s *Service) OnUnsubscribe(ctx context.Context, busID string, channel string, targetID string) error {
-	runID, err := strconv.ParseUint(targetID, 10, 64)
-	if err != nil || runID == 0 {
-		return nil
-	}
-
-	s.subMu.Lock()
-	defer s.subMu.Unlock()
-	if sub, ok := s.flowSubs[uint(runID)]; ok {
-		delete(s.flowSubs, uint(runID))
-		sub.release()
-	}
-	return nil
-}
-
 // ListFlowMessages retrieves all chat messages for a group task run.
 func (s *Service) ListFlowMessages(ctx context.Context, runID uint) ([]tasks.FlowMessage, error) {
 	return s.repo.ListFlowMessages(runID)
-}
-
-func (s *Service) ensureForwarding(runID uint) {
-	if s.flowController == nil || s.eventsMgr == nil {
-		return
-	}
-	s.subMu.Lock()
-	defer s.subMu.Unlock()
-	if _, exists := s.flowSubs[runID]; exists {
-		return
-	}
-
-	eventCh, unsub := s.flowController.SubscribeEvents(runID)
-	sub := &groupFlowSubscription{release: sync.OnceFunc(unsub)}
-	s.flowSubs[runID] = sub
-
-	runIDStr := strconv.FormatUint(uint64(runID), 10)
-	go func() {
-		defer func() {
-			s.subMu.Lock()
-			if s.flowSubs[runID] == sub {
-				delete(s.flowSubs, runID)
-			}
-			s.subMu.Unlock()
-			sub.release()
-		}()
-
-		for evt := range eventCh {
-			if s.eventsMgr != nil {
-				_ = s.eventsMgr.BroadcastPayload(
-					events.ChannelTasks,
-					runIDStr,
-					string(evt.Type),
-					evt.Payload,
-				)
-			}
-		}
-	}()
 }
 
 // CreateCollabSession creates a group task, indexes a corresponding session in agent_sessions,
@@ -437,27 +370,22 @@ func (s *Service) CreateCollabSession(ctx context.Context, groupID uint, req Cre
 		return CollabSessionResponse{}, fmt.Errorf("groups: create task for collab session: %w", err)
 	}
 
-	// 2. Generate unique session ID and insert into agent_sessions
-	randBytes := make([]byte, 8)
-	_, _ = rand.Read(randBytes)
-	sessionID := fmt.Sprintf("collab-%x-%d", randBytes, createdTask.ID)
-	nativeID := fmt.Sprintf("gt-%d", createdTask.ID)
-	now := time.Now().UTC()
+	if s.sessionIndexer == nil {
+		return CollabSessionResponse{}, errors.New("groups: session indexer not configured")
+	}
 
-	sessionRow := database.AgentSession{
-		ID:              sessionID,
+	// 2. Index collaborative session via the shared sessions contract
+	nativeID := fmt.Sprintf("gt-%d", createdTask.ID)
+	sessionDTO, err := s.sessionIndexer.IndexCollabSession(sessions.CollabSessionInput{
 		ProjectID:       req.ProjectID,
-		Backend:         "group-flow",
-		InstanceID:      fmt.Sprintf("group-%d", groupID),
+		GroupID:         groupID,
+		TaskID:          createdTask.ID,
 		WorktreeID:      req.WorktreeID,
 		NativeSessionID: nativeID,
 		Title:           title,
 		Model:           groupDetail.OrchestratorModel,
-		Status:          "active",
-		CreatedAt:       now,
-		UpdatedAt:       now,
-	}
-	if err := s.repo.CreateAgentSession(sessionRow); err != nil {
+	})
+	if err != nil {
 		return CollabSessionResponse{}, fmt.Errorf("groups: index collab session: %w", err)
 	}
 
@@ -471,42 +399,25 @@ func (s *Service) CreateCollabSession(ctx context.Context, groupID uint, req Cre
 			createdTask.LastRunAt = &taskNow
 			createdTask.LastRunStatus = "running"
 			_ = s.repo.UpdateGroupTask(createdTask)
-			s.repo.TouchAgentSessionByTaskID(createdTask.ID, title, "active")
+			s.sessionIndexer.TouchCollabSession(nativeID, title, sessions.SessionActive)
 		}
 	}
 
 	return CollabSessionResponse{
-		Session: sessionDTOFromModel(sessionRow),
+		Session: sessionDTO,
 		Task:    createdTask,
 		Run:     run,
 	}, nil
 }
 
-func sessionDTOFromModel(row database.AgentSession) sessions.Session {
-	return sessions.Session{
-		ID:              row.ID,
-		ProjectID:       row.ProjectID,
-		Backend:         agents.BackendID(row.Backend),
-		InstanceID:      row.InstanceID,
-		WorktreeID:      row.WorktreeID,
-		NativeSessionID: row.NativeSessionID,
-		Title:           row.Title,
-		Model:           row.Model,
-		Status:          sessions.SessionActive,
-		Turn:            "idle",
-		CreatedAt:       row.CreatedAt,
-		UpdatedAt:       row.UpdatedAt,
-	}
-}
-
 // GetCollabSessionContext loads group detail, task metadata, and runs for a collaborative session.
 func (s *Service) GetCollabSessionContext(ctx context.Context, sessionID string) (CollabSessionContext, error) {
-	sess, err := s.repo.GetAgentSession(sessionID)
+	if s.sessionIndexer == nil {
+		return CollabSessionContext{}, errors.New("groups: session indexer not configured")
+	}
+	sess, err := s.sessionIndexer.GetCollabSession(sessionID)
 	if err != nil {
 		return CollabSessionContext{}, err
-	}
-	if sess.Backend != "group-flow" {
-		return CollabSessionContext{}, errors.New("groups: not a collaborative session")
 	}
 
 	var taskID uint
@@ -546,7 +457,7 @@ func (s *Service) GetCollabSessionContext(ctx context.Context, sessionID string)
 	}
 
 	return CollabSessionContext{
-		Session:   sessionDTOFromModel(sess),
+		Session:   sess,
 		Group:     groupDetail,
 		Task:      task,
 		Runs:      runs,

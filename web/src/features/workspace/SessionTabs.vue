@@ -42,6 +42,7 @@ const props = withDefaults(
     // Session ids whose turn is running. The strip marks each with an animated
     // icon before its label, the same marker the session tree uses.
     runningSessionIds?: string[]
+    collabSessionIds?: string[]
     newTabTitle?: string
   }>(),
   {
@@ -97,6 +98,10 @@ function closeLabel(tab: OpenTab): string {
 // whose backend is not known yet, show no logo.
 function backendOf(tab: OpenTab): string {
   return tab.kind === 'session' ? (tab.backend ?? '') : ''
+}
+
+function isCollabTab(tab: OpenTab): boolean {
+  return tab.kind === 'session' && (props.collabSessionIds ?? []).includes(tab.sessionId)
 }
 
 function isPinned(tab: OpenTab): boolean {
@@ -201,7 +206,13 @@ onBeforeUnmount(() => {
         @mousedown.middle.prevent
       >
         <button type="button" class="wb-tab-select tab-select" @click="emit('select', tab)">
-          <BackendIcon v-if="backendOf(tab)" :backend="backendOf(tab)" size="sm" class="tab-logo" />
+          <BackendIcon
+            v-if="backendOf(tab) || isCollabTab(tab)"
+            :backend="backendOf(tab)"
+            :kind="isCollabTab(tab) ? 'collab' : 'agent'"
+            size="sm"
+            class="tab-logo"
+          />
           <span v-if="isPinned(tab)" class="tab-pin" aria-hidden="true">
             <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8">
               <line x1="8" y1="11" x2="8" y2="15" />
@@ -226,7 +237,7 @@ onBeforeUnmount(() => {
               <path d="M11 2.5l2.5 2.5L5 13.5H2.5V11L11 2.5z" />
             </svg>
           </span>
-          <span v-else-if="!isRunning(tab) && !backendOf(tab)" class="tab-dot" aria-hidden="true"></span>
+          <span v-else-if="!isRunning(tab) && !backendOf(tab) && !isCollabTab(tab)" class="tab-dot" aria-hidden="true"></span>
           <RunningIndicator v-if="isRunning(tab)" />
           <span class="wb-tab-label tab-label">{{ label(tab) }}</span>
         </button>

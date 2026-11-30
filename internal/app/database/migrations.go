@@ -684,6 +684,31 @@ var migrationSteps = []migrationStep{
 		}
 		return nil
 	}},
+	{version: 44, name: "agent_session_kind_and_collab_backfill", run: func(tx *gorm.DB) error {
+		if tx.Migrator().HasTable(&AgentSession{}) {
+			if !tx.Migrator().HasColumn(&AgentSession{}, "kind") {
+				if err := tx.Migrator().AddColumn(&AgentSession{}, "kind"); err != nil {
+					return err
+				}
+			}
+			// Migrate legacy pseudo-backend rows onto the first-class collab session kind.
+			if err := tx.Exec(`
+				UPDATE agent_sessions
+				SET kind = 'collab', backend = ''
+				WHERE backend = 'group-flow'
+			`).Error; err != nil {
+				return err
+			}
+			if err := tx.Exec(`
+				UPDATE agent_sessions
+				SET kind = 'agent'
+				WHERE kind IS NULL OR kind = ''
+			`).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
 }
 
 // Migrate brings the schema to the latest version: it creates the

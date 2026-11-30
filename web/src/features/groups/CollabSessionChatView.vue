@@ -1,15 +1,14 @@
 <script setup lang="ts">
 // CollabSessionChatView: Embedded collaborative session IM view for the workbench.
 // Replaces the single-agent conversation column with full multi-agent group flow IM,
-// while preserving the right-hand WorkspacePreviewPane.
+// while keeping the right-hand WorkspaceDockPanel unified across session types.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AgentSession } from '../../api/sessions'
 import type { GroupTask, GroupMemberDetail } from '../../api/groups'
 import type { FlowMessage, FlowRole, FlowRun } from '../../api/tasks'
 import { useGroupsStore } from '../../stores/groups'
 import { useProjectsStore } from '../../stores/projects'
-import FlowMessageItem from '../tasks/flow/FlowMessageItem.vue'
-import TaskChatDialog from '../tasks/TaskChatDialog.vue'
+import FlowMessageItem from '../../shared/components/flow/FlowMessageItem.vue'
 import { UiButton, UiAlert } from '../../shared/ui'
 
 const props = defineProps<{
@@ -20,6 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   delete: []
+  openSession: [sessionId: string]
 }>()
 
 const groupsStore = useGroupsStore()
@@ -32,9 +32,6 @@ const canceling = ref(false)
 const starting = ref(false)
 const loadingContext = ref(true)
 const flowError = ref('')
-
-const viewingSessionId = ref<string | null>(null)
-const showSessionDialog = ref(false)
 
 const group = computed(() => groupsStore.activeGroupDetail)
 const members = computed<GroupMemberDetail[]>(() => group.value?.members || [])
@@ -190,8 +187,7 @@ async function handleCancelRun() {
 }
 
 function onViewSession(sessionId: string) {
-  viewingSessionId.value = sessionId
-  showSessionDialog.value = true
+  emit('openSession', sessionId)
 }
 </script>
 
@@ -388,15 +384,6 @@ function onViewSession(sessionId: string) {
         </UiButton>
       </form>
     </footer>
-
-    <!-- Child Agent Session Inspector Dialog -->
-    <TaskChatDialog
-      v-if="showSessionDialog && viewingSessionId"
-      :title="`协同子会话: ${viewingSessionId}`"
-      :project-id="props.projectId"
-      :session-id="viewingSessionId"
-      @close="showSessionDialog = false"
-    />
   </div>
 </template>
 

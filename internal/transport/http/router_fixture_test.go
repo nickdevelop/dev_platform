@@ -82,7 +82,7 @@ func newFullDependencies(t *testing.T) Dependencies {
 	rolesSvc := roles.NewService(rolesRepo, promptSvc)
 	groupRepo := groups.NewRepository(db)
 	groupSvc := groups.NewService(groupRepo)
-	groupSvc.SetEventsManager(eventsMgr)
+	groupSvc.SetSessionIndexer(sessionSvc)
 	agentDataSvc := agentdata.NewService(db)
 	botSvc := bot.NewService(
 		bot.NewRepository(db),

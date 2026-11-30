@@ -8,6 +8,7 @@ export interface ServerConnection {
   type: ConnectionType
   url?: string
   token?: string
+  allowInsecureTls?: boolean
   createdAt: number
   lastConnectedAt?: number
 }
@@ -43,7 +44,7 @@ export interface DesktopIpcApi {
   removeConnection: (id: string) => Promise<boolean>
   switchConnection: (id: string) => Promise<DesktopStatus>
   getStatus: () => Promise<DesktopStatus>
-  testConnection: (url: string, token?: string) => Promise<TestConnectionResult>
+  testConnection: (url: string, token?: string, allowInsecureTls?: boolean) => Promise<TestConnectionResult>
   openDirectoryDialog: (defaultPath?: string) => Promise<string | null>
   onStatusChanged: (callback: (status: DesktopStatus) => void) => () => void
 }
@@ -108,9 +109,9 @@ export function useDesktopConnection() {
     return ok
   }
 
-  async function test(url: string, token?: string) {
+  async function test(url: string, token?: string, allowInsecureTls?: boolean) {
     if (!window.desktopAPI) return { ok: false, message: 'Not desktop environment' }
-    return window.desktopAPI.testConnection(url, token)
+    return window.desktopAPI.testConnection(url, token, allowInsecureTls)
   }
 
   async function chooseDirectory(defaultPath?: string) {

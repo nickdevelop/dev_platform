@@ -25,8 +25,8 @@ import {
 } from '../../api/agents'
 import BackendDiagnostics from '../../shared/components/BackendDiagnostics.vue'
 import BackendIcon from '../../shared/components/BackendIcon.vue'
-import BuiltinDataPanel from '../settings/BuiltinDataPanel.vue'
-import AgentUsagePanel from '../settings/AgentUsagePanel.vue'
+import BuiltinDataPanel from './BuiltinDataPanel.vue'
+import AgentUsagePanel from './AgentUsagePanel.vue'
 import EntityFormDialog from '../../shared/components/EntityFormDialog.vue'
 import { rememberModels } from '../../shared/modelCache'
 

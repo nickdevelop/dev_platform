@@ -49,7 +49,7 @@ func respondServiceError(c *gin.Context, err error) {
 	case errors.Is(err, ErrUnsupportedLogin):
 		respondError(c, http.StatusBadRequest, "unsupported_login")
 	default:
-		respondError(c, http.StatusInternalServerError, err.Error())
+		respondError(c, http.StatusInternalServerError, "server_error")
 	}
 }
 

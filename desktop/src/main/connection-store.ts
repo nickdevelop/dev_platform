@@ -153,6 +153,7 @@ export class ConnectionStore {
       type: input.type,
       url: input.type === 'remote' ? (input.url?.trim() || '') : undefined,
       token: tokenToStore,
+      allowInsecureTls: input.type === 'remote' ? Boolean(input.allowInsecureTls) : undefined,
       createdAt: existingIndex >= 0 ? this.data.connections[existingIndex].createdAt : Date.now(),
       lastConnectedAt: existingIndex >= 0 ? this.data.connections[existingIndex].lastConnectedAt : undefined,
     }

@@ -102,7 +102,7 @@ func (s *Service) handleBusSubscribe(c *gin.Context) {
 			respondError(c, http.StatusBadRequest, "invalid_request")
 			return
 		}
-		respondError(c, http.StatusInternalServerError, err.Error())
+		respondError(c, http.StatusInternalServerError, "subscribe_failed")
 		return
 	}
 

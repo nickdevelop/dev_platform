@@ -10,15 +10,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"devplatform/internal/core/agents"
 	"devplatform/internal/app/events"
 	"devplatform/internal/app/instances"
+	"devplatform/internal/core/agents"
 )
 
 const (
-	defaultBusGCTTL    = 60 * time.Second
-	defaultBusBufSize  = 512
-	heartbeatInterval  = 15 * time.Second
+	defaultBusGCTTL   = 60 * time.Second
+	defaultBusBufSize = 512
+	heartbeatInterval = 15 * time.Second
 )
 
 var errSlowClient = errors.New("sessions: subscriber too slow to keep up")
@@ -628,4 +628,3 @@ func (m *EventBusManager) BroadcastTurnEnded(nativeSessionID string) {
 		bus.mu.Unlock()
 	}
 }
-

@@ -9,7 +9,7 @@
 // optional message rides along with the create request and the waiting is
 // visible on this form instead of a frozen composer. On success the shell
 // navigates to the new session.
-import { computed, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAgentsStore } from '../../../stores/agents'
 import { useProjectsStore } from '../../../stores/projects'
@@ -31,8 +31,6 @@ import { SessionMentionSource } from './dropdown/sources/SessionMentionSource'
 import { resolveSessionMentions } from './sessionMentionResolver'
 import ComposerImageTray from './ComposerImageTray.vue'
 import ComposerCommentCards from './ComposerCommentCards.vue'
-import WorkspacePreviewPane, { type OpenFileTab } from '../pane/WorkspacePreviewPane.vue'
-import QuickFileSearchDialog from '../pane/QuickFileSearchDialog.vue'
 import { useActivityPane } from '../pane/useActivityPane'
 import { useWorkspaceDockStore } from '../../../stores/workspaceDock'
 import { buildCodeCommentsMessage } from '../../../shared/utils/codeCommentBlock'
@@ -177,204 +175,39 @@ watch(
   { deep: true },
 )
 
-function onAddCodeComment(card: CodeCommentCard) {
-  commentCards.value.push(card)
-}
+watch(
+  () => draftsStore.getNewSessionDraft(selectedProjectId.value).commentCards,
+  (cards) => {
+    const next = Array.isArray(cards) ? cards : []
+    const changed =
+      next.length !== commentCards.value.length ||
+      next.some((c, idx) => c.id !== commentCards.value[idx]?.id)
+    if (changed) {
+      commentCards.value = [...next]
+    }
+  },
+  { deep: true },
+)
 
 function onRemoveCodeComment(id: string) {
   commentCards.value = commentCards.value.filter((c) => c.id !== id)
 }
 
+const { previewCollapsed, setPreviewCollapsed } = useActivityPane()
+
 function onLocateCodeComment(card: CodeCommentCard) {
-  openFileInPreview(card.filePath, { initialLine: card.startLine })
-}
-
-// Workspace Preview Pane (FileTree & Previews) for New Session
-function getFileName(filePath: string): string {
-  const parts = filePath.replace(/\\/g, '/').split('/')
-  return parts[parts.length - 1] || filePath
-}
-
-const FILE_TREE_TAB_KEY = '__filetree__'
-const openFileTabs = ref<OpenFileTab[]>([])
-const activePreviewTab = ref<string>(FILE_TREE_TAB_KEY)
-
-const currentActivePreviewFile = computed(() =>
-  openFileTabs.value.find((f) => f.path === activePreviewTab.value),
-)
-
-function selectPreviewTab(tabKey: string) {
-  activePreviewTab.value = tabKey
-}
-
-function openFileInPreview(
-  filePath: string,
-  options?: { mode?: 'view' | 'diff'; commitRef?: string; commitMessage?: string; initialLine?: number },
-) {
-  let cleanPath = filePath.replace(/\\/g, '/')
-  const isAbs = cleanPath.startsWith('/')
-  if (!isAbs) {
-    cleanPath = cleanPath.replace(/^\/+/, '')
-  }
-  if (!cleanPath) return
-  const reqMode = options?.mode || 'view'
-  const reqCommit = options?.commitRef
-  const reqMsg = options?.commitMessage
-  const reqLine = options?.initialLine
-
-  if (selectedProjectId.value !== null) {
-    workspaceDock.openFile({
-      projectId: Number(selectedProjectId.value),
-      worktreeId: selectedWorktreeId.value,
-      path: cleanPath,
-      mode: reqMode,
-      commitRef: reqCommit,
-      commitMessage: reqMsg,
-      initialLine: reqLine,
-    })
-  }
-
-  const existing = openFileTabs.value.find((f) => f.path === cleanPath)
-  if (existing) {
-    existing.mode = reqMode
-    existing.commitRef = reqCommit
-    existing.commitMessage = reqMsg
-    existing.initialLine = reqLine
-  } else {
-    openFileTabs.value.push({
-      path: cleanPath,
-      name: getFileName(cleanPath),
-      mode: reqMode,
-      commitRef: reqCommit,
-      commitMessage: reqMsg,
-      initialLine: reqLine,
-    })
-  }
-  activePreviewTab.value = cleanPath
-  setPreviewCollapsed(false)
-}
-
-function closeFileTab(path: string, event?: MouseEvent) {
-  if (event) event.stopPropagation()
-  const idx = openFileTabs.value.findIndex((f) => f.path === path)
-  if (idx === -1) return
-  openFileTabs.value.splice(idx, 1)
-  if (activePreviewTab.value === path) {
-    if (openFileTabs.value.length > 0) {
-      const nextIdx = Math.max(0, idx - 1)
-      activePreviewTab.value = openFileTabs.value[nextIdx].path
-    } else {
-      activePreviewTab.value = FILE_TREE_TAB_KEY
-    }
-  }
-}
-
-function onSelectWorkspaceFile(
-  filePath: string,
-  options?: { mode?: 'view' | 'diff'; commitRef?: string; commitMessage?: string },
-) {
-  openFileInPreview(filePath, options)
-}
-
-const {
-  previewCollapsed,
-  setPreviewCollapsed,
-  previewWidth,
-  setPreviewWidth,
-} = useActivityPane()
-
-// Ctrl+P / Cmd+P opens the same quick file/content search dialog the chat panel
-// uses; a picked result lands in the preview pane on the right. The panel is
-// kept alive across routes, so the shortcut must follow the active route.
-const quickFileSearchOpen = ref(false)
-const quickSearchScope = computed(() => {
-  if (workspaceDock.effectiveScope) return workspaceDock.effectiveScope
-  if (selectedProjectId.value === null) return null
-  return {
+  if (selectedProjectId.value === null) return
+  workspaceDock.openFile({
     projectId: Number(selectedProjectId.value),
     worktreeId: selectedWorktreeId.value,
-  }
-})
-
-function onQuickSearchSelect(path: string, line?: number) {
-  quickFileSearchOpen.value = false
-  const scope = quickSearchScope.value
-  if (!scope) return
-  if (scope.projectId === Number(selectedProjectId.value) && scope.worktreeId === selectedWorktreeId.value) {
-    openFileInPreview(path, { initialLine: line })
-    return
-  }
-  workspaceDock.openFile({
-    projectId: scope.projectId,
-    worktreeId: scope.worktreeId,
-    path,
-    initialLine: line,
+    path: card.filePath.replace(/\\/g, '/').replace(/^\/+/, ''),
+    mode: 'view',
+    initialLine: card.startLine,
   })
-}
-
-function onQuickSearchKeydown(e: KeyboardEvent) {
-  if (props.hideSideRail || !isNewSessionRouteActive()) return
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
-    e.preventDefault()
-    if (!quickSearchScope.value) {
-      toolNotice.value = '请先选择关联的项目'
-      return
-    }
-    quickFileSearchOpen.value = !quickFileSearchOpen.value
+  if (previewCollapsed.value) {
+    setPreviewCollapsed(false)
   }
 }
-
-onMounted(() => {
-  window.addEventListener('keydown', onQuickSearchKeydown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', onQuickSearchKeydown)
-})
-
-const isPreviewResizing = ref(false)
-let previewStartX = 0
-let previewStartWidth = 0
-
-function onPreviewResizerMouseDown(e: MouseEvent) {
-  if (e.button !== 0) return
-  e.preventDefault()
-  isPreviewResizing.value = true
-  previewStartX = e.clientX
-  previewStartWidth = previewWidth.value
-
-  document.body.style.cursor = 'col-resize'
-  document.body.style.userSelect = 'none'
-
-  const onMouseMove = (ev: MouseEvent) => {
-    if (!isPreviewResizing.value) return
-    const delta = previewStartX - ev.clientX
-    const maxWidth = Math.max(400, Math.min(window.innerWidth * 0.7, window.innerWidth - 360))
-    const newWidth = Math.round(Math.max(320, Math.min(maxWidth, previewStartWidth + delta)))
-    previewWidth.value = newWidth
-  }
-
-  const onMouseUp = () => {
-    if (!isPreviewResizing.value) return
-    isPreviewResizing.value = false
-    document.body.style.cursor = ''
-    document.body.style.userSelect = ''
-    window.removeEventListener('mousemove', onMouseMove)
-    window.removeEventListener('mouseup', onMouseUp)
-    setPreviewWidth(previewWidth.value)
-  }
-
-  window.addEventListener('mousemove', onMouseMove)
-  window.addEventListener('mouseup', onMouseUp)
-}
-
-watch(
-  [selectedProjectId, selectedWorktreeId],
-  () => {
-    openFileTabs.value = []
-    activePreviewTab.value = FILE_TREE_TAB_KEY
-  },
-)
 
 const projectWorktrees = computed(() =>
   selectedProjectId.value === null ? [] : worktreesStore.forProject(Number(selectedProjectId.value)),
@@ -1231,36 +1064,6 @@ async function createSession() {
     />
       </section>
     </div>
-
-    <!-- Column 2: Unified Right Workspace Panel (FileTree and Previews as Tabs) -->
-    <WorkspacePreviewPane
-      v-if="!props.hideSideRail && selectedProjectId !== null"
-      :project-id="Number(selectedProjectId)"
-      :worktree-id="selectedWorktreeId"
-      :preview-collapsed="previewCollapsed"
-      :preview-width="previewWidth"
-      :is-preview-resizing="isPreviewResizing"
-      :active-preview-tab="activePreviewTab"
-      :open-file-tabs="openFileTabs"
-      :current-active-preview-file="currentActivePreviewFile"
-      :file-tree-tab-key="FILE_TREE_TAB_KEY"
-      @collapse="setPreviewCollapsed"
-      @resizer-mousedown="onPreviewResizerMouseDown"
-      @select-tab="selectPreviewTab"
-      @close-tab="closeFileTab"
-      @select-workspace-file="onSelectWorkspaceFile"
-      @open-file-preview="openFileInPreview"
-      @add-comment="onAddCodeComment"
-    />
-
-    <QuickFileSearchDialog
-      v-if="!props.hideSideRail && quickSearchScope !== null"
-      :open="quickFileSearchOpen"
-      :project-id="quickSearchScope.projectId"
-      :worktree-id="quickSearchScope.worktreeId"
-      @close="quickFileSearchOpen = false"
-      @select="onQuickSearchSelect"
-    />
   </div>
 </template>
 

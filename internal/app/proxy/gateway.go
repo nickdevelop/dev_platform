@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -64,9 +67,45 @@ func createGatewayHandler(service *Service) gin.HandlerFunc {
 	}
 }
 
+// safeStaticFS wraps http.Dir to prevent unauthenticated directory proxies
+// from serving hidden dotfiles (.git, .env, etc.) or escaping via symlinks.
+type safeStaticFS struct {
+	root string
+	fs   http.FileSystem
+}
+
+func newSafeStaticFS(dir string) http.FileSystem {
+	canonical, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		canonical = filepath.Clean(dir)
+	}
+	return &safeStaticFS{root: canonical, fs: http.Dir(dir)}
+}
+
+func (s *safeStaticFS) Open(name string) (http.File, error) {
+	cleaned := path.Clean("/" + name)
+	for _, seg := range strings.Split(strings.TrimPrefix(cleaned, "/"), "/") {
+		if seg == "" {
+			continue
+		}
+		if strings.HasPrefix(seg, ".") && seg != ".well-known" {
+			return nil, os.ErrPermission
+		}
+	}
+	candidate := filepath.Join(s.root, filepath.FromSlash(strings.TrimPrefix(cleaned, "/")))
+	if canonical, err := filepath.EvalSymlinks(candidate); err == nil {
+		rel, relErr := filepath.Rel(s.root, canonical)
+		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return nil, os.ErrPermission
+		}
+	}
+	return s.fs.Open(name)
+}
+
 func serveDirectory(c *gin.Context, p ServiceProxy) {
+	_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Time{})
 	prefix := "/proxy/" + p.Alias
-	fs := http.StripPrefix(prefix, http.FileServer(http.Dir(p.Target)))
+	fs := http.StripPrefix(prefix, http.FileServer(newSafeStaticFS(p.Target)))
 	fs.ServeHTTP(c.Writer, c.Request)
 }
 
@@ -77,6 +116,8 @@ func servePort(c *gin.Context, p ServiceProxy, subpath string) {
 		return
 	}
 
+	_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Time{})
+
 	targetURL, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%s", p.Target))
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "invalid_proxy_target"})
@@ -85,6 +126,7 @@ func servePort(c *gin.Context, p ServiceProxy, subpath string) {
 
 	prefix := "/proxy/" + p.Alias
 	revProxy := httputil.NewSingleHostReverseProxy(targetURL)
+	revProxy.FlushInterval = -1
 
 	originalDirector := revProxy.Director
 	revProxy.Director = func(req *http.Request) {
@@ -137,8 +179,13 @@ func handleWebSocketProxy(c *gin.Context, p ServiceProxy, subpath string) {
 		return
 	}
 	defer clientConn.Close()
+	// Clear any server ReadTimeout/WriteTimeout deadlines inherited from the
+	// HTTP listener before entering full-duplex WebSocket tunneling.
+	_ = clientConn.SetDeadline(time.Time{})
 
 	c.Request.URL.Path = subpath
+	c.Request.Host = backendAddr
+	c.Request.Header.Set("X-Forwarded-Prefix", "/proxy/"+p.Alias)
 
 	if err := c.Request.Write(backendConn); err != nil {
 		return

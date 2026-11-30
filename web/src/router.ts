@@ -13,8 +13,6 @@ import { useAuthStore } from './stores/auth'
 import AppShell from './features/workspace/AppShell.vue'
 import EmptyWorkspace from './features/workspace/EmptyWorkspace.vue'
 import LoginView from './views/LoginView.vue'
-import ProjectsManagementView from './features/projects/ProjectsManagementView.vue'
-import ProjectSettingsView from './features/projects/ProjectSettingsView.vue'
 import NewSessionPanel from './features/chat/composer/NewSessionPanel.vue'
 import SessionChatPanel from './features/chat/SessionChatPanel.vue'
 import SettingsView from './features/settings/SettingsView.vue'
@@ -56,13 +54,12 @@ export function createAppRouter() {
           {
             path: 'projects/management',
             name: 'projects-management',
-            component: ProjectsManagementView,
+            component: EmptyWorkspace,
           },
           {
             path: 'projects/:projectId/settings',
             name: 'project-settings',
-            component: ProjectSettingsView,
-            props: (route) => ({ projectId: Number(route.params.projectId) }),
+            component: EmptyWorkspace,
           },
           {
             path: 'chat',

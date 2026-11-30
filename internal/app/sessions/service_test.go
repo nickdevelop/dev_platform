@@ -2307,3 +2307,63 @@ func TestCreateWithOptionsPersistsBotSourceAndPermissionMode(t *testing.T) {
 		t.Fatalf("expected both SendMessage calls to carry PermissionMode=auto, got %+v", env.fake.sends)
 	}
 }
+
+func TestCollabSessionLifecycleUsesSessionKind(t *testing.T) {
+	env := newTestEnv(t)
+	defer env.svc.Close()
+
+	created, err := env.svc.IndexCollabSession(CollabSessionInput{
+		ProjectID:       env.projectID,
+		GroupID:         7,
+		TaskID:          11,
+		WorktreeID:      3,
+		NativeSessionID: "gt-11",
+		Title:           "协同重构任务",
+		Model:           "gpt-4o",
+	})
+	if err != nil {
+		t.Fatalf("IndexCollabSession: %v", err)
+	}
+	if created.Kind != SessionKindCollab || created.Backend != "" || created.Status != SessionActive {
+		t.Fatalf("unexpected created collab session: %+v", created)
+	}
+
+	got, err := env.svc.GetCollabSession(created.ID)
+	if err != nil {
+		t.Fatalf("GetCollabSession: %v", err)
+	}
+	if got.Kind != SessionKindCollab || got.WorktreeID != 3 {
+		t.Fatalf("unexpected GetCollabSession result: %+v", got)
+	}
+
+	// Reconciling via List/Get/Continue must keep collab session active without an agent instance.
+	continued, err := env.svc.Continue(context.Background(), env.projectID, created.ID)
+	if err != nil {
+		t.Fatalf("Continue collab session: %v", err)
+	}
+	if continued.Status != SessionActive || continued.Kind != SessionKindCollab {
+		t.Fatalf("unexpected Continue result: %+v", continued)
+	}
+
+	hist, err := env.svc.History(context.Background(), env.projectID, created.ID)
+	if err != nil || len(hist.Events) != 0 {
+		t.Fatalf("expected empty history for collab session, got %+v err=%v", hist, err)
+	}
+
+	if _, err := env.svc.Send(context.Background(), env.projectID, created.ID, "hello", ""); !errors.Is(err, ErrUnsupportedCapability) {
+		t.Fatalf("expected ErrUnsupportedCapability on Send to collab session, got %v", err)
+	}
+
+	env.svc.TouchCollabSession("gt-11", "已更新协同标题", SessionStopped)
+	updated, err := env.svc.Get(env.projectID, created.ID)
+	if err != nil {
+		t.Fatalf("Get after TouchCollabSession: %v", err)
+	}
+	if updated.Title != "已更新协同标题" || updated.Status != SessionStopped {
+		t.Fatalf("TouchCollabSession did not update row: %+v", updated)
+	}
+
+	if err := env.svc.Delete(env.projectID, created.ID); err != nil {
+		t.Fatalf("Delete collab session: %v", err)
+	}
+}

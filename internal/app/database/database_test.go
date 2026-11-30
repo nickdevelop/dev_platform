@@ -609,3 +609,69 @@ func TestMigrateCreatesBotTables(t *testing.T) {
 		}
 	}
 }
+
+func TestMigrateBackfillsAgentSessionKind(t *testing.T) {
+	db := mustOpen(t, filepath.Join(t.TempDir(), "data"))
+	mustMigrate(t, db)
+
+	now := time.Now().UTC()
+	legacy := AgentSession{
+		ID:              "collab-legacy",
+		ProjectID:       1,
+		Kind:            "",
+		Backend:         "group-flow",
+		InstanceID:      "group-1",
+		NativeSessionID: "gt-9",
+		Status:          "active",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	agentRow := AgentSession{
+		ID:              "agent-1",
+		ProjectID:       1,
+		Kind:            "",
+		Backend:         "pi",
+		InstanceID:      "inst-1",
+		NativeSessionID: "nat-1",
+		Status:          "active",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	if err := db.Create(&legacy).Error; err != nil {
+		t.Fatalf("seed legacy collab row: %v", err)
+	}
+	if err := db.Create(&agentRow).Error; err != nil {
+		t.Fatalf("seed legacy agent row: %v", err)
+	}
+	if err := db.Exec(`UPDATE agent_sessions SET kind = ''`).Error; err != nil {
+		t.Fatalf("clear kind: %v", err)
+	}
+
+	var step *migrationStep
+	for i := range migrationSteps {
+		if migrationSteps[i].version == 44 {
+			step = &migrationSteps[i]
+			break
+		}
+	}
+	if step == nil {
+		t.Fatal("migration 44 is not registered")
+	}
+	if err := step.run(db); err != nil {
+		t.Fatalf("migration 44: %v", err)
+	}
+
+	var migratedCollab, migratedAgent AgentSession
+	if err := db.First(&migratedCollab, "id = ?", "collab-legacy").Error; err != nil {
+		t.Fatalf("load collab row: %v", err)
+	}
+	if migratedCollab.Kind != "collab" || migratedCollab.Backend != "" {
+		t.Fatalf("collab row = (%q, %q), want (\"collab\", \"\")", migratedCollab.Kind, migratedCollab.Backend)
+	}
+	if err := db.First(&migratedAgent, "id = ?", "agent-1").Error; err != nil {
+		t.Fatalf("load agent row: %v", err)
+	}
+	if migratedAgent.Kind != "agent" {
+		t.Fatalf("agent row kind = %q, want \"agent\"", migratedAgent.Kind)
+	}
+}

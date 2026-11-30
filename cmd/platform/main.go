@@ -440,6 +440,7 @@ func runServer(args []string) error {
 	groupProvider := groups.NewProvider(groupRepo)
 	flowEngine.SetGroupProvider(groupProvider)
 	groupService.SetFlowController(flowEngine)
+	groupService.SetSessionIndexer(sessionService)
 	platformTools.Configure(platformtools.WithTeamController(groupService))
 
 	// Reconcile orphaned instances and tasks left in running states from a prior process.
@@ -471,7 +472,6 @@ func runServer(args []string) error {
 	sessionService.SetEventsManager(eventsMgr)
 	chatService.SetEventsManager(eventsMgr)
 	taskService.SetEventsManager(eventsMgr)
-	groupService.SetEventsManager(eventsMgr)
 
 	channelRegistry := channels.NewRegistry()
 	if err := channelRegistry.Register(wechat.New()); err != nil {
@@ -489,6 +489,11 @@ func runServer(args []string) error {
 		agents.BackendBuiltin,
 		eventsMgr,
 	)
+	botService.SetWatchContextWrapper(func(ctx context.Context, onSession func(projectID uint, sessionID string)) context.Context {
+		return platformtools.WithSessionWatchCallback(ctx, func(ev platformtools.SessionWatchEvent) {
+			onSession(ev.ProjectID, ev.SessionID)
+		})
+	})
 	chatService.SetToolPolicyResolver(botService.PolicyForChat)
 	eventsMgr.RegisterHandler(events.ChannelBot, botService)
 	botService.StartAll()

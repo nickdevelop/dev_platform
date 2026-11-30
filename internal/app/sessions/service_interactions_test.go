@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"devplatform/internal/core/agents"
 	"devplatform/internal/app/instances"
 	"devplatform/internal/app/projects"
+	"devplatform/internal/core/agents"
 )
 
 // opencode permission extension on the shared fakeAdapter. These methods make

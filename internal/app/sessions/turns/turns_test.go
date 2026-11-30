@@ -123,5 +123,3 @@ func TestTrackerRunningSessionsReportsActiveSessions(t *testing.T) {
 		t.Errorf("RunningSessions() after s1 idle = %+v, want only s2", running)
 	}
 }
-
-

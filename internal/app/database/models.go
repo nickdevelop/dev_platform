@@ -88,7 +88,10 @@ type AgentInstance struct {
 type AgentSession struct {
 	ID        string `gorm:"primaryKey;column:id;not null"`
 	ProjectID uint   `gorm:"column:project_id;not null;index;uniqueIndex:idx_agent_session_project_backend_native"`
-	Backend   string `gorm:"column:backend;not null;uniqueIndex:idx_agent_session_project_backend_native"`
+	// Kind distinguishes standard single-agent sessions ("agent") from platform
+	// multi-agent collaborative sessions ("collab").
+	Kind    string `gorm:"column:kind;size:32;not null;default:'agent';index"`
+	Backend string `gorm:"column:backend;not null;uniqueIndex:idx_agent_session_project_backend_native"`
 	// InstanceID is the platform instance currently or last hosting this native
 	// session. It is only the runtime host, not part of the session identity.
 	InstanceID string `gorm:"column:instance_id;not null;index"`

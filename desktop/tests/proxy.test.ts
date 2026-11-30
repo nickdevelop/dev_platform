@@ -167,4 +167,25 @@ describe('DesktopProxy', () => {
     assert.strictEqual(postRes.headers['x-echo-host'], `127.0.0.1:${mockRemotePort}`)
     assert.strictEqual(postRes.headers['x-echo-origin'], `http://127.0.0.1:${mockRemotePort}`)
   })
+
+  it('blocks static path traversal attempts outside webDir', async () => {
+    const proxyPort = proxy.getPort()
+    const resData = await new Promise<{ status: number }>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: proxyPort,
+          path: '/..%2f..%2fetc%2fpasswd',
+          method: 'GET',
+        },
+        (res) => {
+          res.resume()
+          res.on('end', () => resolve({ status: res.statusCode || 0 }))
+        },
+      )
+      req.on('error', reject)
+      req.end()
+    })
+    assert.strictEqual(resData.status, 403)
+  })
 })

@@ -105,6 +105,7 @@ function backendButton(wrapper: ReturnType<typeof mount>, backend: string) {
 
 describe('NewSessionPanel', () => {
   beforeEach(() => {
+    localStorage.clear()
     vi.unstubAllGlobals()
     // The model list cache is module state: a list one test loaded would let
     // the next one's picker answer instantly and hide the loading it means to
@@ -801,53 +802,44 @@ describe('NewSessionPanel', () => {
     )
   })
 
-  it('renders workspace preview pane and resets open tabs on project or worktree change', async () => {
-    const { wrapper } = setup()
-    await flushPromises()
-
-    // Workspace preview pane component is rendered and has the edge toggle button
-    expect(wrapper.findComponent({ name: 'WorkspacePreviewPane' }).exists()).toBe(true)
-    const toggleBtn = wrapper.find('[data-test="toggle-preview-btn"]')
-    expect(toggleBtn.exists()).toBe(true)
-
-    // Expand preview pane
-    await toggleBtn.trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-test-preview="preview-pane"]').exists()).toBe(true)
-
-    // Switch project
-    const select = wrapper.find<HTMLSelectElement>('[data-test="project-select"]')
-    await select.setValue('2')
-    await flushPromises()
-
-    // Workspace preview pane still exists for project 2
-    expect(wrapper.findComponent({ name: 'WorkspacePreviewPane' }).exists()).toBe(true)
-  })
-
-  it('renders comment cards and builds CodeComment XML into created session message', async () => {
+  it('renders comment cards synced via draftsStore and locates comment file in workspaceDock', async () => {
     const { wrapper, sessions } = setup()
     const createSpy = vi.spyOn(sessions, 'createSession').mockResolvedValue({ id: 'sess-new-1' } as never)
+    const { useDraftsStore } = await import('../stores/drafts')
+    const { useWorkspaceDockStore } = await import('../stores/workspaceDock')
+    const drafts = useDraftsStore()
+    const workspaceDock = useWorkspaceDockStore()
+    const openFileSpy = vi.spyOn(workspaceDock, 'openFile')
     await flushPromises()
 
-    // Simulate adding a code comment card via WorkspacePreviewPane event
-    const previewPane = wrapper.findComponent({ name: 'WorkspacePreviewPane' })
-    expect(previewPane.exists()).toBe(true)
-
-    await previewPane.vm.$emit('add-comment', {
-      id: 'c-1',
-      filePath: 'src/main.ts',
-      fileName: 'main.ts',
-      startLine: 10,
-      endLine: 20,
-      codeSnippet: 'const x = 1\nconst y = 2',
-      comment: '此处的常量命名规范',
-      createdAt: 100,
-    })
+    drafts.setNewSessionDraft(
+      {
+        commentCards: [
+          {
+            id: 'c-1',
+            filePath: 'src/main.ts',
+            fileName: 'main.ts',
+            startLine: 10,
+            endLine: 20,
+            codeSnippet: 'const x = 1\nconst y = 2',
+            comment: '此处的常量命名规范',
+            createdAt: 100,
+          },
+        ],
+      },
+      1,
+    )
     await flushPromises()
 
     // Card should be rendered in composer
     expect(wrapper.find('[data-test="composer-comment-cards"]').exists()).toBe(true)
     expect(wrapper.find('.comment-text').text()).toBe('此处的常量命名规范')
+
+    // Clicking the card locates the file in the top-level workspaceDock store
+    await wrapper.find('[data-test="card-locate-btn"]').trigger('click')
+    expect(openFileSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: 1, path: 'src/main.ts', initialLine: 10 }),
+    )
 
     // Submit form
     await wrapper.find<HTMLTextAreaElement>('#first-message').setValue('请检查命名')
@@ -865,20 +857,28 @@ describe('NewSessionPanel', () => {
   it('recognizes comment cards as content even when text area is empty', async () => {
     const { wrapper, sessions } = setup()
     const createSpy = vi.spyOn(sessions, 'createSession').mockResolvedValue({ id: 'sess-new-2' } as never)
+    const { useDraftsStore } = await import('../stores/drafts')
+    const drafts = useDraftsStore()
     await flushPromises()
 
     // Add comment card without typing message
-    const previewPane = wrapper.findComponent({ name: 'WorkspacePreviewPane' })
-    await previewPane.vm.$emit('add-comment', {
-      id: 'c-2',
-      filePath: 'src/utils.ts',
-      fileName: 'utils.ts',
-      startLine: 5,
-      endLine: 5,
-      codeSnippet: 'export const PI = 3.14',
-      comment: '精度问题',
-      createdAt: 200,
-    })
+    drafts.setNewSessionDraft(
+      {
+        commentCards: [
+          {
+            id: 'c-2',
+            filePath: 'src/utils.ts',
+            fileName: 'utils.ts',
+            startLine: 5,
+            endLine: 5,
+            codeSnippet: 'export const PI = 3.14',
+            comment: '精度问题',
+            createdAt: 200,
+          },
+        ],
+      },
+      1,
+    )
     await flushPromises()
 
     // Submitting creates session with the comment card XML
@@ -929,7 +929,8 @@ describe('NewSessionPanel', () => {
       session: {
         id: 'collab-sess-1',
         projectId: 1,
-        backend: 'group-flow',
+        kind: 'collab',
+        backend: '' as any,
         instanceId: 'group-42',
         nativeSessionId: 'gt-10',
         title: '协同需求分析',

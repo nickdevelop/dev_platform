@@ -310,6 +310,22 @@ func TestProxyGateway(t *testing.T) {
 	if res4.StatusCode != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", res4.StatusCode)
 	}
+
+	// Test 5: Dotfiles (.env / .git) are blocked on unauthenticated directory proxy
+	_ = os.WriteFile(filepath.Join(tempDir, ".env"), []byte("SECRET=123"), 0o644)
+	_ = os.Mkdir(filepath.Join(tempDir, ".git"), 0o755)
+	_ = os.WriteFile(filepath.Join(tempDir, ".git", "config"), []byte("[core]"), 0o644)
+
+	for _, hiddenPath := range []string{"/proxy/demo/.env", "/proxy/demo/.git/config"} {
+		resHidden, err := client.Get(server.URL + hiddenPath)
+		if err != nil {
+			t.Fatalf("get %s: %v", hiddenPath, err)
+		}
+		resHidden.Body.Close()
+		if resHidden.StatusCode == http.StatusOK {
+			t.Errorf("%s unexpectedly returned 200 OK; dotfiles must be blocked", hiddenPath)
+		}
+	}
 }
 
 func setupTestRouterWithGateway(svc *Service) *gin.Engine {

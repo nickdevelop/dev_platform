@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import QuickFileSearchDialog from '../features/chat/pane/QuickFileSearchDialog.vue'
+import QuickFileSearchDialog from '../shared/components/quick-search/QuickFileSearchDialog.vue'
 import {
   EXT_FILTER_OPTIONS,
   extSelectionLabel,
   normalizeCustomExt,
   resolveExtFilter,
-} from '../features/chat/pane/quickSearchExt'
-import { highlightMatch, clipAroundQuery } from '../features/chat/pane/quickSearchHighlight'
+} from '../shared/components/quick-search/quickSearchExt'
+import { highlightMatch, clipAroundQuery } from '../shared/components/quick-search/quickSearchHighlight'
 import * as projectsApi from '../api/projects'
 
 describe('resolveExtFilter', () => {

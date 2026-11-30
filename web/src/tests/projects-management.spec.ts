@@ -3,7 +3,6 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useProjectsStore } from '../stores/projects'
 import ProjectsManagementDialog from '../features/projects/ProjectsManagementDialog.vue'
-import ProjectsManagementView from '../features/projects/ProjectsManagementView.vue'
 import TaskChatDialog from '../features/tasks/TaskChatDialog.vue'
 
 describe('projects management, display ordering, and task dialog minimal mode', () => {
@@ -57,37 +56,6 @@ describe('projects management, display ordering, and task dialog minimal mode', 
 
     expect(wrapper.find('[data-test="projects-management-dialog"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('项目列表与显示设置')
-  })
-
-  it('renders ProjectsManagementView with order controls and visibility toggles', async () => {
-    const projectsStore = useProjectsStore()
-    projectsStore.projects = [
-      { id: 10, name: 'Alpha', path: '/data/alpha', isGit: false },
-      { id: 20, name: 'Beta', path: '/data/beta', isGit: true },
-    ]
-
-    const wrapper = mount(ProjectsManagementView)
-    await flushPromises()
-
-    const rows = wrapper.findAll('[data-test="project-manage-row"]')
-    expect(rows).toHaveLength(2)
-
-    // Verify "项目配置" action button is removed, only "解除" exists
-    const actions = rows[0].find('.col-actions')
-    expect(actions.text()).not.toContain('项目配置')
-    expect(actions.text()).toContain('解除')
-
-    // Toggle visibility for Alpha
-    const toggle = rows[0].find('[data-test="project-visibility-toggle"]')
-    await toggle.trigger('change')
-    await flushPromises()
-    expect(projectsStore.isHidden(10)).toBe(true)
-
-    // Move Beta up
-    const betaMoveUpBtn = rows[1].find('[data-test="btn-move-up"]')
-    await betaMoveUpBtn.trigger('click')
-    await flushPromises()
-    expect(projectsStore.orderedProjects.map((p) => p.id)).toEqual([20, 10])
   })
 
   it('renders TaskChatDialog with minimal mode (hide-side-rail) and moderate size', async () => {

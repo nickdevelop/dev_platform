@@ -59,7 +59,7 @@ function getDesktopStatus(): DesktopStatus {
   }
 }
 
-async function testTargetHealth(targetUrl: string, _token?: string): Promise<TestConnectionResult> {
+async function testTargetHealth(targetUrl: string, _token?: string, allowInsecureTls?: boolean): Promise<TestConnectionResult> {
   const startTime = Date.now()
   try {
     const parsed = new url.URL(targetUrl)
@@ -78,7 +78,7 @@ async function testTargetHealth(targetUrl: string, _token?: string): Promise<Tes
           path: healthPath,
           method: 'GET',
           headers: { Host: `${parsed.hostname}:${port}` },
-          rejectUnauthorized: false,
+          rejectUnauthorized: !allowInsecureTls,
         },
         (res) => {
           let body = ''
@@ -170,8 +170,8 @@ function registerIpcHandlers() {
     return getDesktopStatus()
   })
 
-  ipcMain.handle('desktop:test-connection', (_event, testUrl, token) => {
-    return testTargetHealth(testUrl, token)
+  ipcMain.handle('desktop:test-connection', (_event, testUrl, token, allowInsecureTls) => {
+    return testTargetHealth(testUrl, token, allowInsecureTls)
   })
 
   ipcMain.handle('desktop:open-directory-dialog', async (_event, defaultPath) => {

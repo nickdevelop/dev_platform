@@ -37,8 +37,6 @@ import { computeContextUsage } from '../../shared/contextUsage'
 import { ellipsisMiddle, formatTokens } from '../../shared/format'
 import SessionHeader from './pane/SessionHeader.vue'
 import CollabSessionChatView from '../groups/CollabSessionChatView.vue'
-import WorkspacePreviewPane, { type OpenFileTab } from './pane/WorkspacePreviewPane.vue'
-import QuickFileSearchDialog from './pane/QuickFileSearchDialog.vue'
 import MessageView from './rendering/MessageView.vue'
 import CapabilityControls from './CapabilityControls.vue'
 import ModelSelect from './composer/ModelSelect.vue'
@@ -92,22 +90,10 @@ let isRestoringDraft = false
 
 const initialSessionDraft = draftsStore.getSessionDraft(props.sessionId)
 
-function getFileName(filePath: string): string {
-  const parts = filePath.replace(/\\/g, '/').split('/')
-  return parts[parts.length - 1] || filePath
-}
+const viewingChildSessionId = ref<string | null>(null)
 
-const FILE_TREE_TAB_KEY = '__filetree__'
-
-const openFileTabs = ref<OpenFileTab[]>([])
-const activePreviewTab = ref<string>(FILE_TREE_TAB_KEY)
-
-const currentActivePreviewFile = computed(() =>
-  openFileTabs.value.find((f) => f.path === activePreviewTab.value),
-)
-
-function selectPreviewTab(tabKey: string) {
-  activePreviewTab.value = tabKey
+function openChildSession(sessionId: string) {
+  viewingChildSessionId.value = sessionId
 }
 
 function openFileInPreview(
@@ -120,65 +106,19 @@ function openFileInPreview(
     cleanPath = cleanPath.replace(/^\/+/, '')
   }
   if (!cleanPath) return
-  const reqMode = options?.mode || 'view'
-  const reqCommit = options?.commitRef
-  const reqMsg = options?.commitMessage
-  const reqLine = options?.initialLine
 
   workspaceDock.openFile({
     projectId: props.projectId,
     worktreeId: activeWorktreeId.value,
     path: cleanPath,
-    mode: reqMode,
-    commitRef: reqCommit,
-    commitMessage: reqMsg,
-    initialLine: reqLine,
+    mode: options?.mode || 'view',
+    commitRef: options?.commitRef,
+    commitMessage: options?.commitMessage,
+    initialLine: options?.initialLine,
   })
-
-  const existing = openFileTabs.value.find((f) => f.path === cleanPath)
-  if (!existing) {
-    openFileTabs.value.push({
-      path: cleanPath,
-      name: getFileName(cleanPath),
-      mode: reqMode,
-      commitRef: reqCommit,
-      commitMessage: reqMsg,
-      initialLine: reqLine,
-    })
-  } else {
-    existing.mode = reqMode
-    existing.commitRef = reqCommit
-    existing.commitMessage = reqMsg
-    existing.initialLine = reqLine
-  }
-  activePreviewTab.value = cleanPath
-  // If preview pane is collapsed, expand it so the file is previewed immediately
   if (previewCollapsed.value) {
     setPreviewCollapsed(false)
   }
-}
-
-function closeFileTab(path: string, event?: MouseEvent) {
-  event?.stopPropagation()
-  const idx = openFileTabs.value.findIndex((f) => f.path === path)
-  if (idx === -1) return
-  openFileTabs.value.splice(idx, 1)
-
-  if (activePreviewTab.value === path) {
-    if (openFileTabs.value.length > 0) {
-      const nextIdx = Math.min(idx, openFileTabs.value.length - 1)
-      activePreviewTab.value = openFileTabs.value[nextIdx].path
-    } else {
-      activePreviewTab.value = FILE_TREE_TAB_KEY
-    }
-  }
-}
-
-function onSelectWorkspaceFile(
-  filePath: string,
-  options?: { mode?: 'view' | 'diff'; commitRef?: string; commitMessage?: string },
-) {
-  openFileInPreview(filePath, options)
 }
 
 function onOpenFileFromMarkdown(href: string) {
@@ -493,61 +433,7 @@ function onDrop(event: DragEvent) {
 // hand in jsdom tests, so every read and write of the scroller geometry goes
 // through the element itself.
 const logScroll = ref<HTMLElement | null>(null)
-// Whether the activity pane is collapsed (persisted in localStorage).
-// Defaults to collapsed, presenting a floating FAB that opens an in-tab drawer.
-const pane = useActivityPane()
-const {
-  previewCollapsed,
-  setPreviewCollapsed,
-  previewWidth,
-  setPreviewWidth,
-  activityCollapsed,
-  setActivityCollapsed,
-} = pane
-
-const isPreviewResizing = ref(false)
-let previewStartX = 0
-let previewStartWidth = 0
-
-function onPreviewResizerMouseDown(e: MouseEvent) {
-  if (e.button !== 0) return
-  e.preventDefault()
-  isPreviewResizing.value = true
-  previewStartX = e.clientX
-  previewStartWidth = previewWidth.value
-
-  document.body.style.cursor = 'col-resize'
-  document.body.style.userSelect = 'none'
-
-  const onMouseMove = (ev: MouseEvent) => {
-    if (!isPreviewResizing.value) return
-    const delta = previewStartX - ev.clientX
-    const maxWidth = Math.max(400, Math.min(window.innerWidth * 0.7, window.innerWidth - 360))
-    const newWidth = Math.round(Math.max(320, Math.min(maxWidth, previewStartWidth + delta)))
-    previewWidth.value = newWidth
-  }
-
-  const onMouseUp = () => {
-    if (!isPreviewResizing.value) return
-    isPreviewResizing.value = false
-    document.body.style.cursor = ''
-    document.body.style.userSelect = ''
-    window.removeEventListener('mousemove', onMouseMove)
-    window.removeEventListener('mouseup', onMouseUp)
-    setPreviewWidth(previewWidth.value)
-  }
-
-  window.addEventListener('mousemove', onMouseMove)
-  window.addEventListener('mouseup', onMouseUp)
-}
-
-watch(
-  () => [props.projectId, props.sessionId],
-  () => {
-    openFileTabs.value = []
-    activePreviewTab.value = FILE_TREE_TAB_KEY
-  },
-)
+const { previewCollapsed, setPreviewCollapsed } = useActivityPane()
 
 // "At the bottom" tolerates a small rounding gap so subpixel layouts, and a
 // wheel that stops a hair short, still count as following the conversation.
@@ -556,7 +442,7 @@ const FOLLOW_THRESHOLD_PX = 24
 
 
 const activeSession = computed(() => sessions.sessionById(props.sessionId))
-const isCollabSession = computed(() => activeSession.value?.backend === 'group-flow')
+const isCollabSession = computed(() => activeSession.value?.kind === 'collab')
 const activeWorktreeId = computed(() => activeSession.value?.worktreeId ?? 0)
 
 watch(
@@ -586,11 +472,6 @@ watch(
 watch(activeWorktreeId, () => {
   if (activeSession.value) void loadGit(true)
 })
-
-function onFileTreeBranchChanged() {
-  void worktreesStore.load(props.projectId, true)
-  void loadGit(true)
-}
 const activeMessages = computed<ChatEntry[]>(() => sessions.messagesFor(props.sessionId))
 
 // The composer context (model choice, workdir row, context meter) lives in the
@@ -747,45 +628,10 @@ const composerDisabled = computed(() => {
 // interaction layer's concern (see ./interactions/useSessionInteractions.ts);
 // the panel renders whatever that layer reports.
 
-const quickFileSearchOpen = ref(false)
-const quickSearchScope = computed(() =>
-  workspaceDock.effectiveScope ?? {
-    projectId: props.projectId,
-    worktreeId: activeWorktreeId.value,
-  },
-)
-
-function onQuickSearchSelect(path: string, line?: number) {
-  quickFileSearchOpen.value = false
-  const scope = quickSearchScope.value
-  if (scope.projectId === props.projectId && scope.worktreeId === activeWorktreeId.value) {
-    openFileInPreview(path, { initialLine: line })
-    return
-  }
-  workspaceDock.openFile({
-    projectId: scope.projectId,
-    worktreeId: scope.worktreeId,
-    path,
-    initialLine: line,
-  })
-}
-
-function onSessionKeydown(e: KeyboardEvent) {
-  if (isDeactivated || props.hideSideRail) return
-
-  // Ctrl+P / Cmd+P: Quick open file search (standalone mode when dock is local)
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
-    e.preventDefault()
-    quickFileSearchOpen.value = !quickFileSearchOpen.value
-    return
-  }
-}
-
 let isInitialMount = true
 
 onMounted(() => {
   window.addEventListener('click', onWindowClick)
-  window.addEventListener('keydown', onSessionKeydown)
   if (!projectsStore.byId(props.projectId)) {
     void projectsStore.load()
   }
@@ -874,7 +720,6 @@ const {
 
 onBeforeUnmount(() => {
   window.removeEventListener('click', onWindowClick)
-  window.removeEventListener('keydown', onSessionKeydown)
   // Tabs keep other sessions alive: unmounting this panel must not close other
   // sessions' streams. The session's own subscriptions stay open so returning
   // via a tab is instant; they are released when the tab closes or the session
@@ -953,7 +798,7 @@ async function open() {
   }
   const session = sessions.sessionById(props.sessionId)
   if (!session) return
-  if (session.backend === 'group-flow') {
+  if (session.kind === 'collab') {
     sessions.activeSessionId = props.sessionId
     preparing.value = false
     void loadGit()
@@ -1124,13 +969,14 @@ async function removeSession() {
           'preview-collapsed': previewCollapsed,
         }"
       >
-        <!-- Collab Session IM View when backend is group-flow -->
+        <!-- Collab Session IM View when kind is collab -->
         <CollabSessionChatView
           v-if="isCollabSession && activeSession"
           :project-id="props.projectId"
           :session-id="props.sessionId"
           :session="activeSession"
           @delete="confirmingDelete = true"
+          @open-session="openChildSession"
         />
 
         <div v-else class="message-column">
@@ -1386,32 +1232,25 @@ async function removeSession() {
             </div>
           </form>
         </div>
-
-        <!-- Column 2: Unified Right Workspace Panel (FileTree and Previews as Tabs) -->
-        <WorkspacePreviewPane
-          :project-id="props.projectId"
-          :session-id="props.sessionId"
-          :worktree-id="activeWorktreeId"
-          :directory="instance?.directory"
-          :branch="gitInfo?.branch"
-          :hide-side-rail="props.hideSideRail"
-          :preview-collapsed="previewCollapsed"
-          :preview-width="previewWidth"
-          :is-preview-resizing="isPreviewResizing"
-          :active-preview-tab="activePreviewTab"
-          :open-file-tabs="openFileTabs"
-          :current-active-preview-file="currentActivePreviewFile"
-          :file-tree-tab-key="FILE_TREE_TAB_KEY"
-          @collapse="setPreviewCollapsed"
-          @resizer-mousedown="onPreviewResizerMouseDown"
-          @select-tab="selectPreviewTab"
-          @close-tab="closeFileTab"
-          @select-workspace-file="onSelectWorkspaceFile"
-          @branch-changed="onFileTreeBranchChanged"
-          @open-file-preview="openFileInPreview"
-          @add-comment="onAddCodeComment"
-        />
       </div>
+
+      <!-- Child Agent Session Inspector Dialog (opened from CollabSessionChatView) -->
+      <el-dialog
+        :model-value="Boolean(viewingChildSessionId)"
+        width="840px"
+        :title="viewingChildSessionId ? `协同子会话: ${viewingChildSessionId}` : ''"
+        destroy-on-close
+        @close="viewingChildSessionId = null"
+      >
+        <div v-if="viewingChildSessionId" class="h-[68vh] min-h-[420px] flex flex-col overflow-hidden">
+          <SessionChatPanel
+            :key="viewingChildSessionId"
+            :project-id="props.projectId"
+            :session-id="viewingChildSessionId"
+            :hide-side-rail="true"
+          />
+        </div>
+      </el-dialog>
 
       <!-- Delete Session Confirmation Dialog (Unified with UiDialog) -->
       <UiDialog
@@ -1462,15 +1301,6 @@ async function removeSession() {
       :image="previewModalImage"
       :visible="previewModalImage !== null"
       @close="previewModalImage = null"
-    />
-
-    <QuickFileSearchDialog
-      v-if="!props.hideSideRail"
-      :open="quickFileSearchOpen"
-      :project-id="quickSearchScope.projectId"
-      :worktree-id="quickSearchScope.worktreeId"
-      @close="quickFileSearchOpen = false"
-      @select="onQuickSearchSelect"
     />
   </section>
 </template>

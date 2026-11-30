@@ -1057,66 +1057,27 @@ describe('SessionChatPanel conversation layout', () => {
     expect(wrapper.find('.chat-header .turn-status').exists()).toBe(false)
   })
 
-  it('removes workdir row from session header and displays it in workspace files tab', async () => {
+  it('removes workdir row from session header', async () => {
     stubSessionList([session('sess-1')])
     useAgentsStore().instances = [instance('running')]
     const wrapper = mountPanel('sess-1')
     await flushPromises()
 
-    // Session header only keeps title and delete button
+    // Session header only keeps title and delete button (workdir moved to WorkspaceDockPanel/FileSidebar)
     expect(wrapper.find('.chat-header [data-test="workdir-row"]').exists()).toBe(false)
     expect(wrapper.find('.title-row .session-heading').text()).toBe('Title sess-1')
     expect(wrapper.find('.title-row [data-test="delete-session"]').exists()).toBe(true)
-
-    // Expand preview pane if collapsed
-    const toggleBtn = wrapper.find('[data-test="toggle-preview-btn"]')
-    if (toggleBtn.exists()) {
-      await toggleBtn.trigger('click')
-      await flushPromises()
-    }
-
-    // Moved to workspace files tab (full path displayed, copy button removed)
-    expect(wrapper.find('[data-test="workdir-path"]').text()).toBe('/workspace/alpha')
     expect(wrapper.find('[data-test="workdir-copy"]').exists()).toBe(false)
   })
 
-  it('removes git branch from session header and displays it as a read-only label in workspace files tab', async () => {
-    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.includes('/git-info')) {
-        return { status: 200, json: async () => ({ isGit: true, branch: 'feature-x', dirty: true }) } as Response
-      }
-      if (url.includes('/branches')) {
-        return { status: 200, json: async () => ({ branches: ['main', 'feature-x'], current: 'feature-x' }) } as Response
-      }
-      if (new URL(url, 'http://localhost').pathname.endsWith('/history')) {
-        return { status: 200, json: async () => ({ events: [], truncated: false }) } as Response
-      }
-      if (url.endsWith('/continue')) {
-        return { status: 200, json: async () => session('sess-1') } as Response
-      }
-      return { status: 200, json: async () => ({ sessions: [session('sess-1')] }) } as Response
-    })
-    vi.stubGlobal('fetch', fetchSpy)
+  it('removes git branch from session header', async () => {
+    stubSessionList([session('sess-1')])
     useAgentsStore().instances = [instance('running')]
     const wrapper = mountPanel('sess-1')
     await flushPromises()
 
-    // Session header does not have git branch chip
+    // Session header does not have git branch chip (moved to WorkspaceDockPanel/FileSidebar)
     expect(wrapper.find('.chat-header .chip.branch').exists()).toBe(false)
-
-    // Expand preview pane if collapsed
-    const toggleBtn = wrapper.find('[data-test="toggle-preview-btn"]')
-    if (toggleBtn.exists()) {
-      await toggleBtn.trigger('click')
-      await flushPromises()
-    }
-
-    // Read-only branch label in workspace files tab displays current branch
-    const branchLabel = wrapper.find('[data-test="git-branch"]')
-    expect(branchLabel.exists()).toBe(true)
-    expect(branchLabel.element.tagName).toBe('SPAN')
-    expect(branchLabel.text()).toContain('feature-x')
   })
 
   it('shows exact context usage with a limit, estimated without one', async () => {
@@ -1573,6 +1534,9 @@ describe('SessionChatPanel scroll following', () => {
       streaming: false,
     } as ChatEntry)
 
+    const { useWorkspaceDockStore } = await import('../stores/workspaceDock')
+    const dock = useWorkspaceDockStore()
+
     const wrapper = mountPanel('sess-link')
     await flushPromises()
 
@@ -1581,12 +1545,11 @@ describe('SessionChatPanel scroll following', () => {
     await link.trigger('click')
     await flushPromises()
 
-    // Preview panel must be expanded and the file tab opened
+    // Preview panel must be expanded and the file tab opened in workspaceDock
     expect((wrapper.vm as any).previewCollapsed).toBe(false)
-    expect((wrapper.vm as any).activePreviewTab).toBe('src/App.vue')
-    const fileTab = wrapper.find('[data-test="tab-file"]')
-    expect(fileTab.exists()).toBe(true)
-    expect(fileTab.text()).toContain('App.vue')
+    expect(dock.previewCollapsed).toBe(false)
+    expect(dock.currentTab?.path).toBe('src/App.vue')
+    expect(dock.openTabs.some((f) => f.path === 'src/App.vue')).toBe(true)
   })
 
   it('handles absolute markdown file links with url-encoding and hash line fragments', async () => {
@@ -1601,6 +1564,8 @@ describe('SessionChatPanel scroll following', () => {
       text: '请查看文件：[Main.vue](/data/projects/1/src/%E7%BB%84%E4%BB%B6/Main.vue#L10-L20)',
       streaming: false,
     } as ChatEntry)
+    const { useWorkspaceDockStore } = await import('../stores/workspaceDock')
+    const dock = useWorkspaceDockStore()
 
     const wrapper = mountPanel('sess-link-abs')
     await flushPromises()
@@ -1611,10 +1576,9 @@ describe('SessionChatPanel scroll following', () => {
     await flushPromises()
 
     expect((wrapper.vm as any).previewCollapsed).toBe(false)
-    expect((wrapper.vm as any).activePreviewTab).toBe('src/组件/Main.vue')
-    const fileTab = wrapper.find('[data-test="tab-file"]')
-    expect(fileTab.exists()).toBe(true)
-    expect(fileTab.text()).toContain('Main.vue')
+    expect(dock.previewCollapsed).toBe(false)
+    expect(dock.currentTab?.path).toBe('src/组件/Main.vue')
+    expect(dock.openTabs.some((f) => f.path === 'src/组件/Main.vue')).toBe(true)
   })
 
   it('handles external absolute file links outside the project workspace like /tmp or agent scratch dirs', async () => {
@@ -1629,6 +1593,8 @@ describe('SessionChatPanel scroll following', () => {
       text: '已生成临时演示脚本：[demo.py](file:///tmp/agent_runs/demo.py#L1-L50)',
       streaming: false,
     } as ChatEntry)
+    const { useWorkspaceDockStore } = await import('../stores/workspaceDock')
+    const dock = useWorkspaceDockStore()
 
     const wrapper = mountPanel('sess-link-external')
     await flushPromises()
@@ -1639,35 +1605,35 @@ describe('SessionChatPanel scroll following', () => {
     await flushPromises()
 
     expect((wrapper.vm as any).previewCollapsed).toBe(false)
+    expect(dock.previewCollapsed).toBe(false)
     // Preserves leading slash for external paths
-    expect((wrapper.vm as any).activePreviewTab).toBe('/tmp/agent_runs/demo.py')
-    const fileTab = wrapper.find('[data-test="tab-file"]')
-    expect(fileTab.exists()).toBe(true)
-    expect(fileTab.text()).toContain('demo.py')
-    expect(fileTab.attributes('title')).toBe('/tmp/agent_runs/demo.py')
+    expect(dock.currentTab?.path).toBe('/tmp/agent_runs/demo.py')
+    expect(dock.openTabs.some((f) => f.path === '/tmp/agent_runs/demo.py')).toBe(true)
   })
 
-  it('receives add-comment from WorkspacePreviewPane and renders ComposerCommentCards in composer', async () => {
+  it('syncs code comment cards from draftsStore and renders ComposerCommentCards in composer', async () => {
     stubSessionList([session('sess-comment-card')])
+    const { useDraftsStore } = await import('../stores/drafts')
+    const drafts = useDraftsStore()
     const wrapper = mountPanel('sess-comment-card')
     await flushPromises()
 
     expect(wrapper.find('[data-test="composer-comment-cards"]').exists()).toBe(false)
 
-    const previewPane = wrapper.findComponent({ name: 'WorkspacePreviewPane' })
-    expect(previewPane.exists()).toBe(true)
-
-    const card = {
-      id: 'comment-card-1',
-      filePath: 'src/App.vue',
-      fileName: 'App.vue',
-      startLine: 18,
-      endLine: 25,
-      codeSnippet: '<template>\n  <div>Hello</div>\n</template>',
-      comment: '重构此模板结构',
-      createdAt: Date.now(),
-    }
-    await previewPane.vm.$emit('add-comment', card)
+    drafts.setSessionDraft('sess-comment-card', {
+      commentCards: [
+        {
+          id: 'comment-card-1',
+          filePath: 'src/App.vue',
+          fileName: 'App.vue',
+          startLine: 18,
+          endLine: 25,
+          codeSnippet: '<template>\n  <div>Hello</div>\n</template>',
+          comment: '重构此模板结构',
+          createdAt: Date.now(),
+        },
+      ],
+    })
     await flushPromises()
 
     // Comment card should now be rendered in the composer
@@ -1686,35 +1652,8 @@ describe('SessionChatPanel scroll following', () => {
     expect(wrapper.find('[data-test="composer-comment-cards"]').exists()).toBe(false)
   })
 
-  it('opens changed file in diff mode when selecting from workspace changes', async () => {
-    stubSessionList([session('sess-diff-mode')])
-    const wrapper = mountPanel('sess-diff-mode')
-    await flushPromises()
-
-    const previewPane = wrapper.findComponent({ name: 'WorkspacePreviewPane' })
-    expect(previewPane.exists()).toBe(true)
-
-    // Simulate select-workspace-file with mode: 'diff'
-    await previewPane.vm.$emit('select-workspace-file', 'src/components/Header.vue', {
-      mode: 'diff',
-      commitRef: 'abc1234',
-      commitMessage: 'fix header',
-    })
-    await flushPromises()
-
-    // File tab should be opened and marked as diff
-    const fileTab = wrapper.find('[data-test="tab-file"]')
-    expect(fileTab.exists()).toBe(true)
-    expect(fileTab.text()).toContain('Header.vue')
-    expect(fileTab.find('.tab-diff-badge').exists()).toBe(true)
-    expect(fileTab.find('.tab-diff-badge').text()).toBe('Diff')
-
-    // Active preview file should have mode 'diff'
-    expect((wrapper.vm as any).currentActivePreviewFile?.mode).toBe('diff')
-  })
-
-  it('renders CollabSessionChatView on the left and WorkspacePreviewPane on the right for group-flow session', async () => {
-    stubSessionList([session('collab-sess-1', { backend: 'group-flow' as any, title: '群组协同开发' })])
+  it('renders CollabSessionChatView for collab session without mounting single-agent message column', async () => {
+    stubSessionList([session('collab-sess-1', { kind: 'collab', backend: '' as any, title: '群组协同开发' })])
     const wrapper = mountPanel('collab-sess-1')
     await flushPromises()
 
@@ -1724,9 +1663,5 @@ describe('SessionChatPanel scroll following', () => {
 
     // 2. Normal single-agent message column is hidden
     expect(wrapper.find('.message-column').exists()).toBe(false)
-
-    // 3. Right pane WorkspacePreviewPane is present and mounted
-    const previewPane = wrapper.findComponent({ name: 'WorkspacePreviewPane' })
-    expect(previewPane.exists()).toBe(true)
   })
 })

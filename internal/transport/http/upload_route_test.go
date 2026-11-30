@@ -3,10 +3,16 @@ package http
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"devplatform/internal/app/auth"
 )
 
 // TestFileUploadRouteAcceptsLargeBody pins the project file upload route to the
@@ -61,5 +67,70 @@ func TestFileUploadRouteAcceptsLargeBody(t *testing.T) {
 	}
 	if envelope.Error != "project_not_found" {
 		t.Fatalf("unexpected error response: %q, want 'project_not_found'", envelope.Error)
+	}
+}
+
+// TestFileUploadExtendsServerReadDeadline ensures an active chunked upload
+// taking longer than a tight http.Server.ReadTimeout still completes because
+// handleFileUpload advances the per-chunk read deadline.
+func TestFileUploadExtendsServerReadDeadline(t *testing.T) {
+	deps := newFullDependencies(t)
+	if err := deps.Auth.SetPassword(fixturePassword); err != nil {
+		t.Fatalf("SetPassword: %v", err)
+	}
+	router := NewRouter(deps)
+
+	// Build a server with a very short ReadTimeout (150ms) and WriteTimeout (150ms),
+	// matching the production pattern in cmd/platform/main.go at smaller scale.
+	srv := httptest.NewUnstartedServer(router)
+	srv.Config.ReadTimeout = 150 * time.Millisecond
+	srv.Config.WriteTimeout = 150 * time.Millisecond
+	srv.Start()
+	defer srv.Close()
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatalf("cookiejar.New: %v", err)
+	}
+	client := &http.Client{Jar: jar, Timeout: 5 * time.Second}
+	csrf := loginClient(t, client, srv.URL)
+
+	// Build multipart payload streamed in 3 slow chunks (~90ms apart = ~270ms > 150ms ReadTimeout).
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	part, err := mw.CreateFormFile("file", "slow.txt")
+	if err != nil {
+		t.Fatalf("create form file: %v", err)
+	}
+	_, _ = part.Write([]byte(strings.Repeat("A", 4096)))
+	_ = mw.Close()
+	payload := buf.Bytes()
+
+	pr, pw := io.Pipe()
+	go func() {
+		defer pw.Close()
+		third := len(payload) / 3
+		_, _ = pw.Write(payload[:third])
+		time.Sleep(90 * time.Millisecond)
+		_, _ = pw.Write(payload[third : 2*third])
+		time.Sleep(90 * time.Millisecond)
+		_, _ = pw.Write(payload[2*third:])
+	}()
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/projects/999/files/upload", pr)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set(auth.CSRFHeaderName, csrf)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("slow chunked upload failed against short ReadTimeout: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 (project_not_found after full body read)", resp.StatusCode)
 	}
 }

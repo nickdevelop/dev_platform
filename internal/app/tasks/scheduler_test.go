@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -102,5 +103,64 @@ func TestSchedulerConcurrentDispatch(t *testing.T) {
 		if task.ScheduleEnabled {
 			t.Fatalf("expected once schedule disabled for task %d", task.ID)
 		}
+	}
+}
+
+type blockingSessionLauncher struct {
+	fakeSessionLauncher
+	started chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (b *blockingSessionLauncher) Create(ctx context.Context, projectID uint, backend agents.BackendID, title, message, model string, images ...[]agents.ImageAttachment) (sessions.CreateOutcome, error) {
+	if b.calls.Add(1) == 1 {
+		close(b.started)
+	}
+	<-b.release
+	return b.fakeSessionLauncher.Create(ctx, projectID, backend, title, message, model, images...)
+}
+
+func TestSchedulerSkipsInFlightTaskAcrossTicks(t *testing.T) {
+	db := setupTestDB(t)
+	launcher := &blockingSessionLauncher{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	svc := NewService(NewRepository(db), launcher)
+	scheduler := NewScheduler(svc, 50*time.Millisecond)
+	ctx := context.Background()
+
+	past := time.Now().Add(-1 * time.Minute).UTC()
+	task, err := svc.Create(ctx, CreateTaskRequest{
+		Title:          "慢启动定时任务",
+		TaskType:       TaskTypeStandard,
+		ProjectID:      1,
+		Backend:        agents.BackendOpenCodeV2,
+		Model:          "gpt-4o",
+		PromptTemplate: "检查状态",
+	})
+	if err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	task.ScheduleEnabled = true
+	task.ScheduleType = ScheduleOnce
+	task.NextRunAt = &past
+	if err := svc.repo.Update(task); err != nil {
+		t.Fatalf("update task: %v", err)
+	}
+
+	// First tick launches the slow execution.
+	scheduler.tick(time.Now().UTC())
+	<-launcher.started
+
+	// Second tick while first execution is still in-flight must not duplicate-dispatch.
+	scheduler.tick(time.Now().UTC())
+
+	close(launcher.release)
+	scheduler.Wait()
+
+	if got := launcher.calls.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 Create call while task was in-flight, got %d", got)
 	}
 }
