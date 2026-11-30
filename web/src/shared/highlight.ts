@@ -1,5 +1,10 @@
 // Syntax highlighting support using highlight.js common languages.
 import hljs from 'highlight.js/lib/common'
+// HTML 转义是「先转义再插标记」这套约定的前提，与查询命中高亮共用一份实现
+// （见 shared/textHighlight.ts），不在这里各写一遍。
+import { escapeHtml } from './textHighlight'
+
+export { escapeHtml }
 
 const EXTENSION_MAP: Record<string, string> = {
   ts: 'typescript',
@@ -52,15 +57,6 @@ const EXTENSION_MAP: Record<string, string> = {
   env: 'ini',
   makefile: 'makefile',
   mk: 'makefile',
-}
-
-export function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
 }
 
 export function detectLanguage(nameOrPath?: string): string | undefined {

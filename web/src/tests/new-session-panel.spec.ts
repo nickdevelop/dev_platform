@@ -1,20 +1,24 @@
-// Unit tests for the new session panel: the project and the agent backend each
+// Unit tests for the new session panel. 四个下拉（关联项目 / 工作树 / 协同团队 /
+// 提示词）都是 el-select：选项渲染在 Teleport 到 body 的浮层里，所以按组件树定位
+// （见 selectByTestId），不再读原生 <select> 的 value。
+//
+// 其余不变：the project and the agent backend each
 // occupy their own row, the backend is chosen through a segmented switch (never
 // a select or dropdown), the send-shortcut hint lives inside the textarea as
 // placeholder text, and the {backend, message?, model?} body is submitted with
 // no title. A failed creation is reported without navigating.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import NewSessionPanel from '../features/chat/composer/NewSessionPanel.vue'
 import { useAgentsStore } from '../stores/agents'
 import { useProjectsStore } from '../stores/projects'
-import { UiSelectMenu } from '../shared/ui'
 import { useSessionsStore } from '../stores/sessions'
 import { usePromptsStore } from '../stores/prompts'
 import { useDraftsStore } from '../stores/drafts'
 import { clearModelCache } from '../shared/modelCache'
+import { optionHtml, optionLabels, pickOption, selectedValue, typeQuery } from './helpers/elSelect'
 import type { AgentInstance } from '../api/agents'
 import type { Project } from '../api/projects'
 import type { Capabilities } from '../api/sessions'
@@ -54,6 +58,10 @@ function mountPanel(options: any = {}) {
     },
   })
 }
+
+// el-select 的浮层挂在 document.body 上：VTU 不会自动卸载组件，上一个用例留下的
+// 浮层会被下一个用例的查询捞到，所以逐个卸载。
+enableAutoUnmount(afterEach)
 
 function setup(options: {
   piEnabled?: boolean
@@ -364,15 +372,12 @@ describe('NewSessionPanel', () => {
     ] as unknown as Project[]
     await flushPromises()
 
-    const select = wrapper.find<HTMLSelectElement>('[data-test="project-select"]')
-    expect(select.exists()).toBe(true)
     // 初始传入 props: { projectId: 1 }，应自动选中项目 1
-    expect(select.element.value).toBe('1')
+    expect(selectedValue(wrapper, 'project-select')).toBe(1)
 
     // 手动切换为项目 2
-    await select.setValue('2')
-    await flushPromises()
-    expect(select.element.value).toBe('2')
+    await pickOption(wrapper, 'project-select', 2)
+    expect(selectedValue(wrapper, 'project-select')).toBe(2)
 
     // 提交创建，应以项目 2 创建会话
     await wrapper.find('form.create-session').trigger('submit')
@@ -420,17 +425,10 @@ describe('NewSessionPanel', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="worktree-selector"]').exists()).toBe(true)
-    const selector = wrapper
-      .findAllComponents(UiSelectMenu)
-      .find((entry) => (entry.props() as { id?: string }).id === 'worktree-select')
-    expect((selector?.props() as { options?: unknown[] }).options).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ value: 0, label: '主工作区' }),
-        expect.objectContaining({ value: 5, label: 'feature/login' }),
-      ]),
+    expect(optionLabels(wrapper, 'worktree-select')).toEqual(
+      expect.arrayContaining(['主工作区', 'feature/login']),
     )
-    selector?.vm.$emit('update:modelValue', 5)
-    await flushPromises()
+    await pickOption(wrapper, 'worktree-select', 5)
 
     await wrapper.find('form.create-session').trigger('submit')
     await flushPromises()
@@ -482,12 +480,10 @@ describe('NewSessionPanel', () => {
     })
     await flushPromises()
 
-    const select = wrapper.find<HTMLSelectElement>('[data-test="project-select"]')
-    await select.setValue('3')
-    await flushPromises()
+    await pickOption(wrapper, 'project-select', 3)
 
     // selectedProjectId becomes 3
-    expect(select.element.value).toBe('3')
+    expect(selectedValue(wrapper, 'project-select')).toBe(3)
   })
 
   it('wraps a role prompt and keeps the user message after it', async () => {
@@ -506,11 +502,7 @@ describe('NewSessionPanel', () => {
     ]
     await flushPromises()
 
-    const select = wrapper.find<HTMLSelectElement>('[data-test="prompt-select"]')
-    expect(select.exists()).toBe(true)
-
-    await select.setValue('10')
-    await flushPromises()
+    await pickOption(wrapper, 'prompt-select', 10)
 
     expect(wrapper.find('[data-test="prompt-preview-snippet"]').text()).toContain('请审查')
     await wrapper.find('#first-message').setValue('function add(a, b) { return a + b }')
@@ -541,9 +533,7 @@ describe('NewSessionPanel', () => {
     ]
     await flushPromises()
 
-    const select = wrapper.find<HTMLSelectElement>('[data-test="prompt-select"]')
-    await select.setValue('20')
-    await flushPromises()
+    await pickOption(wrapper, 'prompt-select', 20)
 
     // Even without user input, hasContent is true because prompt is selected
     expect(wrapper.find('button.create').text()).toBe('发送')
@@ -573,15 +563,13 @@ describe('NewSessionPanel', () => {
     ]
     await flushPromises()
 
-    const select = wrapper.find<HTMLSelectElement>('[data-test="prompt-select"]')
-    await select.setValue('10')
-    await flushPromises()
+    await pickOption(wrapper, 'prompt-select', 10)
 
     expect(wrapper.find('[data-test="btn-clear-prompt"]').exists()).toBe(true)
     await wrapper.find('[data-test="btn-clear-prompt"]').trigger('click')
     await flushPromises()
 
-    expect(select.element.value).toBe('')
+    expect(selectedValue(wrapper, 'prompt-select')).toBe('')
     expect(wrapper.find('[data-test="prompt-preview-snippet"]').exists()).toBe(false)
   })
 
@@ -610,8 +598,7 @@ describe('NewSessionPanel', () => {
     ]
     await flushPromises()
 
-    const select = wrapper.find<HTMLSelectElement>('[data-test="prompt-select"]')
-    const labels = select.findAll('option').map((option) => option.text())
+    const labels = optionLabels(wrapper, 'prompt-select')
     expect(labels).toContain('角色：代码审查')
     expect(labels).toContain('流程：并行评审')
   })
@@ -684,9 +671,8 @@ describe('NewSessionPanel', () => {
     const wrapper1 = mountPanel({})
     await flushPromises()
 
-    const select1 = wrapper1.find<HTMLSelectElement>('[data-test="project-select"]')
     // User switches project to project 2 (not project 1)
-    await select1.setValue('2')
+    await pickOption(wrapper1, 'project-select', 2)
     // User types message
     await wrapper1.find('#first-message').setValue('Important question for Project 2')
     await flushPromises()
@@ -698,11 +684,10 @@ describe('NewSessionPanel', () => {
     const wrapper2 = mountPanel({})
     await flushPromises()
 
-    const select2 = wrapper2.find<HTMLSelectElement>('[data-test="project-select"]')
     const textarea2 = wrapper2.find<HTMLTextAreaElement>('#first-message')
 
     // Crucial assertion: the project MUST remain Project 2, NOT reset to Project 1!
-    expect(select2.element.value).toBe('2')
+    expect(selectedValue(wrapper2, 'project-select')).toBe(2)
     // Crucial assertion: message text must be preserved!
     expect(textarea2.element.value).toBe('Important question for Project 2')
   })
@@ -774,9 +759,7 @@ describe('NewSessionPanel', () => {
     await flushPromises()
 
     // 2. User switches project selector to Project 2
-    const select = wrapper.find<HTMLSelectElement>('[data-test="project-select"]')
-    await select.setValue('2')
-    await flushPromises()
+    await pickOption(wrapper, 'project-select', 2)
 
     // Text must NOT be leaked/carried over to Project 2!
     expect(wrapper.find<HTMLTextAreaElement>('#first-message').element.value).toBe('')
@@ -786,8 +769,7 @@ describe('NewSessionPanel', () => {
     await flushPromises()
 
     // 4. User switches back to Project 1
-    await select.setValue('1')
-    await flushPromises()
+    await pickOption(wrapper, 'project-select', 1)
 
     // Project 1 text is accurately restored
     expect(wrapper.find<HTMLTextAreaElement>('#first-message').element.value).toBe(
@@ -795,8 +777,7 @@ describe('NewSessionPanel', () => {
     )
 
     // 5. User switches back to Project 2
-    await select.setValue('2')
-    await flushPromises()
+    await pickOption(wrapper, 'project-select', 2)
     expect(wrapper.find<HTMLTextAreaElement>('#first-message').element.value).toBe(
       'Task for Project 2',
     )
@@ -945,10 +926,7 @@ describe('NewSessionPanel', () => {
     })
 
     // Set group and message
-    const selectMenus = wrapper.findAllComponents(UiSelectMenu)
-    const groupSelect = selectMenus.find((c) => (c.props() as Record<string, any>).id === 'group-select' || c.attributes('id') === 'group-select')
-    expect(groupSelect).toBeDefined()
-    await groupSelect!.vm.$emit('update:modelValue', 42)
+    await pickOption(wrapper, 'group-select', 42)
     await wrapper.find<HTMLTextAreaElement>('#first-message').setValue('协同需求分析与落地')
     await flushPromises()
 
@@ -964,5 +942,56 @@ describe('NewSessionPanel', () => {
     })
     expect(wrapper.emitted('created')).toBeTruthy()
     expect(wrapper.emitted('created')![0]).toEqual(['collab-sess-1', 1])
+  })
+
+  describe('下拉的搜索与命中高亮（搜索结果面板同款）', () => {
+    // 每个用例自己 mount：setup() 已经注册了三个项目（见 projects fixture）。
+    async function withProjects() {
+      const ctx = setup()
+      useProjectsStore().projects = [
+        { id: 1, name: 'alpha', path: '/srv/dev_platform' },
+        { id: 2, name: 'beta', path: '/srv/alpha-site' },
+        { id: 3, name: 'gamma', path: '/srv/gamma' },
+      ] as Project[]
+      await flushPromises()
+      return ctx
+    }
+
+    it('narrows the options as the query grows, matching the sub-label too', async () => {
+      const { wrapper } = await withProjects()
+      expect(optionLabels(wrapper, 'project-select')).toEqual(['alpha', 'beta', 'gamma'])
+
+      // 库的默认过滤只认 label；路径挂在次级说明上，命中它也得留下（beta 的路径含 alpha）。
+      await typeQuery(wrapper, 'project-select', 'alpha')
+      expect(optionLabels(wrapper, 'project-select')).toEqual(['alpha', 'beta'])
+
+      await typeQuery(wrapper, 'project-select', 'gamma')
+      expect(optionLabels(wrapper, 'project-select')).toEqual(['gamma'])
+
+      // 清空搜索回到全量：el-select 收起时把空串交回 filter-method。
+      await typeQuery(wrapper, 'project-select', '')
+      expect(optionLabels(wrapper, 'project-select')).toEqual(['alpha', 'beta', 'gamma'])
+    })
+
+    it('wraps the matched text and escapes anything that is not plain text', async () => {
+      const { wrapper } = await withProjects()
+      await typeQuery(wrapper, 'project-select', 'alpha')
+      // 命中的主标题包成语义色块，样式见 shared/styles/entity-editor.css。
+      expect(optionHtml(wrapper, 'project-select')).toContain(
+        '<span class="entity-option-hit">alpha</span>',
+      )
+
+      useProjectsStore().projects = [
+        { id: 4, name: '<img src=x onerror=alert(1)>', path: '/srv/x' },
+      ] as Project[]
+      await flushPromises()
+      await typeQuery(wrapper, 'project-select', 'img')
+      const html = optionHtml(wrapper, 'project-select')
+      // 选项文案里有项目名这类用户可控内容，高亮必须先转义再插标签：
+      // 尖括号只剩实体，标签不会真的被浏览器建出来。
+      expect(html).not.toContain('<img')
+      expect(html).toContain('&lt;')
+      expect(html).toContain('<span class="entity-option-hit">img</span>')
+    })
   })
 })

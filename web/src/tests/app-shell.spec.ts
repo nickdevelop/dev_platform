@@ -22,6 +22,7 @@ import { useSettingsStore } from '../stores/settings'
 import { useProjectTerminalStore } from '../stores/projectTerminal'
 import { useDraftsStore } from '../stores/drafts'
 import { useWorkspaceDockStore } from '../stores/workspaceDock'
+import { pickOption, selectedValue } from './helpers/elSelect'
 import type { Capabilities } from '../api/sessions'
 
 function capabilities(): Capabilities {
@@ -598,9 +599,7 @@ describe('three-pane app shell', () => {
     await flushPromises()
     expect(wrapper.findComponent(NewSessionPanel).exists()).toBe(true)
 
-    const select = wrapper.find<HTMLSelectElement>('[data-test="project-select"]')
-    await select.setValue('2')
-    await flushPromises()
+    await pickOption(wrapper, 'project-select', 2)
     expect(router.currentRoute.value.name).toBe('session-new')
     expect(router.currentRoute.value.params.projectId).toBe('2')
     expect(useDraftsStore(pinia).newSessionDraft.projectId).toBe(2)
@@ -613,7 +612,7 @@ describe('three-pane app shell', () => {
     expect(wrapper.find('aside.sidebar').exists()).toBe(false)
     expect(router.currentRoute.value.name).toBe('session-new')
     expect(router.currentRoute.value.params.projectId).toBe('2')
-    expect((wrapper.find('[data-test="project-select"]').element as HTMLSelectElement).value).toBe('2')
+    expect(selectedValue(wrapper, 'project-select')).toBe(2)
 
     // 4. Clicking "项目" again pops the sidebar back out floating, still keeping project 2
     await wrapper.findAll('a').find((link) => link.text() === '项目')!.trigger('click')

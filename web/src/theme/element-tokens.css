@@ -542,6 +542,18 @@ html {
   --cat-hue-6: #6b7f2a; /* 橄榄 */
 }
 
+/* chip 的盒子不得超过它标注的文字（全平台契约：表格 / 下拉浮层 / 卡片 / 抽屉一视
+   同仁）。库的 small 档是 20px 高 + `0 7px` 内边距，比它旁边 12px 正文的行盒（16px）
+   还高出一圈——「角色 / 流程」本该是正文的注脚，不该比正文本身大。这里不分场合收到
+   16px（1px 描边算在盒内，库已全局 border-box）、字号退到 11px、左右内边距 4px、
+   行高 14px。胶囊形（`round`）与色底（`effect`）仍由库决定，这里只管盒子。 */
+html .el-tag {
+  height: 16px;
+  padding: 0 4px;
+  font-size: var(--el-font-size-small);
+  line-height: 14px;
+}
+
 /* `.entity-chip` 是平台给分类 chip 的钩子（档位映射见
    shared/styles/entity-chip.css）：页面只声明自己落在哪一档，这里把 `--chip-hue`
    翻成 el-tag 的三个部件变量。缺档位时退回第一档，不会掉成无色。
@@ -579,6 +591,63 @@ html .el-tag.entity-chip {
 .el-popper.el-tooltip {
   max-width: min(720px, 92vw);
   line-height: 1.6;
+}
+
+/* 两行下拉项（`el-select` 挂 `popper-class="entity-option-popper"` 认领）：
+   库把选项钉成 34px 单行（`height` + `line-height` + `nowrap`，右缘留 32px 勾选位），
+   单选还不画勾选（选中只把文字刷主色并加粗到 700，在浅底浮层里几乎看不出来），
+   装不下「主标题 + 次级说明」。这里放开高度、把 slot 内容排成 flex（主副文本各
+   一行、chip 贴右垂直居中），并补回软底与勾选；两行本身的排布在
+   shared/styles/entity-editor.css。单行下拉不挂这个 popper-class，保持库的密度。 */
+html .entity-option-popper .el-select-dropdown__list {
+  padding: 4px;
+}
+
+html .entity-option-popper .el-select-dropdown__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius);
+  height: auto;
+  padding: 5px 26px 5px 10px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+/* 键盘活动项（↑↓ 与鼠标悬停共用 `.is-hovering`）要一眼看到它「回车会落在这一行」：
+   库的 `--el-fill-color-light` 在两行项上太淡，这里用实打实的 muted 底。 */
+html .entity-option-popper .el-select-dropdown__item.is-hovering {
+  background-color: var(--color-surface-muted);
+}
+
+html .entity-option-popper .el-select-dropdown__item.is-selected {
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 500;
+}
+
+/* 选中勾选：单选下拉库不画，补一枚细线条矢量勾。 */
+html .entity-option-popper .el-select-dropdown__item.is-selected::after {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  width: 5px;
+  height: 9px;
+  margin-top: -6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  content: "";
+}
+
+html .entity-option-popper .el-select-dropdown__item.is-selected.is-hovering {
+  background-color: color-mix(in srgb, var(--color-primary) 16%, var(--color-primary-soft));
+}
+
+/* 命片与选中态同料（都是主色文字 + 主色软底），直接叠到选中行上会糊成一片：
+   选中行里把命片底纹加深一档，保证「命中的是哪几个字」仍然看得出来。 */
+html .entity-option-popper .el-select-dropdown__item.is-selected .entity-option-hit {
+  background-color: color-mix(in srgb, var(--color-primary) 24%, transparent);
 }
 
 /* ---------------------------------------------------- feedback: buttons ---- */
@@ -625,16 +694,10 @@ html .el-button.is-text {
 }
 
 /* Inside a table the data speaks and everything else annotates: cells run at the
-   base 12px, so row actions and status chips drop one step to 11px. A chip that
-   is 20px tall and 12px wide-set outweighs the word it labels — 18px and 6px of
-   padding keeps it under the line of text it sits in. */
+   base 12px, so row actions drop one step to 11px. Chips are governed by the
+   platform-wide chip box (see the 「分类 chip」 section) — they must never outweigh
+   the word they label — which is why there is no table-local chip rule here. */
 html .el-table .el-button.is-link {
-  font-size: var(--el-font-size-small);
-}
-
-html .el-table .el-tag {
-  height: 18px;
-  padding: 0 6px;
   font-size: var(--el-font-size-small);
 }
 

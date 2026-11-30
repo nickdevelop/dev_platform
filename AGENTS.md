@@ -45,6 +45,12 @@
    el-segmented / el-dialog / el-input / ElMessage / ElMessageBox` 等，选型表见 v2 §五）。
    模板里 `<el-*>` 由 `unplugin-vue-components` 自动按需引入，**不要手写 import**；
    函数式 API（`ElMessage / ElMessageBox / ElLoading`）才从 `'element-plus'` 显式 import。
+   可搜索下拉统一走 `shared/composables/useSearchableOptions.ts` + `shared/textHighlight.ts`（库的默认过滤
+   只比对 `label`，主副文本型选项必须自带 `:filter-method`；命中高亮类 `.entity-option-hit` 只能写在
+   全局样式表 `shared/styles/entity-editor.css`——浮层 `Teleport` 到 body，scoped 与 `:deep()` 都够不到）。
+   选项要「主标题 + 次级说明」各占一行的，一律加 `fit-input-width`（浮层用 `width` 而非库默认的
+   `min-width`，**面板宽度不得超过触发器**）与 `popper-class="entity-option-popper"`：放开 34px 单行高度、
+   补回主色软底与右缘勾选的覆盖只挂在这个认领类下进 `theme/element-tokens.css`，不挂的单行下拉继续吃库的密度。
    新增页面禁止再写 `Ui*` 原语；改造页面必须**整页**迁移，不得半页 `el-*` 半页 `Ui*`。
 1b. **右键上下文菜单走共享组件**：库没有右键菜单，全站统一用
    `web/src/shared/components/ContextMenu.vue`（选型与例外登记见 v2 §五）——**一个宿主只挂一份菜单**，
@@ -60,14 +66,16 @@
    控件档位固定 small 24 / default 28 / large 32：表格行内操作用 `size="small"`，列表页工具条（含 `ListToolbar`
    插槽内控件）与弹窗表单走 default 28 且**不写 `size`**——同一行工具条不许出现两种高度。
    字号阶梯：数据单元格继承 12px（不要写 `text-2xs` 自带小一档），表头 / 行内动作 / 表格内 chip 走 11px
-   （chip 18px 高，不得大于数据字号），下拉框与分页条统一 12px（库在 `.el-select__wrapper` 硬编码 14px，
+   （chip **全平台只一档：16px 高含描边 / 11px 字 / 0 4px**，等于 12px 正文的行盒，不得大过它标注的词），
+   下拉框与分页条统一 12px（库在 `.el-select__wrapper` 硬编码 14px，
    由 token 层投影回 base）。
    表头 `font-weight: 600`。分格线只画三处：工具条与表格之间 `--color-border`、表头列之间
    `--color-border-strong`（最后一列不画）、数据行之间用库默认；**数据单元格不画竖线**。
 3b. **chip 双轨**：枚举分类值（角色类 / 流程类…）用 `class="entity-chip entity-chip--<值>"`，走与皮肤无关的固定
    分类色轴 `--cat-hue-1…6`（**不写 `type`**）——语义色在预设之间会并色（`cool` / `emerald` 里 `success == primary`），
    给不了「不同即不同色」；状态值（启用 / 异常）才继续用语义 `type`。档位映射只在
-   `web/src/shared/styles/entity-chip.css` 声明，新增枚举值只在那里加一行。
+   `web/src/shared/styles/entity-chip.css` 声明，新增枚举值只在那里加一行。chip 的盒子由 token 层的
+   `html .el-tag` 统一负责（16px 高含描边 / 11px 字 / 0 4px），**不要在页面里给 chip 写尺寸**。
 4. **引入方式不可变更**：解析器 `ElementPlusResolver({ noStyles: true })` + 全量单文件 CSS
    （`element-plus/dist/index.css`，因函数式 API 不在模板解析器射程内会裸奔无样式）；顺序固定
    `element-plus → style.css → theme/element-tokens.css`；`web/src/types/components.d.ts` 必须提交；

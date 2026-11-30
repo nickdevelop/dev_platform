@@ -124,7 +124,7 @@
 | 数据单元格 | **12px**（`--el-font-size-base`） | 表格容器一条规则，单元格内容**继承**；等宽列只写 `font-mono`，**不要再写 `text-2xs`** 之类自带小一档——同一行的时间列比名称列小一号就是坏的 |
 | 表头 | 11px | caption 档，比数据轻 |
 | 行内动作（`el-button link`） | **11px** | 比数据低一档：`html .el-table .el-button.is-link` |
-| 表格内 `el-tag` | **11px / 18px 高 / 0 6px** | chip 不许比它标注的那个词更响；库默认 20px 高 + 12px 字会压过正文 |
+| `el-tag` / chip | **11px / 16px 高（含 1px 描边）/ 0 4px** | **全平台契约，不分表格内外 / 下拉浮层 / 卡片 / 抽屉**：chip 不许比它标注的那个词更大，16px 刚好等于 12px 正文的行盒（实测：选项主标题行盒 16.19px / chip 16px）；库的 small 档 20px 高 + `0 7px` + 12px 字会压过正文 |
 | 下拉框选中文字 | **12px** | 库在 `.el-select__wrapper` 上**硬编码 14px**（不读尺寸档），token 层统一投影成 base，所有尺寸档与分页条里的条数下拉一起生效 |
 | 分页条 | **12px 一个字号** | 同一条横带里的 `共 N 条` / 页码 / 条数下拉必须同号，`--el-pagination-font-size` 走 base |
 
@@ -189,11 +189,13 @@
 | 列表分页 | `el-pagination` | 当作工具条部件而非浮动控件：等宽数字、24px 方块、整条一个字号（12px），当前页实心 |
 | 文本/数字/多行输入 | `el-input`（`type=number` 用 `el-input-number`，多行 `type="textarea"`） | 不再自绘 `<input>` |
 | 表单与校验 | `el-form` + `el-form-item` + `rules` | **校验反馈优先走行内 `prop` 错误**；保存成功/失败用 `ElMessage`；不再用散落的 `actionError` 字符串 |
-| 单选下拉 | `el-select` + `el-option`（长列表加 `filterable`） | 取代 `UiSelectMenu` |
+| 单选下拉 | `el-select` + `el-option`（长列表加 `filterable`） | 取代 `UiSelectMenu`；主副文本与分类 chip 走 `el-option` 默认槽（`.entity-option-sub` / `.entity-chip`），不要再回 `UiSelectMenu` |
+| 两行下拉项（主标题 + 次级说明各一行） | 同上加 `fit-input-width` + `popper-class="entity-option-popper"` | **宽度契约**：`fit-input-width` 让浮层用 `width` 而不是库默认的 `min-width`，面板永不超过触发器宽度（选项里带项目路径这种长语料，让它撑宽就会顶穿表单栏）。**两行契约**：库把选项钉成 34px 单行且单选不画勾选，所以放开高度、补回主色软底与右缘矢量勾选的三条规则全部挂在 `.entity-option-popper` 作用域下写在 `theme/element-tokens.css`（唯一能碰 `.el-*` 的地方）；slot 内容排布用 `.entity-option-main / -title / -sub`（`shared/styles/entity-editor.css`，浮层 Teleport 到 body，必须全局表）。不挂这个 popper-class 的单行下拉保持库的 34px 密度，不受影响 |
+| 可搜索下拉（主副文本 + 命中高亮） | `el-select` + `filterable` + `default-first-option` + `:filter-method`，状态走 `shared/composables/useSearchableOptions.ts` | 库的默认过滤**只比对 `label`**，而项目路径 / 工作树路径 / 团队中枢模型 / 提示词描述都挂在次级说明上，所以自己接管过滤；高亮用 `shared/textHighlight.ts` 的 `highlightMatch(text, q, 'entity-option-hit')` + `v-html`（先转义后插标签），样式 `shared/styles/entity-editor.css`——浮层 `Teleport` 到 body，scoped 样式与 `:deep()` 都够不到，只能放全局表；无匹配只读 `no-data-text`（选项由我们直接不渲染，库的 `noMatchText` 分支走不到）；键盘 ↑↓ / Enter / Esc 是库自带能力，不要自写；收起态的触发器只渲染 `label` 字符串，要「名称 + 灰色次级说明」同排就用 `#label` 槽自己画（`.select-label-main` / `.select-label-sub`） |
 | 二选一/来源切换 | `el-radio-group`；多段筛选器用 `el-segmented` | 分段选中态是**贴边细线芯片**，不是主色实心块 |
 | 开关 | `el-switch` | 取代 `sr-only peer` 自绘开关 |
 | 多选（候选集小） | `el-checkbox-group` | 卡片式勾选（如团队编制专家）用 `el-checkbox` 包卡片，勾选后回显主面板 |
-| 布尔徽标/状态 | `el-tag`（`size="small"`） | 颜色预算仍受 v1 的 3% 约束；表格内的 chip 由 token 层收到 11px / 18px，不得大于数据字号；**枚举分类不能用 `type` 上色，见下一节 chip 双轨** |
+| 布尔徽标/状态 | `el-tag`（`size="small"`） | 颜色预算仍受 v1 的 3% 约束；chip 的盒子由 token 层统一收到 **11px / 16px 高（含描边）/ 0 4px**，不得超过所在文本的行盒（见 §四 字阶表）；**枚举分类不能用 `type` 上色，见下一节 chip 双轨** |
 | 确认类弹窗 | `ElMessageBox.confirm` | 破坏性操作统一走它，不再自绘 `UiConfirmDialog` |
 | 新增/编辑承载 | `shared/components/EntityFormDialog.vue`（包 `el-dialog`） | 统一头部（标题 + 一句话职责 + 记录号芯片）与底栏（快捷键提示 + 取消 / 保存 + Ctrl/Cmd+S）；分区骨架类见 `shared/styles/entity-editor.css`；复杂多分区表单可用 `el-drawer`，同一模块内保持一致 |
 | 轻提示 | `ElMessage` | 结果与失败都只走它一处；列表页不再挂 `UiAlert` 错误横幅（组织中心已退役，引擎中心同口径，`Ui*` 棘轮随之降到 630） |
@@ -313,11 +315,23 @@ cd web && npm run build              # 生产构建，关注 css/js 体积不要
 
 12. **消息渠道迁移至组织中心（`features/organization/channels/`：`ChannelListView.vue` / `ChannelEditDialog.vue` / `ChannelQrLoginDialog.vue` / `ChannelChatDrawer.vue`）**：从 `引擎 -> Bot 引擎` 迁移至 `组织 -> 消息渠道`（`/org/channels`，保留 `/engines/bot` 重定向并删除旧 `BotEngineView*` 组件），从画布表格转为与组织中心另四页完全同构的 `list-page.css` 三段式布局（`ListToolbar` + `el-table` + `ListEmptyState` + `el-pagination`）；在 `entity-chip.css` 新增模式分类档位 `.entity-chip--assistant`（`--cat-hue-1`）与 `.entity-chip--agent`（`--cat-hue-3`），支持「AI 助手」与「项目 + 角色 + 内置 Agent」双模表单与 `/new` 单渠道上下文切换。
 
+13. **新建会话面板四个下拉迁 `el-select`，并补上搜索与命中高亮（`Ui*` 棘轮 164 → 159）**：`features/chat/composer/NewSessionPanel.vue` 的 关联项目 / 工作树 / 协同团队 / 提示词 四个下拉整体换成 `el-select` + `el-option`（旧 `UiSelectMenu` 在输入不足 6 项时根本不给搜索框，也没有键盘导航与命中高亮）：
+    - 下拉项是「主标题一行 + 次级说明一行」（项目路径 / 工作树路径 / 团队中枢模型 / 提示词描述），提示词额外在第一行尾部带 角色 / 流程 分类 chip（分类轨 `entity-chip--role|flow`）；两行的排版与宽度契约见 §五 选型表「两行下拉项」一行：`fit-input-width` + `popper-class="entity-option-popper"`，高度放开与软底勾选的三条覆盖挂在这个作用域下进 `theme/element-tokens.css`；
+    - 收起态的触发器用 `#label` 槽补回「名称（500）+ 灰色次级说明」同排一行（与迁移前的自绘下拉一致），库默认只渲染一个 `label` 字符串；选中行靠主色软底 + 右缘勾选区分（库的单选只把文字刷主色加粗到 700，在两行项里看不出来），行内命片在选中行上把底纹加深一档（两边同料会糊成一片）；
+    - 新增 `shared/composables/useSearchableOptions.ts`（一个下拉一份查询状态：`filterMethod` / `visible` / `hit` / `reset`）与 `shared/textHighlight.ts`（`escapeHtml` + `highlightMatch`，从 `shared/components/quick-search/quickSearchHighlight.ts` 上提，后者只留专用的 `clipAroundQuery` 并原样转发，历史导入零改动）；
+    - 键盘导航（↑↓ / Enter / Esc）与 `default-first-option`（输入后第一项默认活动，Enter 直达）全部用库能力；开启 `default-first-option` 是为了补回旧组件「Enter 开第一条」的行为，不是锦上添花；
+    - 四个下拉不再自带描边 / padding（控件本体归库与 token 层），业务样式只留 `flex: 1; min-width: 0`；
+    - 测试侧：`el-select` 不渲染隐藏的原生 `<select>`，`find('[data-test]').setValue('2')` 全部作废，改用 `tests/helpers/elSelect.ts` 的 `pickOption / selectedValue / optionLabels / typeQuery / optionHtml`；
+    - **实测**（Playwright 驱动真实栈，1280×720，浅色 + midnight）：四个下拉逐个点开可见选项数正确、输入即过滤（次级说明命中也保留）、命中块上主色、分类 chip 颜分两档、↑↓+Enter 选中、Esc 只关浮层不回显、重开回到全量，0 `pageerror`。
+
+14. **chip 的盒子收到「不超过正文」并升为全平台契约**：提示词下拉里的 流程 / 角色 chip 比它标注的词还大（库的 small 档 20px 高 + `0 7px` 内边距 + 12px 字，而旁边正文只有 12px），而表格里的 chip 又自成一套 18px / `0 6px`——同一个控件两个尺寸体系。现在 `theme/element-tokens.css` 里只留一条 `html .el-tag`：**16px 高（1px 描边算在盒内）/ 11px 字 / 0 4px 内边距 / 14px 行高**，表格专属的那条 `html .el-table .el-tag` 已删（特异度比全局条高，留着就会把表格拉回 18px）。16px 正好等于 12px 正文 × 1.35 的行盒，所以在任何界面 chip 都不会顶高它所在的文本行；胶囊形（`round`）与色底（`effect`）仍由库决定。
+
 **待办**：
 
 1. 其余模块（任务、终端、工作区）按页面逐个迁移，每页一个 PR，随页更新本节清单（设置模块已随第 10 条全量迁完；其中的 `BuiltinDataPanel` / `AgentUsagePanel` 被引擎页内嵌，更早随引擎中心迁完）；新页面直接按 §四 布局契约与「列表的三态」写（三段式主体 + `.list-page-*` 类名，空态用 `ListEmptyState`，列表带分页），不要再写页头计数芯片、把工具条塞进页头、散装筛选行与自绘空态；**但设置中心的页用 `settings-page.css` 的 `.settings-page-*` / `.settings-panel*`，不要套三段式**（见 §四 的画布例外）。
 2. 助手的预设头像仍是 emoji（源码里带 `taste-skill-ignore` 标记），与 v1「零 Emoji」相冲，且缺 emoji 字体的环境会显示成豆腐块；待办：换成 v1 的手绘 SVG 图标集，头像字段改存图标 key。
 3. 技术债登记：`features/settings/ProxySettings.vue` 为了复用 `ProxyEditDialog` 而 `import from '../proxies'`（设置页跨特性引用了代理特性里的编辑器），下一轮把这类跨特性共用的编辑器下沉到 `shared/components/`；`features/groups/GroupEditPanel.vue` 与 `GroupManageDialog.vue` 仍是零路由引用的死代码（本轮只登记不动），删除时一并下调棘轮基线。
+4. `UiSelectMenu` 在 `features/tasks/` 还剩三处（`TaskCreatePanel.vue` / `TaskManageDialog.vue` / `TasksSidebar.vue`）：它们仍是「选项数组 + 自绘浮层」的老契约，没有主副文本高亮；任务模块迁移时按新建会话面板的同构做法换成 `el-select` + `useSearchableOptions`，并把需要匹配次级说明的下拉一并接上 `filter-method`。
 
 ---
 

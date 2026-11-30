@@ -39,9 +39,11 @@ const srcRoot = join(webRoot, 'src')
 // directory picker; plus the three unrouted leftovers the settings menu had
 // orphaned — SettingsRolesView, SettingsPromptsView, ProxiesView — deleted
 // outright), 164 after removing unreachable pure-chat/groups/project views and
-// 11 zero-reference Ui* primitives. Lower it as pages move; see the
+// 11 zero-reference Ui* primitives, and 159 after the composer's four dropdowns
+// (关联项目 / 工作树 / 协同团队 / 提示词) moved to `el-select` with search + hit
+// highlighting. Lower it as pages move; see the
 // header note.
-const UI_PRIMITIVE_BASELINE = 164
+const UI_PRIMITIVE_BASELINE = 159
 
 // The primitives themselves are obviously allowed to mention their own names.
 const EXCLUDED_DIRS = new Set(['ui', 'tests', 'fonts', 'node_modules'])
