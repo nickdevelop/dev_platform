@@ -14,6 +14,9 @@ import { useChatsStore } from '../../../stores/chats'
 import { useModelsStore } from '../../../stores/models'
 import { usePromptsStore } from '../../../stores/prompts'
 import EntityFormDialog from '../../../shared/components/EntityFormDialog.vue'
+import SearchableSelect from '../../../shared/components/SearchableSelect.vue'
+import type { SelectOption } from '../../../shared/composables/useSearchableOptions'
+import { modelOptionsById } from '../../../shared/utils/modelOptions'
 
 const props = defineProps<{
   assistant?: ChatGroup | null
@@ -124,19 +127,25 @@ function initForm() {
 
 const rolePrompts = computed(() => (promptsStore.prompts || []).filter((p) => p.type === 'role'))
 
+// 提示词下拉的选项（主标题 + 描述作次级说明，描述同时参与搜索匹配）。
+const rolePromptOptions = computed<SelectOption<number>[]>(() =>
+  rolePrompts.value.map((p) => ({
+    value: p.id,
+    label: p.name,
+    sublabel: p.description || undefined,
+  })),
+)
+
 const promptSourceOptions = [
   { label: '引用提示词库', value: 'prompt' },
   { label: '自定义人设', value: 'custom' },
 ]
 
-const usableModels = computed(
-  () =>
-    (modelsStore.services ?? []).flatMap((service) =>
-      (service.models ?? [])
-        .filter((model) => model.usable && model.supportsText)
-        .map((model) => ({ id: model.id, name: `${model.name || model.modelId} (${service.name})` })),
-    ),
-)
+/* 默认对话模型下拉（SearchableSelect）：两行文案走 shared/utils/modelOptions.ts 的统一
+ * 目录（第一行模型名、第二行服务名，两行都参与输入即过滤与命中高亮）。
+ * 不预填「目录第一条」，也不给「未指定」这类占位选项：新建时就是空值，由用户自己选；
+ * 空值在 payload 里就是 undefined，语义仍是「跟随服务配置的主力模型」。 */
+const usableModelOptions = computed<SelectOption<number>[]>(() => modelOptionsById(modelsStore.services))
 
 const selectedPromptPreview = computed(() => {
   if (!form.promptId) return ''
@@ -276,11 +285,15 @@ async function handleSubmit() {
 
         <el-form-item label="默认运行大模型">
           <div class="w-full max-w-md space-y-1">
-            <el-select v-model="form.defaultModelId" placeholder="跟随默认 / 未指定" data-test="select-assistant-model">
-              <el-option label="跟随默认 / 未指定" value="" />
-              <el-option v-for="m in usableModels" :key="m.id" :label="m.name" :value="m.id" />
-            </el-select>
-            <p class="entity-field-hint">若选择「跟随默认」，助手将自动使用系统平台服务配置中设定的主力对话模型。</p>
+            <SearchableSelect
+              v-model="form.defaultModelId"
+              class="w-full"
+              data-test="select-assistant-model"
+              placeholder="未指定（跟随主力模型）"
+              no-data-text="没有可用的对话模型"
+              :options="usableModelOptions"
+            />
+            <p class="entity-field-hint">不选择时，助手自动使用系统平台服务配置中设定的主力对话模型。</p>
           </div>
         </el-form-item>
       </section>
@@ -296,18 +309,14 @@ async function handleSubmit() {
 
         <el-form-item v-if="form.promptSource === 'prompt'" label="选择角色类提示词" prop="promptId">
           <div class="w-full space-y-2">
-            <el-select
+            <SearchableSelect
               v-model="form.promptId"
-              filterable
               placeholder="从提示词库选择角色规范…"
+              no-data-text="提示词库里没有角色规范"
               class="w-full max-w-md"
               data-test="select-assistant-prompt"
-            >
-              <el-option v-for="p in rolePrompts" :key="p.id" :label="p.name" :value="p.id">
-                <span>{{ p.name }}</span>
-                <span v-if="p.description" class="entity-option-sub">{{ p.description }}</span>
-              </el-option>
-            </el-select>
+              :options="rolePromptOptions"
+            />
 
             <div v-if="selectedPromptPreview" class="entity-prompt-preview font-mono select-text">
               {{ selectedPromptPreview }}

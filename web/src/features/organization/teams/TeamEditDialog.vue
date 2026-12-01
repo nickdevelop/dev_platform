@@ -19,6 +19,8 @@ import { useModelsStore } from '../../../stores/models'
 import { useGroupsStore } from '../../../stores/groups'
 import BackendTag from '../../../shared/components/BackendTag.vue'
 import EntityFormDialog from '../../../shared/components/EntityFormDialog.vue'
+import SearchableSelect from '../../../shared/components/SearchableSelect.vue'
+import { modelOptionsByModelId } from '../../../shared/utils/modelOptions'
 
 const props = defineProps<{
   team?: GroupDetail | Group | null
@@ -76,22 +78,9 @@ const rules = computed<FormRules>(() => ({
   ],
 }))
 
-const chatModelOptions = computed(() => {
-  const items: { value: string; label: string; service: string }[] = []
-  for (const svc of modelsStore.services || []) {
-    if (!svc.enabled) continue
-    for (const m of svc.models || []) {
-      if (m.usable && m.supportsText) {
-        items.push({
-          value: m.modelId,
-          label: m.name ? `${m.name} (${m.modelId})` : m.modelId,
-          service: svc.name,
-        })
-      }
-    }
-  }
-  return items
-})
+// 与助手「默认运行大模型」同一个模型下拉：两行文案与筛选条件走
+// shared/utils/modelOptions.ts，这里只是把团队存的模型 id 字符串当取值。
+const chatModelOptions = computed(() => modelOptionsByModelId(modelsStore.services))
 
 const selectedRoles = computed<AgentRole[]>(() =>
   form.roleIds.map((id) => rolesStore.byId(id)).filter((r): r is AgentRole => !!r),
@@ -123,9 +112,8 @@ watch(
   { deep: true },
 )
 
-watch(chatModelOptions, (opts) => {
-  if (!form.orchestratorModel && opts.length > 0) form.orchestratorModel = opts[0].value
-})
+// 调度大脑模型不预填「目录第一条」（这里原本还有一个「选项一到手就补第一条」的 watch，
+// 一并删掉）：大脑模型决定整个团队的推理上限，得由人挑；rule 里的 required 负责拦住空值。
 
 function initForm() {
   formRef.value?.clearValidate()
@@ -140,7 +128,7 @@ function initForm() {
   }
   form.name = ''
   form.description = ''
-  form.orchestratorModel = chatModelOptions.value[0]?.value || ''
+  form.orchestratorModel = ''
   form.orchestratorPrompt = defaultOrchestratorPrompt
   form.roleIds = (rolesStore.roles || []).slice(0, 2).map((r) => r.id)
 }
@@ -259,17 +247,13 @@ async function handleSave() {
 
         <el-form-item label="调度大脑模型" prop="orchestratorModel">
           <div class="w-full max-w-md space-y-1">
-            <el-select
+            <SearchableSelect
               v-model="form.orchestratorModel"
-              filterable
               placeholder="请选择中控调度大脑模型"
+              no-data-text="没有可用的对话模型"
               data-test="select-orchestrator-model"
-            >
-              <el-option v-for="m in chatModelOptions" :key="m.value" :label="m.label" :value="m.value">
-                <span>{{ m.label }}</span>
-                <span class="entity-option-sub">{{ m.service }}</span>
-              </el-option>
-            </el-select>
+              :options="chatModelOptions"
+            />
             <p class="entity-field-hint">推荐选择推理能力与上下文逻辑分析更强的高阶旗舰大模型。</p>
           </div>
         </el-form-item>

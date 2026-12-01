@@ -65,7 +65,7 @@ function onKeydown(e: KeyboardEvent) {
       <div class="relative">
         <textarea
           v-model="commitMessage"
-          rows="2"
+          rows="6"
           class="w-full text-xs px-2 py-1.5 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-accent resize-none font-mono"
           placeholder="提交说明 (Ctrl+Enter 提交)"
           :disabled="committing"

@@ -1114,7 +1114,7 @@ async function removeSession() {
                 id="message-text"
                 ref="textareaRef"
                 v-model="messageText"
-                rows="2"
+                rows="3"
                 :style="textareaHeight ? { height: `${textareaHeight}px`, maxHeight: 'none' } : undefined"
                 :placeholder="composerPlaceholder"
                 @input="onTextareaInput"
@@ -1675,7 +1675,7 @@ async function removeSession() {
 }
 
 .composer-resizer {
-  height: 10px;
+  height: 4px;
   margin-top: -0.25rem;
   margin-bottom: 0.1rem;
   cursor: ns-resize;

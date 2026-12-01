@@ -189,9 +189,11 @@
 | 列表分页 | `el-pagination` | 当作工具条部件而非浮动控件：等宽数字、24px 方块、整条一个字号（12px），当前页实心 |
 | 文本/数字/多行输入 | `el-input`（`type=number` 用 `el-input-number`，多行 `type="textarea"`） | 不再自绘 `<input>` |
 | 表单与校验 | `el-form` + `el-form-item` + `rules` | **校验反馈优先走行内 `prop` 错误**；保存成功/失败用 `ElMessage`；不再用散落的 `actionError` 字符串 |
-| 单选下拉 | `el-select` + `el-option`（长列表加 `filterable`） | 取代 `UiSelectMenu`；主副文本与分类 chip 走 `el-option` 默认槽（`.entity-option-sub` / `.entity-chip`），不要再回 `UiSelectMenu` |
-| 两行下拉项（主标题 + 次级说明各一行） | 同上加 `fit-input-width` + `popper-class="entity-option-popper"` | **宽度契约**：`fit-input-width` 让浮层用 `width` 而不是库默认的 `min-width`，面板永不超过触发器宽度（选项里带项目路径这种长语料，让它撑宽就会顶穿表单栏）。**两行契约**：库把选项钉成 34px 单行且单选不画勾选，所以放开高度、补回主色软底与右缘矢量勾选的三条规则全部挂在 `.entity-option-popper` 作用域下写在 `theme/element-tokens.css`（唯一能碰 `.el-*` 的地方）；slot 内容排布用 `.entity-option-main / -title / -sub`（`shared/styles/entity-editor.css`，浮层 Teleport 到 body，必须全局表）。不挂这个 popper-class 的单行下拉保持库的 34px 密度，不受影响 |
-| 可搜索下拉（主副文本 + 命中高亮） | `el-select` + `filterable` + `default-first-option` + `:filter-method`，状态走 `shared/composables/useSearchableOptions.ts` | 库的默认过滤**只比对 `label`**，而项目路径 / 工作树路径 / 团队中枢模型 / 提示词描述都挂在次级说明上，所以自己接管过滤；高亮用 `shared/textHighlight.ts` 的 `highlightMatch(text, q, 'entity-option-hit')` + `v-html`（先转义后插标签），样式 `shared/styles/entity-editor.css`——浮层 `Teleport` 到 body，scoped 样式与 `:deep()` 都够不到，只能放全局表；无匹配只读 `no-data-text`（选项由我们直接不渲染，库的 `noMatchText` 分支走不到）；键盘 ↑↓ / Enter / Esc 是库自带能力，不要自写；收起态的触发器只渲染 `label` 字符串，要「名称 + 灰色次级说明」同排就用 `#label` 槽自己画（`.select-label-main` / `.select-label-sub`） |
+| 单选下拉 | `el-select` + `el-option`（长列表加 `filterable`） | 取代 `UiSelectMenu`；**只要选项带了主副文本（或需要搜次级说明）就直接用 `shared/components/SearchableSelect.vue`**，不要在页面里手搭；真正单行、无副文本的短列表（引擎 / 接入协议…）保持库的 34px 密度，用裸 `el-select` |
+| 两行下拉项（主标题 + 次级说明各一行） | 同上加 `fit-input-width` + `popper-class="entity-option-popper"`（**走 `SearchableSelect` 就已自带这两条**） | **宽度契约**：`fit-input-width` 让浮层用 `width` 而不是库默认的 `min-width`，面板永不超过触发器宽度（选项里带项目路径这种长语料，让它撑宽就会顶穿表单栏）。**两行契约**：库把选项钉成 34px 单行且单选不画勾选，所以放开高度、补回主色软底与右缘矢量勾选的三条规则全部挂在 `.entity-option-popper` 作用域下写在 `theme/element-tokens.css`（唯一能碰 `.el-*` 的地方）；slot 内容排布用 `.entity-option-main / -title / -sub`（`shared/styles/entity-editor.css`，浮层 Teleport 到 body，必须全局表）。不挂这个 popper-class 的单行下拉保持库的 34px 密度，不受影响 |
+| 可搜索下拉（主副文本 + 命中高亮） | **`shared/components/SearchableSelect.vue`**（包 `el-select`） | 这一套的四条契约全部进组件，业务侧只递 `options: SelectOption[]`：库的默认过滤**只比对 `label`**，而项目路径 / 工作树路径 / 服务名 / 提示词描述都挂在次级说明上，所以自己接管过滤与高亮（一条查询串同时喂两边，状态在 `shared/composables/useSearchableOptions.ts`）；两行与宽度契约靠组件内固定的 `fit-input-width` + `popper-class="entity-option-popper"`；无匹配只读 `no-data-text`（选项由组件直接不渲染，库的 `noMatchText` 分支走不到）；键盘 ↑↓ / Enter / Esc 与 `default-first-option` 是库自带能力，不要自写。**其余属性一律透传给 `el-select`**（`clearable` / `allow-create` / `:loading` / `size` / `data-test`…），单根组件自动落到它的根节点；`monoLabel` / `monoSub` 按语料给等宽字：标识符在主标题上（commit hash / 分支名）开前者，标识符挂在次级说明上（项目路径 / 工作树路径）开后者；`labelOnly` 让收起态只回显主标题（浮层仍就是两行，给回显位置窄、而次级说明在「已选中」上没增量信息的场合，默认 false）；选项里带分类 chip 的填 `SelectOption.tag` + `SelectOption.kind`（分类轨见下一节）。**不要再在页面里手搭 `filter-method` + `#label` 槽** |
+| 模型选择的目录 | **`shared/utils/modelOptions.ts`**（纯函数，不碰 store） | 模型下拉的两行文案与筛选口径只有一份：主标题 = 模型名（无名退回模型 id），次级说明 = 归属（服务目录里是服务名，引擎自带目录里是 provider），参与入选的条件是「可用且支持文本」。取值口径两个：`modelOptionsById` 落 `ModelDto.id`（助手 `defaultModelId` / 渠道 `modelId`），`modelOptionsByModelId` 落 `modelId` 字符串（员工 `model` / 团队 `orchestratorModel`），引擎自带目录用 `modelSelectOption(value, model, provider)` 拼同一种两行。**不要在页面里再自己展开 `services × models`** |
+| 下拉的宽度 | 弹窗/抽屉字段列内跟随字段列；工具条里的独立下拉固定 **180px**；侧栏等一行摆不下固定宽度的地方 `flex-1` | 字段列里用 `w-full` 加该弹窗既有的 `max-w-md` / `max-w-sm` 节奏，**同一张表单的同类下拉必须同宽**（不在此之外再造第四种宽度）；工具条里的短标识下拉（分支 / 模型）固定 180px；`fit-input-width` 已把浮层锁在触发器宽度，触发器多宽面板就多宽 |
 | 二选一/来源切换 | `el-radio-group`；多段筛选器用 `el-segmented` | 分段选中态是**贴边细线芯片**，不是主色实心块 |
 | 开关 | `el-switch` | 取代 `sr-only peer` 自绘开关 |
 | 多选（候选集小） | `el-checkbox-group` | 卡片式勾选（如团队编制专家）用 `el-checkbox` 包卡片，勾选后回显主面板 |
@@ -326,12 +328,40 @@ cd web && npm run build              # 生产构建，关注 css/js 体积不要
 
 14. **chip 的盒子收到「不超过正文」并升为全平台契约**：提示词下拉里的 流程 / 角色 chip 比它标注的词还大（库的 small 档 20px 高 + `0 7px` 内边距 + 12px 字，而旁边正文只有 12px），而表格里的 chip 又自成一套 18px / `0 6px`——同一个控件两个尺寸体系。现在 `theme/element-tokens.css` 里只留一条 `html .el-tag`：**16px 高（1px 描边算在盒内）/ 11px 字 / 0 4px 内边距 / 14px 行高**，表格专属的那条 `html .el-table .el-tag` 已删（特异度比全局条高，留着就会把表格拉回 18px）。16px 正好等于 12px 正文 × 1.35 的行盒，所以在任何界面 chip 都不会顶高它所在的文本行；胶囊形（`round`）与色底（`effect`）仍由库决定。
 
+15. **可搜索下拉收成共享组件（`shared/components/SearchableSelect.vue`，替掉 14 处重复写法）**：
+    - **起因**：新建会话面板的 关联项目 / 工作树 / 协同团队 / 提示词 四个下拉是逐字重复的同一段模板，而它的每一条属性都是契约，漏一条就是静默降级：漏 `fit-input-width` 浮层撑宽顶穿表单栅、漏 `popper-class="entity-option-popper"` 退回库的 34px 单行、漏 `:filter-method` 退回「只比对 label」的库默认过滤；
+    - **组件契约**：props 只有 `modelValue` / `options`（`SelectOption[]`）/ `placeholder` / `noDataText` / `monoLabel` / `monoSub` / `labelOnly`（收起态只回显主标题），其余一律 attrs 透传给 `el-select`（`clearable` / `allow-create` / `:loading` / `size` / `data-test`…，单根组件自动落到它的根节点，所以 `tests/helpers/elSelect.ts` 的探针零改动继续可用）；查询状态（`useSearchableOptions`）、两行选项排版、`#label` 触发器、分类 chip（读 `SelectOption.tag` + `.kind`）全部在组件内；**单选专用**，`multiple` 不在射程内；
+    - **顺带修掉一类空白触发器**：`#label` 槽自己画就得处理「这一项不在选项里」（`allow-create` 现建的自由文本、旧值指向已删记录）——组件在这两种情况下退回原值字符串渲染，裸写 `#label` 的地方原本就是一空块；
+    - **接入位置**（共 14 个下拉）：`NewSessionPanel` 四处（逐字等价替换，视觉零变化）+ 组织中心 `AssistantEditDialog`（角色提示词）/ `EmployeeEditDialog`（运行模型、角色提示词）/ `TeamEditDialog`（调度大脑模型）/ `ChannelEditDialog`（AI 助手、渠道模型覆盖、目标项目、角色提示词、Agent 运行模型 `allow-create`）+ `ProjectSettingsDialog`（来源分支）；后六处原本是「简化版」（库默认过滤、无高亮、副文本 `float` 在右），现与新建会话面板同构：次级说明参与命中 + 高亮 + 两行浮层；`llmModelOptions` / `chatModelOptions` / `usableTextModels` 这几个 `{value,label,service}` 形状的目录直接改成 `SelectOption[]`（它们本来就是下拉选项）；
+    - **样式**：`.select-label-main` / `.select-label-sub` 从 `NewSessionPanel` 的 scoped 迁进组件的 scoped（`#label` 槽不 `Teleport`，scoped 够得着）；选项侧的全局类（`.entity-option-main / -title / -sub / -tag / -hit`）与 token 层的三条浮层覆盖一字不改；
+    - **测试**：新增 `tests/searchable-select.spec.ts`（次级说明参与过滤与高亮、触发器两词同排、找不到这一项时退回原值、chip 走分类轨、两行都不命中时无选项）；全量 `npx vitest run` 绿；
+    - **仍未接**：`features/proxies/ProxyEditDialog.vue` 的代理下拉（非 `filterable` 短列表，`.entity-option-sub` 的 `float` 单行形态目前只剩它一家在用，下一轮接手时可一并收掉那条 `float` 规则）。
+
+16. **工作区文件侧栏与助手弹窗的两个下拉接上 `SearchableSelect`，`mono` 拆成两档**：
+    - `features/files/FileSidebar.vue` 的**提交选择器**从自绘的原生 `<select>` + `<optgroup>` 换成 `SearchableSelect`：第一行 commit id（`shortHash`，`monoLabel`），第二行提交信息（`.entity-option-sub` 本就单行省略，超长自然截断，完整的提交信息与作者在选中后的 `GitCommitDetailBar` 里）；控件本体不再自绘（旧写法自带 `border / bg / text-xs / truncate / font-mono`），取 `size="small"` 与同一行的 24px 图标按钮对齐；`<optgroup label="最近提交">` 丢掉（除首项外全是提交，分组无信息），`SelectOption` 也不需要分组概念；档位测试侧从 `find('select.commit-select').setValue(…)` 改成 `pickOption(wrapper, 'commit-select', hash)`；
+    - **空值项的写死规则**：`el-select` 对空值只渲染 `placeholder`（库的 `hasModelValue` 走 `isEmptyValue`），所以「当前工作区变更（未提交）」与「跟随默认 / 未指定」这两类语义空值项，**placeholder 必须与这一项的文案一字不差**（`selectedCommit` / `defaultModelId` 的空串语义与 payload 完全不变）；
+    - `AssistantEditDialog.vue` 的**默认运行大模型**：原来把服务名拼进标题（`名称 (服务名)`）、模型 id 无处且不可搜，换成两行「模型名 / 服务名 · 模型 id」并因此拿到搜索与命中高亮（这个下拉原本连 `filterable` 都没开）；`usableModels` 目录换成 `usableModelOptions: SelectOption<number | ''>[]`；
+    - **`mono` 拆为 `monoLabel` / `monoSub`**：等宽字跟的是「标识符类语料」（commit hash / 分支名 / 路径 / 模型 id），但同一条语料在不同下拉里的主次关系相反——提交选择器的标识符在主标题、项目与工作树路径在次级说明，单一 `mono` 不够用（给分支下拉开 `mono` 其实是个空操作，那个下拉没有次级说明）；现在两档各自拉开，主标题标识符（commit hash / 分支）开 `monoLabel`，路径类次级说明开 `monoSub`；
+    - 新增 `file-sidebar-cache.spec.ts` 一例锁定提交选择器的两行排布与「两行都能搜」；两处 `find('.commit-select').setValue(…)` 全部换成 `tests/helpers/elSelect.ts` 的 `pickOption`。
+
+17. **`SearchableSelect` 新增 `labelOnly`（开关，默认 false）**：收起态只回显主标题，浮层里依旧是两行（选项本体与检索都不受影响）——给回显位置窄、而次级说明在「已选中」这件事上本身不带增量信息的场合用（典型如提交选择器只想留 commit id）；现有 16 个下拉均未开，默认行为与上一节一致。
+
+18. **组织中心的模型下拉收干成一份目录（`shared/utils/modelOptions.ts`）**：助手「默认运行大模型」定下的两行形状（第一行模型名、第二行服务名）推平到组织中心其余四处模型下拉——`EmployeeEditDialog`（运行模型）/ `TeamEditDialog`（调度大脑模型）/ `ChannelEditDialog`（渠道模型覆盖、Agent 运行模型）/ `ChannelChatDrawer`（抽屉底部那个原本连 `filterable` 都没有、也只有单行标题的 `el-select`）。
+    - **为什么收成纯函数而不是再写一个 composable**：五处需要的只是同一条 `services × models` 展开与同一套文案，响应式部分（`computed` + `modelsStore.services`）留在调用方，函数本身不进 store，才能直接拿来写断言；
+    - **不预填「目录第一条」**：助手 / 员工 / 团队的新建表单一律从空值起步，模型由人挑（三处都已有必填校验：助手为空串语义「跟随主力模型」，员工与团队靠 rule 拦住提交）；团队原本还挂了一个「模型目录一到手就补第一条」的 watch，员工原本在 `initForm()` 与切引擎时取 `opts[0]`，全部删掉——模型选错等于整个员工 / 整个团队跑在错误的推理能力上，不是可以替用户拍板的默认值；
+    - **两个取值口径**：`modelOptionsById`（落 `ModelDto.id`，助手 / 渠道 / 抽屉存的就是它）与 `modelOptionsByModelId`（落模型 id 字符串，员工 `model` / 团队 `orchestratorModel` 存的就是它）——口径是后端字段定的，不在前端强行统一；引擎自带的模型目录（`ModelInfo`，不是服务配置）用 `modelSelectOption(m.id, {name, modelId: m.id}, m.provider)` 拼同一种两行；
+    - **只改文案不改语义**：筛选仍是 `usable && supportsText`（`usable = service.enabled && model.enabled`，见 `internal/app/modelconfig/service.go`，所以原来员工 / 团队那份额外的 `if (!svc.enabled) continue` 是多余的，收干时一并消失）；payload 一字不动；
+    - **文案变化**：主标题不再拼服务名（助手）也不再拼模型 id（员工 / 团队），模型 id 在无名时退回主标题；服务名从「拼在标题里」移到次级说明，因此**也变成了可搜、可高亮的语料**；`no-data-text` 统一成「没有可用的对话模型」（原本三处写的是「治理模型」，但目录就是 `supportsText` 那一份）；
+    - **宽度**：抽屉里的模型选择从 220px 收到 §五 宽度行的「工具条固定 180px」一档（与项目设置的分支下拉同宽）；表单字段列里的模型下拉继续跟各弹窗既有的 `w-full max-w-md` 节奏（与旁边的提示词下拉同宽），不另开一档。
+    - **测试**：新增 `tests/organization-model-select.spec.ts`（五处共用的两行文案、次级说明参与匹配与高亮、无名退回模型 id、不支持文本的模型不进目录，以及助手落主键 / 员工与团队落模型 id 的取值口径）。
+
 **待办**：
 
 1. 其余模块（任务、终端、工作区）按页面逐个迁移，每页一个 PR，随页更新本节清单（设置模块已随第 10 条全量迁完；其中的 `BuiltinDataPanel` / `AgentUsagePanel` 被引擎页内嵌，更早随引擎中心迁完）；新页面直接按 §四 布局契约与「列表的三态」写（三段式主体 + `.list-page-*` 类名，空态用 `ListEmptyState`，列表带分页），不要再写页头计数芯片、把工具条塞进页头、散装筛选行与自绘空态；**但设置中心的页用 `settings-page.css` 的 `.settings-page-*` / `.settings-panel*`，不要套三段式**（见 §四 的画布例外）。
 2. 助手的预设头像仍是 emoji（源码里带 `taste-skill-ignore` 标记），与 v1「零 Emoji」相冲，且缺 emoji 字体的环境会显示成豆腐块；待办：换成 v1 的手绘 SVG 图标集，头像字段改存图标 key。
 3. 技术债登记：`features/settings/ProxySettings.vue` 为了复用 `ProxyEditDialog` 而 `import from '../proxies'`（设置页跨特性引用了代理特性里的编辑器），下一轮把这类跨特性共用的编辑器下沉到 `shared/components/`；`features/groups/GroupEditPanel.vue` 与 `GroupManageDialog.vue` 仍是零路由引用的死代码（本轮只登记不动），删除时一并下调棘轮基线。
-4. `UiSelectMenu` 在 `features/tasks/` 还剩三处（`TaskCreatePanel.vue` / `TaskManageDialog.vue` / `TasksSidebar.vue`）：它们仍是「选项数组 + 自绘浮层」的老契约，没有主副文本高亮；任务模块迁移时按新建会话面板的同构做法换成 `el-select` + `useSearchableOptions`，并把需要匹配次级说明的下拉一并接上 `filter-method`。
+4. `UiSelectMenu` 在 `features/tasks/` 还剩三处（`TaskCreatePanel.vue` / `TaskManageDialog.vue` / `TasksSidebar.vue`）：它们仍是「选项数组 + 自绘浮层」的老契约，没有主副文本高亮；任务模块迁移时直接换成 `shared/components/SearchableSelect.vue`（见 §五 选型表与 §八 第 15 条），需要匹配次级说明的下拉不再另接 `filter-method`。
+5. 全平台只剩一枚裸原生 `<select>`：`features/projects/ProjectSettingsDialog.vue` 工作树创建区的「从最近提交选择…」（`.recent-commit-select`，选完回填到旁边的 Commit Hash 输入框）。它只是输入框的附属速选项、不是表单字段，换成 `SearchableSelect` 时要保留「选中即写回 `commitInput`」的写法，而不是 `v-model` 到业务字段。
 
 ---
 

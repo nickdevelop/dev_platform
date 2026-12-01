@@ -15,6 +15,9 @@ import type {
   UpdateBotChannelInput,
 } from '../../../api/bot'
 import EntityFormDialog from '../../../shared/components/EntityFormDialog.vue'
+import SearchableSelect from '../../../shared/components/SearchableSelect.vue'
+import type { SelectOption } from '../../../shared/composables/useSearchableOptions'
+import { modelOptionsById, modelSelectOption } from '../../../shared/utils/modelOptions'
 import { useAgentsStore } from '../../../stores/agents'
 import { useChatsStore } from '../../../stores/chats'
 import { useModelsStore } from '../../../stores/models'
@@ -99,24 +102,47 @@ const rules = computed<FormRules<typeof form>>(() => ({
   ],
 }))
 
-const usableTextModels = computed(() => {
-  const list: Array<{ id: number; label: string; serviceName: string }> = []
-  for (const svc of modelsStore.services) {
-    for (const m of svc.models ?? []) {
-      if (m.usable && m.supportsText) {
-        list.push({
-          id: m.id,
-          label: m.name || m.modelId,
-          serviceName: svc.name,
-        })
-      }
-    }
-  }
-  return list
-})
+// 以下五个下拉都交给 SearchableSelect：选项都是「主标题 + 次级说明」，次级说明
+// （服务名 / 项目路径 / 提示词描述 / 模型提供方）必须参与搜索匹配。模型两条走
+// shared/utils/modelOptions.ts 的统一目录（与助手 / 员工 / 团队的模型下拉同构）。
+const usableTextModelOptions = computed(() => modelOptionsById(modelsStore.services))
+
+const assistantOptions = computed<SelectOption<number>[]>(() =>
+  (chatsStore.groups ?? []).map((g) => ({
+    value: g.id,
+    label: g.name,
+    sublabel: g.enablePlatformTools ? '平台工具已启用' : '基础对话',
+  })),
+)
+
+const projectOptions = computed<SelectOption<number>[]>(() =>
+  projectsStore.orderedProjects.map((proj) => ({
+    value: proj.id,
+    label: proj.name,
+    sublabel: proj.path,
+  })),
+)
 
 const rolePrompts = computed(() =>
   (promptsStore.prompts ?? []).filter((p) => p.type === 'role'),
+)
+
+// 0 = 不使用预置角色提示词，作为列表首项参与同一个检索串。
+const rolePromptOptions = computed<SelectOption<number>[]>(() => [
+  { value: 0, label: '不使用预置角色提示词' },
+  ...rolePrompts.value.map((p) => ({
+    value: p.id,
+    label: p.name,
+    sublabel: p.description || undefined,
+  })),
+])
+
+const agentModelOptions = computed(() =>
+  // 引擎自带的模型目录（不是服务配置），但两行文案与模型下拉同一套：
+  // 主标题=模型名（无名退回模型 id），次级说明=提供方。
+  agentModels.value.map((m) =>
+    modelSelectOption(m.id, { name: m.name, modelId: m.id }, m.provider),
+  ),
 )
 
 const selectedProject = computed(() =>
@@ -365,45 +391,25 @@ async function submit() {
 
         <div class="entity-grid-2">
           <el-form-item label="绑定 AI 助手" prop="chatGroupId">
-            <el-select
+            <SearchableSelect
               v-model="form.chatGroupId"
-              filterable
               placeholder="选择组织中心 AI 助手"
+              no-data-text="组织中心还没有 AI 助手"
               class="w-full"
               data-test="select-channel-assistant"
-            >
-              <el-option
-                v-for="g in chatsStore.groups"
-                :key="g.id"
-                :label="g.name"
-                :value="g.id"
-              >
-                <span>{{ g.name }}</span>
-                <span class="entity-option-sub">
-                  {{ g.enablePlatformTools ? '平台工具已启用' : '基础对话' }}
-                </span>
-              </el-option>
-            </el-select>
+              :options="assistantOptions"
+            />
           </el-form-item>
 
           <el-form-item label="渠道模型覆盖（可选）">
-            <el-select
+            <SearchableSelect
               v-model="form.modelId"
               clearable
-              filterable
               placeholder="默认跟随所选 AI 助手模型"
+              no-data-text="没有可用的对话模型"
               class="w-full"
-            >
-              <el-option
-                v-for="m in usableTextModels"
-                :key="m.id"
-                :label="m.label"
-                :value="m.id"
-              >
-                <span>{{ m.label }}</span>
-                <span class="entity-option-sub">{{ m.serviceName }}</span>
-              </el-option>
-            </el-select>
+              :options="usableTextModelOptions"
+            />
           </el-form-item>
         </div>
       </section>
@@ -420,23 +426,15 @@ async function submit() {
 
         <div class="entity-grid-2">
           <el-form-item label="目标项目" prop="defaultProjectId">
-            <el-select
+            <SearchableSelect
               v-model="form.defaultProjectId"
-              filterable
               placeholder="选择要服务的项目"
+              no-data-text="还没有注册的项目"
               class="w-full"
               data-test="select-channel-project"
-            >
-              <el-option
-                v-for="proj in projectsStore.orderedProjects"
-                :key="proj.id"
-                :label="proj.name"
-                :value="proj.id"
-              >
-                <span>{{ proj.name }}</span>
-                <span class="entity-option-sub">{{ proj.path }}</span>
-              </el-option>
-            </el-select>
+              mono
+              :options="projectOptions"
+            />
           </el-form-item>
 
           <el-form-item label="工作目录 / Worktree">
@@ -457,48 +455,28 @@ async function submit() {
           </el-form-item>
 
           <el-form-item label="绑定角色提示词（可选）">
-            <el-select
+            <SearchableSelect
               v-model="form.promptId"
               clearable
-              filterable
               placeholder="选择角色类提示词"
+              no-data-text="提示词库里没有角色规范"
               class="w-full"
               data-test="select-channel-prompt"
-            >
-              <el-option label="不使用预置角色提示词" :value="0" />
-              <el-option
-                v-for="p in rolePrompts"
-                :key="p.id"
-                :label="p.name"
-                :value="p.id"
-              >
-                <span>{{ p.name }}</span>
-                <span v-if="p.description" class="entity-option-sub">{{ p.description }}</span>
-              </el-option>
-            </el-select>
+              :options="rolePromptOptions"
+            />
           </el-form-item>
 
           <el-form-item label="Agent 运行模型（可选）">
-            <el-select
+            <SearchableSelect
               v-model="form.agentModel"
               clearable
-              filterable
               allow-create
-              default-first-option
               :loading="loadingAgentModels"
               placeholder="留空则跟随系统默认模型"
+              no-data-text="该引擎没有返回可用模型"
               class="w-full"
-            >
-              <el-option
-                v-for="m in agentModels"
-                :key="m.id"
-                :label="m.name || m.id"
-                :value="m.id"
-              >
-                <span>{{ m.name || m.id }}</span>
-                <span class="entity-option-sub">{{ m.provider }}</span>
-              </el-option>
-            </el-select>
+              :options="agentModelOptions"
+            />
           </el-form-item>
         </div>
 

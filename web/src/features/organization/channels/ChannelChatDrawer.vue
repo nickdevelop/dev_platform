@@ -32,6 +32,8 @@ import {
 } from '../../chat'
 import { useBotStore } from '../../../stores/bot'
 import { useModelsStore } from '../../../stores/models'
+import SearchableSelect from '../../../shared/components/SearchableSelect.vue'
+import { modelOptionsById } from '../../../shared/utils/modelOptions'
 
 const props = defineProps<{
   channel: BotChannel
@@ -64,21 +66,8 @@ const streamStatus = computed<StreamStatus>(() => {
   return streamStatusMap.value[selectedChatId.value] ?? 'idle'
 })
 
-const usableTextModels = computed(() => {
-  const list: Array<{ id: number; label: string; serviceName: string }> = []
-  for (const svc of modelsStore.services) {
-    for (const m of svc.models ?? []) {
-      if (m.usable && m.supportsText) {
-        list.push({
-          id: m.id,
-          label: m.name || m.modelId,
-          serviceName: svc.name,
-        })
-      }
-    }
-  }
-  return list
-})
+// 与助手 / 员工 / 团队 / 渠道表单的模型下拉同一套目录与两行文案（shared/utils/modelOptions.ts）。
+const usableTextModelOptions = computed(() => modelOptionsById(modelsStore.services))
 
 function scrollToBottom() {
   void nextTick(() => {
@@ -197,6 +186,12 @@ onBeforeUnmount(() => {
   stream.close()
 })
 
+/* SearchableSelect 的 `change` 是透传给 el-select 的，不在组件自己的 emits 里（事件参数
+   在模板里只能被推成 any），所以在脚本里收一次型。 */
+function onModelSelectChange(value: string | number | undefined) {
+  void handleModelChange(Number(value) || 0)
+}
+
 async function handleModelChange(modelId: number) {
   selectedModelId.value = modelId
   if (!selectedChatId.value || !modelId) return
@@ -240,7 +235,7 @@ async function handleSend() {
     selectedModelId.value ||
     chat.value?.modelId ||
     props.channel.modelId ||
-    usableTextModels.value[0]?.id ||
+    usableTextModelOptions.value[0]?.value ||
     0
   if (!modelId) {
     ElMessage.warning('请先选择或配置可用模型')
@@ -349,20 +344,15 @@ async function handleStop() {
 
       <div class="drawer-composer">
         <div class="drawer-composer-toolbar">
-          <el-select
+          <SearchableSelect
             :model-value="selectedModelId || undefined"
-            placeholder="跟随 AI 助手模型"
             size="small"
             class="drawer-model-select"
-            @change="(v) => handleModelChange(Number(v) || 0)"
-          >
-            <el-option
-              v-for="m in usableTextModels"
-              :key="m.id"
-              :label="m.label"
-              :value="m.id"
-            />
-          </el-select>
+            placeholder="跟随 AI 助手模型"
+            no-data-text="没有可用的对话模型"
+            :options="usableTextModelOptions"
+            @change="onModelSelectChange"
+          />
           <span class="drawer-shortcut">
             {{
               isCurrentChannelChat || selectedChatId === 0
@@ -508,7 +498,8 @@ async function handleStop() {
 }
 
 .drawer-model-select {
-  width: 220px;
+  /* 选型表的「中」档（模型 / 分支 / 动作）。 */
+  width: 180px;
 }
 
 .drawer-shortcut {

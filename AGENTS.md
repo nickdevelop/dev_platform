@@ -45,12 +45,18 @@
    el-segmented / el-dialog / el-input / ElMessage / ElMessageBox` 等，选型表见 v2 §五）。
    模板里 `<el-*>` 由 `unplugin-vue-components` 自动按需引入，**不要手写 import**；
    函数式 API（`ElMessage / ElMessageBox / ElLoading`）才从 `'element-plus'` 显式 import。
-   可搜索下拉统一走 `shared/composables/useSearchableOptions.ts` + `shared/textHighlight.ts`（库的默认过滤
-   只比对 `label`，主副文本型选项必须自带 `:filter-method`；命中高亮类 `.entity-option-hit` 只能写在
-   全局样式表 `shared/styles/entity-editor.css`——浮层 `Teleport` 到 body，scoped 与 `:deep()` 都够不到）。
-   选项要「主标题 + 次级说明」各占一行的，一律加 `fit-input-width`（浮层用 `width` 而非库默认的
-   `min-width`，**面板宽度不得超过触发器**）与 `popper-class="entity-option-popper"`：放开 34px 单行高度、
-   补回主色软底与右缘勾选的覆盖只挂在这个认领类下进 `theme/element-tokens.css`，不挂的单行下拉继续吃库的密度。
+   可搜索下拉（主标题 + 次级说明 + 命中高亮）**统一走 `shared/components/SearchableSelect.vue`**（包 `el-select`，
+   查询状态在 `shared/composables/useSearchableOptions.ts`，高亮在 `shared/textHighlight.ts`）：业务侧只递
+   `options: SelectOption[]`，其余属性（`clearable` / `allow-create` / `size` / `data-test`…）透传给 `el-select`；
+   **禁止在页面里手搭 `:filter-method` + `#label` 槽**（库的默认过滤只比对 `label`，主副文本型选项必须自带
+   `filter-method`）。组件已自带 `fit-input-width`（浮层用 `width` 而非库默认的 `min-width`，**面板宽度不得超过
+   触发器**）与 `popper-class="entity-option-popper"`：后者是两行密度的认领类，放开 34px 单行高度、补回主色软底
+   与右缘勾选的覆盖只挂在这个类下进 `theme/element-tokens.css`，选项侧的 `.entity-option-*` 类只能写在
+   `shared/styles/entity-editor.css`（浮层 `Teleport` 到 body，scoped 与 `:deep()` 都够不到）。
+   **模型下拉的目录与两行文案只有一份**：走 `shared/utils/modelOptions.ts`（主标题 = 模型名、次级说明 = 服务名，
+   只收可用且支持文本的模型；落 `ModelDto.id` 用 `modelOptionsById`、落模型 id 字符串用 `modelOptionsByModelId`，
+   引擎自带目录用 `modelSelectOption(value, model, provider)`），**不得在页面里自己展开 `services × models`**；
+   模型下拉**不预填「目录第一条」**——新建表单从空值起步、由必填校验拦住提交，模型得由人挑。
    新增页面禁止再写 `Ui*` 原语；改造页面必须**整页**迁移，不得半页 `el-*` 半页 `Ui*`。
 1b. **右键上下文菜单走共享组件**：库没有右键菜单，全站统一用
    `web/src/shared/components/ContextMenu.vue`（选型与例外登记见 v2 §五）——**一个宿主只挂一份菜单**，

@@ -8,6 +8,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import FileSidebar from '../features/files/FileSidebar.vue'
 import { useFileTreeStateStore } from '../stores/fileTreeState'
 import { getFileTree, getGitCommits, getGitStatus } from '../api/files'
+import { optionHtml, optionLabels, pickOption, typeQuery } from './helpers/elSelect'
 
 vi.mock('../api/files', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/files')>()),
@@ -125,10 +126,10 @@ describe('file sidebar data memory', () => {
     expect(wrapper.findComponent({ name: 'GitCommitBar' }).exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'GitCommitDetailBar' }).exists()).toBe(false)
 
-    // Select history commit via the commit selector
-    const commitSelect = wrapper.find('select.commit-select')
-    expect(commitSelect.exists()).toBe(true)
-    await commitSelect.setValue('c123456789012345678901234567890123456789')
+    // Select history commit via the commit selector（el-select，选项在 Teleport 浮层
+    // 里，没有原生 <select> 可 setValue，改成发 v-model 事件）
+    expect(wrapper.find('[data-test="commit-select"]').exists()).toBe(true)
+    await pickOption(wrapper, 'commit-select', 'c123456789012345678901234567890123456789')
     await flushPromises()
 
     // Now GitCommitBar is replaced with GitCommitDetailBar showing history commit message
@@ -148,6 +149,59 @@ describe('file sidebar data memory', () => {
     // Back to working tree mode with GitCommitBar
     expect(wrapper.findComponent({ name: 'GitCommitBar' }).exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'GitCommitDetailBar' }).exists()).toBe(false)
+  })
+
+  it('lays the commit picker out as shortHash over message and searches both lines', async () => {
+    vi.mocked(getGitCommits).mockResolvedValue([
+      {
+        hash: 'c123456789012345678901234567890123456789',
+        shortHash: 'c123456',
+        message: 'fix: resolve race condition in worker pool',
+        author: 'Alice',
+        date: '2026-11-19 12:00:00',
+        timestamp: 1795060800,
+      },
+      {
+        hash: 'a987654321012345678901234567890123456789',
+        shortHash: 'a987654',
+        message: 'chore: bump dependencies',
+        author: 'Bob',
+        date: '2026-11-18 09:00:00',
+        timestamp: 1794970800,
+      },
+    ])
+
+    const treeState = useFileTreeStateStore()
+    treeState.save('s-commit-lines', {
+      activeTab: 'changes',
+      searchQuery: '',
+      selectedCommit: '',
+      expandedTreePaths: [],
+      expandedChangeDirs: [],
+      isStagedGroupExpanded: true,
+      isUnstagedGroupExpanded: true,
+    })
+
+    const wrapper = mountSidebar('s-commit-lines')
+    await flushPromises()
+
+    // 第一行只有 commit id（空值项「工作区未提交」仍排第一），提交信息在第二行
+    expect(optionLabels(wrapper, 'commit-select')).toEqual([
+      '当前工作区变更（未提交）',
+      'c123456',
+      'a987654',
+    ])
+    expect(optionHtml(wrapper, 'commit-select', 1)).toContain(
+      'fix: resolve race condition in worker pool',
+    )
+
+    // 提交信息也参与检索（库的默认过滤只比对第一行，接不上 commit message）
+    await typeQuery(wrapper, 'commit-select', 'bump')
+    expect(optionLabels(wrapper, 'commit-select')).toEqual(['a987654'])
+
+    // 按 commit id 也命中
+    await typeQuery(wrapper, 'commit-select', 'c123')
+    expect(optionLabels(wrapper, 'commit-select')).toEqual(['c123456'])
   })
 
   it('isolates cache keys between changes-only and files-only instances of the same session', async () => {

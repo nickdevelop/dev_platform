@@ -20,7 +20,8 @@ import { useDraftsStore } from '../../../stores/drafts'
 import { useGroupsStore } from '../../../stores/groups'
 import { buildPromptMessage, promptKindLabel } from '../../../shared/utils/promptBlock'
 import { getSessionHistory, type BackendId, type ImageAttachment } from '../../../api/sessions'
-import { useSearchableOptions, type SelectOption } from '../../../shared/composables/useSearchableOptions'
+import type { SelectOption } from '../../../shared/composables/useSearchableOptions'
+import SearchableSelect from '../../../shared/components/SearchableSelect.vue'
 import ModelSelect from './ModelSelect.vue'
 import AgentSwitch from './AgentSwitch.vue'
 import ComposerDropdown from './dropdown/ComposerDropdown.vue'
@@ -295,29 +296,9 @@ const promptOptions = computed<SelectOption<number | ''>[]>(() => {
   return items
 })
 
-// 四个下拉共用一套「输入即过滤 + 命中高亮」（搜索结果面板同款，见
-// shared/composables/useSearchableOptions.ts）：关键词只影响当前这个下拉，
-// 所以一人一份状态。
-const projectSearch = useSearchableOptions(projectOptions)
-const worktreeSearch = useSearchableOptions(worktreeOptions)
-const groupSearch = useSearchableOptions(groupOptions)
-const promptSearch = useSearchableOptions(promptOptions)
-
-/* el-select 的触发器只把 label 当字符串渲染，而这几列的下拉项本来就是「名称 +
-   路径 / 描述」两行（迁移前的自绘下拉在收起态也把次级说明同排在触发器里）。
-   `#label` 槽自己画就要按当前值把选项找回来。 */
-const selectedProjectOption = computed(() =>
-  projectOptions.value.find((o) => o.value === selectedProjectId.value),
-)
-const selectedWorktreeOption = computed(() =>
-  worktreeOptions.value.find((o) => o.value === selectedWorktreeId.value),
-)
-const selectedGroupOption = computed(() =>
-  groupOptions.value.find((o) => o.value === selectedGroupId.value),
-)
-const selectedPromptOption = computed(() =>
-  promptOptions.value.find((o) => o.value === selectedPromptId.value),
-)
+// 四个下拉的「输入即过滤 + 命中高亮 + 两行选项 + 触发器次级说明」整套契约由
+// shared/components/SearchableSelect.vue 负责（关键词一份一射，状态在组件内部），
+// 这里只准备各自的 SelectOption 列表。
 
 // Drops a restored draft selection whose prompt was deleted. A list that has
 // not loaded yet is left alone so a valid draft is never cleared prematurely.
@@ -818,42 +799,16 @@ async function createSession() {
       <form class="create-session" @submit.prevent="createSession">
         <div class="project-selector-group">
           <label for="project-select" class="project-label">关联项目</label>
-          <el-select
+          <SearchableSelect
             id="project-select"
             v-model="selectedProjectId"
             class="project-select"
             data-test="project-select"
             placeholder="请选择项目…"
-            filterable
-            default-first-option
-            fit-input-width
-            popper-class="entity-option-popper"
-            :filter-method="projectSearch.filterMethod"
             no-data-text="暂无可选项目"
-          >
-            <template #label>
-              <span v-if="selectedProjectOption" class="select-label-main">{{ selectedProjectOption.label }}</span>
-              <span v-if="selectedProjectOption?.sublabel" class="select-label-sub font-mono">
-                {{ selectedProjectOption.sublabel }}
-              </span>
-            </template>
-            <el-option
-              v-for="opt in projectSearch.visible"
-              :key="String(opt.value)"
-              :label="opt.label"
-              :value="opt.value"
-              :disabled="opt.disabled"
-            >
-              <span class="entity-option-main">
-                <span class="entity-option-title" v-html="projectSearch.hit(opt.label)"></span>
-                <span
-                  v-if="opt.sublabel"
-                  class="entity-option-sub font-mono"
-                  v-html="projectSearch.hit(opt.sublabel)"
-                ></span>
-              </span>
-            </el-option>
-          </el-select>
+            mono-sub
+            :options="projectOptions"
+          />
           <div
             v-if="Array.isArray(projectsStore.projects) && projectsStore.projects.length === 0"
             class="no-projects-hint"
@@ -882,42 +837,16 @@ async function createSession() {
               前往项目设置创建工作树
             </RouterLink>
           </div>
-          <el-select
+          <SearchableSelect
             id="worktree-select"
             v-model="selectedWorktreeId"
             class="worktree-select"
             data-test="worktree-select"
             placeholder="主工作区"
-            filterable
-            default-first-option
-            fit-input-width
-            popper-class="entity-option-popper"
-            :filter-method="worktreeSearch.filterMethod"
             no-data-text="没有匹配的工作树"
-          >
-            <template #label>
-              <span v-if="selectedWorktreeOption" class="select-label-main">{{ selectedWorktreeOption.label }}</span>
-              <span v-if="selectedWorktreeOption?.sublabel" class="select-label-sub font-mono">
-                {{ selectedWorktreeOption.sublabel }}
-              </span>
-            </template>
-            <el-option
-              v-for="opt in worktreeSearch.visible"
-              :key="String(opt.value)"
-              :label="opt.label"
-              :value="opt.value"
-              :disabled="opt.disabled"
-            >
-              <span class="entity-option-main">
-                <span class="entity-option-title" v-html="worktreeSearch.hit(opt.label)"></span>
-                <span
-                  v-if="opt.sublabel"
-                  class="entity-option-sub font-mono"
-                  v-html="worktreeSearch.hit(opt.sublabel)"
-                ></span>
-              </span>
-            </el-option>
-          </el-select>
+            mono-sub
+            :options="worktreeOptions"
+          />
         </div>
 
         <div class="agent-selector-group">
@@ -928,42 +857,15 @@ async function createSession() {
           <template v-else>
             <span class="agent-label">协同团队</span>
             <div class="flex-1">
-              <el-select
+              <SearchableSelect
                 id="group-select"
                 v-model="selectedGroupId"
                 class="group-select"
                 data-test="group-select"
                 placeholder="请选择协同团队…"
-                filterable
-                default-first-option
-                fit-input-width
-                popper-class="entity-option-popper"
-                :filter-method="groupSearch.filterMethod"
                 no-data-text="没有匹配的协同团队"
-              >
-                <template #label>
-                  <span v-if="selectedGroupOption" class="select-label-main">{{ selectedGroupOption.label }}</span>
-                  <span v-if="selectedGroupOption?.sublabel" class="select-label-sub">
-                    {{ selectedGroupOption.sublabel }}
-                  </span>
-                </template>
-                <el-option
-                  v-for="opt in groupSearch.visible"
-                  :key="String(opt.value)"
-                  :label="opt.label"
-                  :value="opt.value"
-                  :disabled="opt.disabled"
-                >
-                  <span class="entity-option-main">
-                    <span class="entity-option-title" v-html="groupSearch.hit(opt.label)"></span>
-                    <span
-                      v-if="opt.sublabel"
-                      class="entity-option-sub"
-                      v-html="groupSearch.hit(opt.sublabel)"
-                    ></span>
-                  </span>
-                </el-option>
-              </el-select>
+                :options="groupOptions"
+              />
               <div v-if="(groupsStore.groups ?? []).length === 0 && !groupsStore.loading" class="text-xs text-[var(--color-text-muted)] mt-1">
                 暂无协同团队，可前往 <RouterLink class="text-accent underline" to="/groups">团队中心</RouterLink> 创建。
               </div>
@@ -986,52 +888,17 @@ async function createSession() {
             <label for="prompt-select" class="prompt-label">提示词</label>
           </div>
           <div class="prompt-select-row">
-            <el-select
+            <SearchableSelect
               id="prompt-select"
               v-model="selectedPromptId"
               class="prompt-select"
               data-test="prompt-select"
               placeholder="不使用提示词（默认）"
-              filterable
-              clearable
-              default-first-option
-              :value-on-clear="() => ''"
-              fit-input-width
-              popper-class="entity-option-popper"
-              :filter-method="promptSearch.filterMethod"
               no-data-text="没有匹配的提示词"
-            >
-              <template #label>
-                <span v-if="selectedPromptOption" class="select-label-main">{{ selectedPromptOption.label }}</span>
-                <span v-if="selectedPromptOption?.sublabel" class="select-label-sub">
-                  {{ selectedPromptOption.sublabel }}
-                </span>
-              </template>
-              <el-option
-                v-for="opt in promptSearch.visible"
-                :key="String(opt.value)"
-                :label="opt.label"
-                :value="opt.value"
-                :disabled="opt.disabled"
-              >
-                <span class="entity-option-main">
-                  <span class="entity-option-title" v-html="promptSearch.hit(opt.label)"></span>
-                  <span
-                    v-if="opt.sublabel"
-                    class="entity-option-sub"
-                    v-html="promptSearch.hit(opt.sublabel)"
-                  ></span>
-                </span>
-                  <el-tag
-                    v-if="opt.tag"
-                    class="entity-option-tag"
-                    :class="opt.kind ? ['entity-chip', `entity-chip--${opt.kind}`] : 'entity-chip'"
-                    size="small"
-                    effect="light"
-                    disable-transitions
-                  >{{ opt.tag }}</el-tag>
-              </el-option>
-            </el-select>
+              clearable
+              :value-on-clear="() => ''"
+              :options="promptOptions"
+            />
             <button
               v-if="selectedPromptId !== ''"
               type="button"
@@ -1210,17 +1077,6 @@ async function createSession() {
 </template>
 
 <style scoped>
-/* 触发器里的名称 + 次级说明（同排一行，截断交给库的 ellipsis 与 is-transparent）：
-   与选项里的两行同一套字号与色阶，只是收起来的时候不上行。 */
-.select-label-main {
-  font-weight: 500;
-}
-
-.select-label-sub {
-  margin-left: 0.5rem;
-  font-size: var(--text-size-11);
-  color: var(--color-text-muted);
-}
 .new-session-layout {
   display: flex;
   flex-direction: row;

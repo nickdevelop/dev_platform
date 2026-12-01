@@ -22,6 +22,8 @@ import { useProjectTerminalStore } from '../../stores/projectTerminal'
 import { copyToClipboard } from '../../shared/clipboard'
 import ContextMenu from '../../shared/components/ContextMenu.vue'
 import type { ContextMenuItem } from '../../shared/components/contextMenu'
+import SearchableSelect from '../../shared/components/SearchableSelect.vue'
+import type { SelectOption } from '../../shared/composables/useSearchableOptions'
 import { UiButton, UiDialog, UiProgress } from '../../shared/ui'
 import ChangeTree from './ChangeTree.vue'
 import { buildChangeTree } from './changeTreeUtil'
@@ -154,6 +156,19 @@ const discardConfirmPath = ref('')
 const discarding = ref(false)
 
 const isHistoryCommit = computed(() => Boolean(selectedCommit.value))
+
+/* 提交选择器（SearchableSelect）：第一行 commit id、第二行提交信息（单行省略，
+   超长自然截断，完整信息在选中后的 GitCommitDetailBar 里）。
+ * 空串仍是「工作区未提交变更」的既有语义（它就是 `selectedCommit` 的默认值），
+ * el-select 对空值只渲染 placeholder，所以 placeholder 与这一项的文案写成一字不差。 */
+const commitOptions = computed<SelectOption<string>[]>(() => [
+  { value: '', label: '当前工作区变更（未提交）' },
+  ...commits.value.map((c) => ({
+    value: c.hash,
+    label: c.shortHash,
+    sublabel: c.message,
+  })),
+])
 
 const gitChangesMap = computed(() => {
   const map = new Map<string, GitFileChangeStatus>()
@@ -876,22 +891,17 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
     <!-- Changes Tab: Commit Selector -->
     <div v-if="activeTab === 'changes'" class="commit-selector-box px-2 py-1.5 border-b border-platform-border bg-platform-surface-muted shrink-0">
       <div class="flex items-center gap-1.5 w-full">
-        <select
+        <SearchableSelect
           v-model="selectedCommit"
-          class="commit-select flex-1 text-xs px-2 py-1 rounded border border-platform-border bg-platform-surface text-platform-text outline-none truncate font-mono"
+          class="commit-select flex-1"
+          data-test="commit-select"
+          size="small"
           title="选择查看提交变更"
-        >
-          <option value="">当前工作区变更 (未提交)</option>
-          <optgroup v-if="commits.length > 0" label="最近提交">
-            <option
-              v-for="c in commits"
-              :key="c.hash"
-              :value="c.hash"
-            >
-              [{{ c.shortHash }}] {{ c.message }} ({{ c.author }})
-            </option>
-          </optgroup>
-        </select>
+          placeholder="当前工作区变更（未提交）"
+          no-data-text="暂无最近提交"
+          mono-label
+          :options="commitOptions"
+        />
         <button
           type="button"
           class="collapse-toggle-btn text-2xs px-1.5 py-1 text-platform-text-muted hover:text-platform-text hover:bg-platform-surface-muted rounded shrink-0 font-mono transition-colors"

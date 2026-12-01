@@ -16,6 +16,7 @@ import HtmlArtifactView from '../features/files/HtmlArtifactView.vue'
 import HtmlPreviewModal from '../features/files/HtmlPreviewModal.vue'
 import FileViewer from '../features/files/FileViewer.vue'
 import * as filesApi from '../api/files'
+import { pickOption } from './helpers/elSelect'
 import type { FileTreeNode, GitStatusItem } from '../features/files/types'
 
 // The context menu teleports to `body`, so every test reaches it through the
@@ -549,10 +550,9 @@ describe('FileSidebar.vue', () => {
       { mode: 'diff', commitRef: undefined, commitMessage: undefined },
     ])
 
-    // Change commit via select dropdown
-    const select = wrapper.find('.commit-select')
-    expect(select.exists()).toBe(true)
-    await select.setValue('c1234567890abcdef')
+    // Change commit via select dropdown（el-select：直接发 v-model 事件）
+    expect(wrapper.find('[data-test="commit-select"]').exists()).toBe(true)
+    await pickOption(wrapper, 'commit-select', 'c1234567890abcdef')
 
     expect(statusSpy).toHaveBeenCalledWith(1, 'c1234567890abcdef', undefined)
   })
@@ -635,9 +635,8 @@ describe('FileSidebar.vue', () => {
     await flushPromises()
 
     // Select historical commit
-    const select = wrapper.find('.commit-select')
-    expect(select.exists()).toBe(true)
-    await select.setValue('c1234567890abcdef')
+    expect(wrapper.find('[data-test="commit-select"]').exists()).toBe(true)
+    await pickOption(wrapper, 'commit-select', 'c1234567890abcdef')
     await flushPromises()
 
     // Branch label must NOT disappear
@@ -808,7 +807,7 @@ describe('FileSidebar.vue', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="non-git-empty"]').exists()).toBe(true)
-    expect(wrapper.find('.commit-select').exists()).toBe(false)
+    expect(wrapper.find('[data-test="commit-select"]').exists()).toBe(false)
     expect(wrapper.find('.changes-list').exists()).toBe(false)
     expect(wrapper.find('.tree-container').exists()).toBe(false)
   })

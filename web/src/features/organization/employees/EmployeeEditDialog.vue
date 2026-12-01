@@ -14,6 +14,9 @@ import { useModelsStore } from '../../../stores/models'
 import { useAgentsStore } from '../../../stores/agents'
 import BackendIcon from '../../../shared/components/BackendIcon.vue'
 import EntityFormDialog from '../../../shared/components/EntityFormDialog.vue'
+import SearchableSelect from '../../../shared/components/SearchableSelect.vue'
+import type { SelectOption } from '../../../shared/composables/useSearchableOptions'
+import { modelOptionsByModelId } from '../../../shared/utils/modelOptions'
 
 const props = defineProps<{
   employee?: AgentRole | null
@@ -74,6 +77,15 @@ const rules = computed<FormRules>(() => ({
 
 const rolePrompts = computed(() => (promptsStore.prompts || []).filter((p) => p.type === 'role'))
 
+// 提示词下拉的选项（主标题 + 描述作次级说明，描述同时参与搜索匹配）。
+const rolePromptOptions = computed<SelectOption<number>[]>(() =>
+  rolePrompts.value.map((p) => ({
+    value: p.id,
+    label: p.name,
+    sublabel: p.description || undefined,
+  })),
+)
+
 const selectableBackends = computed(() => {
   const list = [{ id: 'llm', label: '通用大模型 (LLM)' }]
   for (const b of agentsStore.backends || []) {
@@ -82,22 +94,9 @@ const selectableBackends = computed(() => {
   return list
 })
 
-const llmModelOptions = computed(() => {
-  const items: { value: string; label: string; service: string }[] = []
-  for (const svc of modelsStore.services || []) {
-    if (!svc.enabled) continue
-    for (const m of svc.models || []) {
-      if (m.usable && m.supportsText) {
-        items.push({
-          value: m.modelId,
-          label: m.name ? `${m.name} (${m.modelId})` : m.modelId,
-          service: svc.name,
-        })
-      }
-    }
-  }
-  return items
-})
+// 与助手「默认运行大模型」同一个模型下拉：两行文案与筛选条件走
+// shared/utils/modelOptions.ts，这里只是把员工存的模型 id 字符串当取值。
+const llmModelOptions = computed(() => modelOptionsByModelId(modelsStore.services))
 
 const promptSourceOptions = [
   { label: '引用提示词库', value: 'prompt' },
@@ -128,12 +127,8 @@ watch(
 function selectBackend(backend: string) {
   if (form.backend === backend) return
   form.backend = backend
-  if (backend === 'llm') {
-    const opts = llmModelOptions.value
-    form.model = opts.length > 0 ? opts[0].value : ''
-  } else {
-    form.model = ''
-  }
+  // 换引擎不替用户挑模型：留空，由下面的必填校验逼一次选择
+  form.model = ''
   formRef.value?.clearValidate(['model'])
 }
 
@@ -159,8 +154,8 @@ function initForm() {
   form.name = ''
   form.description = ''
   form.backend = 'llm'
-  const opts = llmModelOptions.value
-  form.model = opts.length > 0 ? opts[0].value : ''
+  // 运行模型不预填「目录第一条」：模型是员工跑在哪上面的决定，得由人挑（下方 validator 负责拦住空值）
+  form.model = ''
   form.color = defaultColors[(rolesStore.roles || []).length % defaultColors.length]
   form.promptSource = rolePrompts.value.length > 0 ? 'prompt' : 'custom'
   form.promptId = rolePrompts.value.length > 0 ? rolePrompts.value[0].id : 0
@@ -292,17 +287,13 @@ async function handleSubmit() {
           </el-form-item>
 
           <el-form-item v-if="form.backend === 'llm'" label="运行模型" prop="model">
-            <el-select
+            <SearchableSelect
               v-model="form.model"
-              filterable
-              placeholder="从服务配置选择模型"
+              placeholder="请选择运行模型"
+              no-data-text="没有可用的对话模型"
               data-test="select-employee-model"
-            >
-              <el-option v-for="m in llmModelOptions" :key="m.value" :label="m.label" :value="m.value">
-                <span>{{ m.label }}</span>
-                <span class="entity-option-sub">{{ m.service }}</span>
-              </el-option>
-            </el-select>
+              :options="llmModelOptions"
+            />
           </el-form-item>
 
           <el-form-item v-else label="运行模型" prop="model">
@@ -325,18 +316,14 @@ async function handleSubmit() {
 
         <el-form-item v-if="form.promptSource === 'prompt'" label="选择角色类提示词" prop="promptId">
           <div class="w-full space-y-2">
-            <el-select
+            <SearchableSelect
               v-model="form.promptId"
-              filterable
               placeholder="从提示词库选择角色规范…"
+              no-data-text="提示词库里没有角色规范"
               class="w-full max-w-md"
               data-test="select-employee-prompt"
-            >
-              <el-option v-for="p in rolePrompts" :key="p.id" :label="p.name" :value="p.id">
-                <span>{{ p.name }}</span>
-                <span v-if="p.description" class="entity-option-sub">{{ p.description }}</span>
-              </el-option>
-            </el-select>
+              :options="rolePromptOptions"
+            />
 
             <div v-if="selectedPromptPreview" class="entity-prompt-preview font-mono select-text">
               {{ selectedPromptPreview }}

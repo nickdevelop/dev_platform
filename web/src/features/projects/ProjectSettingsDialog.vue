@@ -7,6 +7,8 @@ import { getProjectGitInfo, type GitInfo } from '../../api/git'
 import { getGitBranches, getGitCommits, type GitCommitItem } from '../../api/files'
 import { useProjectsStore } from '../../stores/projects'
 import { useWorktreesStore } from '../../stores/worktrees'
+import SearchableSelect from '../../shared/components/SearchableSelect.vue'
+import type { SelectOption } from '../../shared/composables/useSearchableOptions'
 
 const props = defineProps<{
   projectId: number | null
@@ -43,6 +45,11 @@ const commitInput = ref('')
 const selectedRecentCommit = ref('')
 const pathInput = ref('')
 const creating = ref(false)
+
+// 来源分支下拉（SearchableSelect）：分支名就是全部信息，检索与高亮由组件负责。
+const branchOptions = computed<SelectOption<string>[]>(() =>
+  branches.value.map((b) => ({ value: b, label: b })),
+)
 const removeBusy = ref(false)
 
 const defaultPathHint = computed(() => {
@@ -304,20 +311,15 @@ function formatDate(value?: string): string {
 
             <div v-if="baseType === 'branch'" class="form-row">
               <label class="form-label" for="wt-base-branch">基于来源分支</label>
-              <el-select
+              <SearchableSelect
                 id="wt-base-branch"
                 v-model="baseBranch"
                 placeholder="选择来源分支"
-                filterable
+                no-data-text="没有匹配的分支"
                 size="default"
-              >
-                <el-option
-                  v-for="b in branches"
-                  :key="b"
-                  :label="b"
-                  :value="b"
-                />
-              </el-select>
+                mono-label
+                :options="branchOptions"
+              />
             </div>
 
             <div v-else class="form-row">
