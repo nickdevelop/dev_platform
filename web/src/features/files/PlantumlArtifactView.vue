@@ -21,6 +21,7 @@ const props = defineProps<{
   editable?: boolean
   saving?: boolean
   saveError?: string
+  readonlyReason?: string
 }>()
 
 const emit = defineEmits<{
@@ -127,6 +128,7 @@ watch(
         :editable="props.editable"
         :saving="props.saving"
         :save-error="props.saveError"
+        :readonly-reason="props.readonlyReason"
         @add-comment="emit('add-comment', $event)"
         @save="emit('save', $event)"
         @dirty-change="emit('dirty-change', $event)"

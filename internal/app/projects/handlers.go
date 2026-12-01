@@ -779,6 +779,12 @@ func (s *Service) handlePreviewFile(c *gin.Context) {
 	}
 
 	rawPath := c.Param("filepath")
+	// The route always hands over a leading "/" (catch-all parameter). Only that one
+	// separator is trimmed: a path that still starts with "/" after the trim is a
+	// server-absolute path living outside the workspace (an agent scratch file, a /tmp
+	// artifact), which resolveProjectSafePath resolves through its external allowlist.
+	// The frontend encodes that marker as %2F, so /preview/<ticket>/%2Ftmp/a.html
+	// arrives here as "//tmp/a.html" and resolves as "/tmp/a.html".
 	relPath := strings.TrimPrefix(rawPath, "/")
 	if relPath == "" {
 		respondError(c, http.StatusBadRequest, "missing_path")

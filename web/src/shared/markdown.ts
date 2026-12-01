@@ -41,9 +41,14 @@ marked.use({
 // Safe URI schemes: includes file:// for local workspace paths produced by agents like agy.
 const SAFE_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|cid|xmpp|file):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i
 
-const DOMPURIFY_CONFIG = {
+// The one sanitising policy every Markdown surface shares. Without it DOMPurify drops
+// `file:` hrefs altogether, so an agent's file anchors would reach the DOM already
+// stripped and could no longer be intercepted into the file panel.
+export const MARKDOWN_SANITIZE_CONFIG = {
   ALLOWED_URI_REGEXP: SAFE_URI_REGEXP,
 }
+
+const DOMPURIFY_CONFIG = MARKDOWN_SANITIZE_CONFIG
 
 // autoCloseCodeBlocks inspects trailing markdown fences and appends a matching closing
 // fence if the text ends within an unterminated code block, preventing layout shift

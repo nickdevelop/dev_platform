@@ -222,6 +222,16 @@ const currentDirectory = computed(() => {
           <button type="button" class="wb-tab-select">
             <span class="wb-tab-label file-tab-name">{{ fileTab.name }}</span>
 
+            <!-- External Badge for agent files living outside the workspace -->
+            <span
+              v-if="fileTab.external"
+              class="external-badge"
+              title="工作区之外的文件（服务器绝对路径），仅供查看"
+              data-test="tab-external-badge"
+            >
+              外部
+            </span>
+
             <!-- Foreign Badge for cross-workspace files -->
             <span
               v-if="dockStore.isTabForeign(fileTab)"
@@ -457,6 +467,18 @@ const currentDirectory = computed(() => {
   max-width: 60px;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* External Tab: files an agent produced outside the project/worktree */
+.external-badge {
+  font-size: var(--text-size-10);
+  line-height: 1;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: var(--color-info-soft);
+  color: var(--color-info);
+  flex-shrink: 0;
   white-space: nowrap;
 }
 

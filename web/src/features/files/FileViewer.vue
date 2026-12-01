@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { getFileContent, getFileRawUrl, updateFileContent } from '../../api/files'
+import { isAbsoluteWorkspacePath, normalizeWorkspacePath } from '../../shared/utils/workspacePath'
 import type { CodeCommentCard, FileContentResponse, FileTab } from './types'
 import CodeView from './CodeView.vue'
 import MarkdownArtifactView from './MarkdownArtifactView.vue'
@@ -49,7 +50,7 @@ function getFileName(filePath: string): string {
 
 function openTab(path: string, options?: { mode?: 'view' | 'diff'; commitRef?: string; commitMessage?: string }) {
   if (!path) return
-  const cleanPath = path.replace(/\\/g, '/').replace(/^\/+/, '')
+  const cleanPath = normalizeWorkspacePath(path)
   const reqMode = options?.mode ?? props.mode ?? 'view'
   const reqCommit = options?.commitRef ?? props.commitRef
   const reqMsg = options?.commitMessage ?? props.commitMessage
@@ -95,7 +96,7 @@ watch(
   [() => props.activePath, () => props.mode, () => props.commitRef],
   ([newPath, newMode, newCommit]) => {
     if (newPath) {
-      const cleanPath = newPath.replace(/\\/g, '/').replace(/^\/+/, '')
+      const cleanPath = normalizeWorkspacePath(newPath)
       if (props.hideTabs) {
         activeTabPath.value = cleanPath
       } else {
@@ -163,15 +164,24 @@ const isEmpty = computed(() => {
   return tabs.value.length === 0
 })
 
+// A server-absolute tab points at a file the agent wrote outside the project/worktree
+// (/tmp artifacts, an agent scratch dir). The backend serves it read-only by design
+// (WriteFileContent rejects anything outside the workspace root), so the viewer never
+// offers a save that is guaranteed to fail.
+const isExternalFile = computed(() => isAbsoluteWorkspacePath(activeTabPath.value))
+
 const isEditable = computed(() => {
   if (!fileData.value || isDiffMode.value) return false
+  if (isExternalFile.value) return false
   if (fileData.value.isBinary || fileData.value.truncated) return false
   return currentFileType.value !== 'image'
 })
 
-const readonlyReason = computed(() =>
-  fileData.value?.truncated ? '文件超过 5MB，仅支持只读预览' : '',
-)
+const readonlyReason = computed(() => {
+  if (isExternalFile.value) return '工作区之外的文件，仅供查看'
+  if (fileData.value?.truncated) return '文件超过 5MB，仅支持只读预览'
+  return ''
+})
 
 async function handleSaveFile(newContent: string) {
   const projId = props.projectId
@@ -292,6 +302,7 @@ const currentFileType = computed<'markdown' | 'html' | 'image' | 'plantuml' | 'b
           :editable="isEditable"
           :saving="saving"
           :save-error="saveError"
+          :readonly-reason="readonlyReason"
           @open-file="openTab"
           @add-comment="emit('add-comment', $event)"
           @save="handleSaveFile"
@@ -308,6 +319,7 @@ const currentFileType = computed<'markdown' | 'html' | 'image' | 'plantuml' | 'b
           :editable="isEditable"
           :saving="saving"
           :save-error="saveError"
+          :readonly-reason="readonlyReason"
           @add-comment="emit('add-comment', $event)"
           @save="handleSaveFile"
           @dirty-change="handleDirtyChange"
@@ -325,6 +337,7 @@ const currentFileType = computed<'markdown' | 'html' | 'image' | 'plantuml' | 'b
           :editable="isEditable"
           :saving="saving"
           :save-error="saveError"
+          :readonly-reason="readonlyReason"
           @add-comment="emit('add-comment', $event)"
           @save="handleSaveFile"
           @dirty-change="handleDirtyChange"

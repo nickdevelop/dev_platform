@@ -3,6 +3,7 @@
 // project's main checkout, a non-zero value addresses one git worktree.
 
 import { get, mutate, type UploadProgressCallback } from './client'
+import { normalizeWorkspacePath } from '../shared/utils/workspacePath'
 import type { FileContentResponse, FileTreeNode, GitCommitItem, GitFileDiffResponse, GitStatusItem } from '../features/files/types'
 
 export type { GitCommitItem, GitFileDiffResponse, GitStatusItem } from '../features/files/types'
@@ -114,8 +115,15 @@ export async function createPreviewTicket(projectId: number, worktreeId?: number
 }
 
 export function getPreviewFileUrl(projectId: number, ticket: string, path: string): string {
-  const cleanPath = path.replace(/^\/+/, '')
-  return `/api/projects/${projectId}/files/preview/${ticket}/${cleanPath}`
+  const cleanPath = normalizeWorkspacePath(path)
+  // A server-absolute path (a file the agent wrote outside the workspace, e.g.
+  // `/tmp/demo.html` or an agent scratch dir) has to keep its leading slash: the
+  // backend only consults the external allowlist for absolute paths, and treats
+  // anything else as project-relative. The slash goes out percent-encoded — a bare
+  // `//` would be merged away by a reverse proxy that collapses duplicate slashes.
+  // Windows drive paths (`C:/…`) carry no leading slash and pass through untouched.
+  const segment = cleanPath.startsWith('/') ? `%2F${cleanPath.slice(1)}` : cleanPath
+  return `/api/projects/${projectId}/files/preview/${ticket}/${segment}`
 }
 
 export async function getGitStatus(

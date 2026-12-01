@@ -931,6 +931,69 @@ func TestPreviewTicketAndFileHandler(t *testing.T) {
 	}
 }
 
+// TestPreviewFile_ExternalAbsolutePath pins the contract behind the encoded leading
+// slash: the iframe preview URL marks a server-absolute path (an agent scratch file,
+// a /tmp artifact) with %2F, and the handler must resolve it through the external
+// allowlist instead of joining it onto the project root.
+func TestPreviewFile_ExternalAbsolutePath(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc, id, _ := setupTestProject(t)
+
+	externalDir := t.TempDir()
+	external := filepath.Join(externalDir, "demo.html")
+	if err := os.WriteFile(external, []byte("<html><body>external demo</body></html>"), 0o644); err != nil {
+		t.Fatalf("write external file: %v", err)
+	}
+	if !isAllowedExternalPath(external) {
+		t.Skipf("temporary directory %s is not on the external allowlist of this platform", externalDir)
+	}
+
+	router := gin.New()
+	svc.RegisterRoutes(router)
+	svc.RegisterPreviewRoutes(router)
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/projects/"+strconv.FormatUint(uint64(id), 10)+"/files/preview-ticket", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("preview-ticket status = %d, body = %s", w.Code, w.Body.String())
+	}
+	var res map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil || res["ticket"] == "" {
+		t.Fatalf("decode ticket: %v, body = %s", err, w.Body.String())
+	}
+	base := "/projects/" + strconv.FormatUint(uint64(id), 10) + "/files/preview/" + res["ticket"]
+
+	rel := filepath.ToSlash(external)
+	for _, variant := range []struct{ name, url string }{
+		{"percent-encoded", base + "/%2F" + strings.TrimPrefix(rel, "/")},
+		{"double-slash", base + "/" + "/" + strings.TrimPrefix(rel, "/")},
+	} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, variant.url, nil))
+		if w.Code != http.StatusOK {
+			t.Errorf("%s: preview external status = %d, want 200, body = %s", variant.name, w.Code, w.Body.String())
+		}
+		if !bytes.Contains(w.Body.Bytes(), []byte("external demo")) {
+			t.Errorf("%s: preview external body = %s", variant.name, w.Body.String())
+		}
+	}
+
+	// The same path with the leading slash dropped is a workspace-relative lookup and
+	// must not reach the external file — that is the 404 this contract prevents.
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, base+"/"+strings.TrimPrefix(rel, "/"), nil))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("stripped path: status = %d, want 404, body = %s", w.Code, w.Body.String())
+	}
+
+	// Forbidden system paths stay forbidden even when marked absolute.
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, base+"/%2Fetc/passwd", nil))
+	if w.Code == http.StatusOK {
+		t.Errorf("/etc/passwd must not be served, body = %s", w.Body.String())
+	}
+}
+
 func TestFileUploadDownloadDelete(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	svc, _, root, _ := newTestService(t)

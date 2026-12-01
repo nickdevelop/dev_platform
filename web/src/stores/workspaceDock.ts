@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { isAbsoluteWorkspacePath, normalizeWorkspacePath } from '../shared/utils/workspacePath'
 
 export interface WorkspaceFileTab {
   key: string
@@ -6,6 +7,10 @@ export interface WorkspaceFileTab {
   worktreeId?: number
   path: string
   name: string
+  // True when `path` is a server-absolute path living outside the project/worktree
+  // (an agent scratch file, a /tmp artifact). Those tabs are read-only and are
+  // flagged as external in the tab strip.
+  external: boolean
   mode?: 'view' | 'diff'
   commitRef?: string
   commitMessage?: string
@@ -44,7 +49,9 @@ export function buildFileTabKey(
   path: string,
   mode: 'view' | 'diff' = 'view',
 ): string {
-  const cleanPath = path.replace(/\\/g, '/').replace(/^\/+/, '')
+  // The leading slash of a server-absolute path is part of the identity: `/tmp/a.py`
+  // and a workspace-relative `tmp/a.py` are two different files.
+  const cleanPath = normalizeWorkspacePath(path)
   const wt = worktreeId ?? 0
   return `${projectId}:${wt}:${mode}:${cleanPath}`
 }
@@ -180,11 +187,9 @@ export const useWorkspaceDockStore = defineStore('workspaceDock', {
       commitMessage?: string
       initialLine?: number
     }): WorkspaceFileTab {
-      let cleanPath = options.path.replace(/\\/g, '/')
-      const isAbs = cleanPath.startsWith('/')
-      if (!isAbs) {
-        cleanPath = cleanPath.replace(/^\/+/, '')
-      }
+      // Keep the leading slash of a server-absolute path: it is what tells the
+      // backend to look outside the workspace (see shared/utils/workspacePath.ts).
+      const cleanPath = normalizeWorkspacePath(options.path)
       const mode = options.mode || 'view'
       const key = buildFileTabKey(options.projectId, options.worktreeId, cleanPath, mode)
       const existing = this.openTabs.find((t) => t.key === key)
@@ -206,6 +211,7 @@ export const useWorkspaceDockStore = defineStore('workspaceDock', {
         worktreeId: options.worktreeId ?? 0,
         path: cleanPath,
         name: options.name || getFileName(cleanPath),
+        external: isAbsoluteWorkspacePath(cleanPath),
         mode,
         commitRef: options.commitRef,
         commitMessage: options.commitMessage,

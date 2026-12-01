@@ -4,6 +4,7 @@ import DOMPurify from 'dompurify'
 import { Marked } from 'marked'
 import { getDirectory, isExternalUrl, resolveRelativePath } from './pathUtils'
 import { highlightCode } from '../../shared/highlight'
+import { MARKDOWN_SANITIZE_CONFIG } from '../../shared/markdown'
 import { handleCodeCopyClick } from '../../shared/markdown-code-copy'
 import { splitDiagramBlocks } from '../../shared/markdown-segments'
 import ArtifactToolbar from './ArtifactToolbar.vue'
@@ -22,6 +23,7 @@ const props = defineProps<{
   editable?: boolean
   saving?: boolean
   saveError?: string
+  readonlyReason?: string
 }>()
 
 const emit = defineEmits<{
@@ -87,7 +89,9 @@ function renderMarkdownSegment(text: string): string {
   })
 
   const rawHtml = customMarked.parse(text, { async: false }) as string
-  return DOMPurify.sanitize(rawHtml)
+  // Same policy as the chat bubbles: `file:` anchors must survive sanitising so the
+  // click handler can still intercept them into the file panel.
+  return DOMPurify.sanitize(rawHtml, MARKDOWN_SANITIZE_CONFIG)
 }
 
 async function onPreviewClick(event: MouseEvent) {
@@ -107,6 +111,23 @@ async function onPreviewClick(event: MouseEvent) {
       event.preventDefault()
       window.open(href, '_blank', 'noopener,noreferrer')
     }
+    return
+  }
+
+  // Agent-produced file anchors (`file:///tmp/demo.html`) open in the dock as
+  // workspace-external files: strip the protocol and the line fragment and keep the
+  // leading slash. Bare `/…` links keep the historic “from the project root” meaning.
+  if (/^file:\/\//i.test(href)) {
+    event.preventDefault()
+    const [withoutHash] = href.split('#')
+    const raw = withoutHash.replace(/^file:\/\/\/?/i, '/').trim()
+    let decoded = raw
+    try {
+      decoded = decodeURIComponent(raw)
+    } catch {
+      // Keep the raw path when it is not percent-encoded
+    }
+    if (decoded) emit('open-file', decoded)
     return
   }
 
@@ -135,6 +156,7 @@ async function onPreviewClick(event: MouseEvent) {
         :editable="props.editable"
         :saving="props.saving"
         :save-error="props.saveError"
+        :readonly-reason="props.readonlyReason"
         @add-comment="emit('add-comment', $event)"
         @save="emit('save', $event)"
         @dirty-change="emit('dirty-change', $event)"
