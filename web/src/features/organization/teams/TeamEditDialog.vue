@@ -1,19 +1,12 @@
 <script setup lang="ts">
-// TeamEditDialog: create or edit one AI team (a group).
+// TeamEditDialog: create or edit one AI team inside EntityFormDialog.
 //
-// Was a full-page workbench panel; now a form inside the shared
-// `EntityFormDialog` shell over the list.
-//
-// The staffing step is the reason this page exists: experts are chosen in a
-// second-level picker (`el-checkbox-group` laid out as a compact card grid, with
-// its own search) and the selection is echoed back into the form as removable
-// member chips, so the roster is always visible while you edit the rest of the
-// team.
+// Staffing lives inline inside the form as a searchable two-column checklist,
+// avoiding nested dialogs and double scrollbars.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
-import { Plus, Search } from '@element-plus/icons-vue'
+import { Search } from '@element-plus/icons-vue'
 import type { GroupDetail, Group, CreateGroupPayload, UpdateGroupPayload } from '../../../api/groups'
-import type { AgentRole } from '../../../api/roles'
 import { useRolesStore } from '../../../stores/roles'
 import { useModelsStore } from '../../../stores/models'
 import { useGroupsStore } from '../../../stores/groups'
@@ -37,6 +30,7 @@ const groupsStore = useGroupsStore()
 
 const formRef = ref<FormInstance>()
 const saving = ref(false)
+const staffKeyword = ref('')
 
 const form = reactive({
   name: '',
@@ -45,11 +39,6 @@ const form = reactive({
   orchestratorPrompt: '',
   roleIds: [] as number[],
 })
-
-// Second-level staffing picker.
-const pickerVisible = ref(false)
-const pickerKeyword = ref('')
-const pickedIds = ref<number[]>([])
 
 const isEdit = computed(() => !!props.team)
 
@@ -62,13 +51,13 @@ const defaultOrchestratorPrompt = `你是一个软件开发团队的中控调度
 const rules = computed<FormRules>(() => ({
   name: [{ required: true, message: '请输入团队名称', trigger: 'blur' }],
   orchestratorModel: [
-    { required: true, message: '请指定中控调度大脑模型', trigger: 'change' },
+    { required: true, message: '请选择调度模型', trigger: 'change' },
   ],
   roleIds: [
     {
       validator: (_rule, _value, callback) => {
         if (form.roleIds.length === 0) {
-          callback(new Error('请至少为该团队编制一位专家员工成员'))
+          callback(new Error('请至少编制一名专家员工'))
           return
         }
         callback()
@@ -78,16 +67,10 @@ const rules = computed<FormRules>(() => ({
   ],
 }))
 
-// 与助手「默认运行大模型」同一个模型下拉：两行文案与筛选条件走
-// shared/utils/modelOptions.ts，这里只是把团队存的模型 id 字符串当取值。
 const chatModelOptions = computed(() => modelOptionsByModelId(modelsStore.services))
 
-const selectedRoles = computed<AgentRole[]>(() =>
-  form.roleIds.map((id) => rolesStore.byId(id)).filter((r): r is AgentRole => !!r),
-)
-
-const pickerCandidates = computed(() => {
-  const q = pickerKeyword.value.trim().toLowerCase()
+const staffCandidates = computed(() => {
+  const q = staffKeyword.value.trim().toLowerCase()
   const list = rolesStore.roles || []
   if (!q) return list
   return list.filter(
@@ -112,11 +95,9 @@ watch(
   { deep: true },
 )
 
-// 调度大脑模型不预填「目录第一条」（这里原本还有一个「选项一到手就补第一条」的 watch，
-// 一并删掉）：大脑模型决定整个团队的推理上限，得由人挑；rule 里的 required 负责拦住空值。
-
 function initForm() {
   formRef.value?.clearValidate()
+  staffKeyword.value = ''
   if (props.team) {
     form.name = props.team.name || ''
     form.description = props.team.description || ''
@@ -133,28 +114,15 @@ function initForm() {
   form.roleIds = (rolesStore.roles || []).slice(0, 2).map((r) => r.id)
 }
 
-function openPicker() {
-  pickedIds.value = [...form.roleIds]
-  pickerKeyword.value = ''
-  pickerVisible.value = true
-}
-
-function confirmPicker() {
-  // Order follows the roster, not the click order, so the member list stays
-  // stable between edits.
-  const chosen = new Set(pickedIds.value)
-  form.roleIds = (rolesStore.roles || []).filter((r) => chosen.has(r.id)).map((r) => r.id)
-  pickerVisible.value = false
+function toggleRole(roleId: number) {
+  const idx = form.roleIds.indexOf(roleId)
+  if (idx >= 0) {
+    form.roleIds = form.roleIds.filter((id) => id !== roleId)
+  } else {
+    const next = new Set([...form.roleIds, roleId])
+    form.roleIds = (rolesStore.roles || []).filter((r) => next.has(r.id)).map((r) => r.id)
+  }
   void formRef.value?.validateField('roleIds').catch(() => undefined)
-}
-
-function removeRole(roleId: number) {
-  form.roleIds = form.roleIds.filter((id) => id !== roleId)
-  void formRef.value?.validateField('roleIds').catch(() => undefined)
-}
-
-function roleById(id: number): AgentRole | undefined {
-  return rolesStore.byId(id)
 }
 
 async function handleSave() {
@@ -199,11 +167,10 @@ async function handleSave() {
 <template>
   <EntityFormDialog
     :title="isEdit ? `编辑 AI 团队 · ${props.team?.name}` : '新建 AI 团队'"
-    subtitle="中控大脑调度与专职 AI 员工组成的多 Agent 协同作战单元。"
     :identifier="isEdit ? props.team?.id : null"
     :saving="saving"
     save-test="btn-save-team"
-    width="920"
+    width="720"
     :data-test="`team-edit-dialog-${isEdit ? 'edit' : 'create'}`"
     @save="handleSave"
     @cancel="emit('cancel')"
@@ -217,272 +184,185 @@ async function handleSave() {
     >
       <section class="entity-form-section">
         <header class="entity-section-head">
-          <h3 class="entity-section-title"><span class="entity-section-num font-mono">01</span>基础信息与团队定位</h3>
-          <p class="entity-section-desc">设定协作团队的名称、定位及专职攻坚方向。</p>
+          <h3 class="entity-section-title">基础信息与中控调度</h3>
         </header>
 
-        <el-form-item label="团队名称" prop="name">
-          <el-input
-            v-model="form.name"
-            placeholder="例如：系统重构攻坚组、全栈协同研发团队、UI体验专项组…"
-            maxlength="60"
-            data-test="input-team-name"
-          />
-        </el-form-item>
+        <div class="entity-grid-2">
+          <el-form-item label="团队名称" prop="name">
+            <el-input
+              v-model="form.name"
+              placeholder="例如：全栈协同研发团队"
+              maxlength="60"
+              data-test="input-team-name"
+            />
+          </el-form-item>
 
-        <el-form-item label="团队定位与职责描述">
-          <el-input
-            v-model="form.description"
-            placeholder="简要阐述该团队的业务领域、协作场景与攻坚目标"
-            data-test="input-team-description"
-          />
-        </el-form-item>
-      </section>
-
-      <section class="entity-form-section">
-        <header class="entity-section-head">
-          <h3 class="entity-section-title"><span class="entity-section-num font-mono">02</span>中控调度大脑（Orchestrator）</h3>
-          <p class="entity-section-desc">负责统筹拆解任务、动态分派角色、解决接口冲突的核心中控 LLM。</p>
-        </header>
-
-        <el-form-item label="调度大脑模型" prop="orchestratorModel">
-          <div class="w-full max-w-md space-y-1">
+          <el-form-item label="调度模型" prop="orchestratorModel">
             <SearchableSelect
               v-model="form.orchestratorModel"
-              placeholder="请选择中控调度大脑模型"
+              class="w-full"
+              placeholder="请选择中控调度模型"
               no-data-text="没有可用的对话模型"
               data-test="select-orchestrator-model"
               :options="chatModelOptions"
             />
-            <p class="entity-field-hint">推荐选择推理能力与上下文逻辑分析更强的高阶旗舰大模型。</p>
-          </div>
-        </el-form-item>
+          </el-form-item>
 
-        <el-form-item prop="orchestratorPrompt">
-          <template #label>
-            <span class="flex items-center gap-3">
-              中控调度规范与系统指令
-              <el-button link type="primary" size="small" @click="form.orchestratorPrompt = defaultOrchestratorPrompt">
-                重置为默认调度规范
-              </el-button>
-            </span>
-          </template>
-          <el-input
-            v-model="form.orchestratorPrompt"
-            type="textarea"
-            :rows="6"
-            resize="vertical"
-            class="entity-mono-input"
-            placeholder="输入中控大脑的调度准则、任务分发规则与跨角色协调指令…"
-            data-test="textarea-orchestrator-prompt"
-          />
-        </el-form-item>
+          <el-form-item label="职责描述" class="entity-col-span-2">
+            <el-input
+              v-model="form.description"
+              placeholder="一句话说明协作领域与目标"
+              data-test="input-team-description"
+            />
+          </el-form-item>
+
+          <el-form-item prop="orchestratorPrompt" class="entity-col-span-2">
+            <template #label>
+              <div class="flex items-center justify-between w-full">
+                <span>调度指令</span>
+                <el-button link type="primary" size="small" @click="form.orchestratorPrompt = defaultOrchestratorPrompt">
+                  恢复默认
+                </el-button>
+              </div>
+            </template>
+            <el-input
+              v-model="form.orchestratorPrompt"
+              type="textarea"
+              :rows="4"
+              resize="vertical"
+              class="entity-mono-input"
+              placeholder="输入中控大脑的调度准则与协调指令…"
+              data-test="textarea-orchestrator-prompt"
+            />
+          </el-form-item>
+        </div>
       </section>
 
       <section class="entity-form-section">
         <header class="entity-section-head entity-section-head-split">
-          <div>
-            <h3 class="entity-section-title"><span class="entity-section-num font-mono">03</span>编制专家员工（Staffing）</h3>
-            <p class="entity-section-desc">将已注册的 AI 专职数字员工编入作战队伍，由中控大脑统筹调度。</p>
-          </div>
-          <span class="entity-id-chip font-mono">已编制 {{ form.roleIds.length }} 名</span>
+          <h3 class="entity-section-title">
+            编制专家
+            <span class="entity-id-chip font-mono">已选 {{ form.roleIds.length }} 人</span>
+          </h3>
         </header>
 
         <el-form-item prop="roleIds">
-          <div class="w-full space-y-2">
-            <div class="flex items-center gap-2">
-              <el-button :icon="Plus" data-test="select-add-member" @click="openPicker">
-                选择专家员工
-              </el-button>
-              <span v-if="selectedRoles.length" class="entity-field-hint">
-                点击成员卡片右上角可移出团队。
-              </span>
+          <div class="staff-panel w-full" data-test="staffed-members-grid">
+            <div class="staff-bar">
+              <el-input
+                v-model="staffKeyword"
+                :prefix-icon="Search"
+                size="small"
+                placeholder="按姓名或模型筛选员工…"
+                clearable
+              />
             </div>
 
-            <div v-if="selectedRoles.length" class="member-grid" data-test="staffed-members-grid">
-              <div v-for="role in selectedRoles" :key="role.id" class="member-card">
-                <span class="member-monogram" :style="{ background: role.color || 'var(--color-primary)' }">
+            <div v-if="staffCandidates.length > 0" class="staff-list">
+              <div
+                v-for="role in staffCandidates"
+                :key="role.id"
+                class="staff-row"
+                :class="form.roleIds.includes(role.id) ? 'is-checked' : ''"
+                :data-test="`picker-role-${role.id}`"
+                @click="toggleRole(role.id)"
+              >
+                <el-checkbox
+                  :model-value="form.roleIds.includes(role.id)"
+                  @click.stop
+                  @change="toggleRole(role.id)"
+                />
+                <span class="staff-monogram" :style="{ background: role.color || 'var(--color-primary)' }">
                   {{ role.name.slice(0, 1) }}
                 </span>
                 <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-xs font-medium text-foreground truncate">{{ role.name }}</span>
-                    <BackendTag :backend="role.backend || 'llm'" />
-                  </div>
-                  <div class="font-mono text-2xs text-platform-text-muted truncate mt-0.5">{{ role.model }}</div>
+                  <div class="staff-name">{{ role.name }}</div>
+                  <div class="staff-model font-mono">{{ role.model }}</div>
                 </div>
-                <button
-                  type="button"
-                  class="member-remove"
-                  title="移出团队"
-                  :aria-label="`将 ${role.name} 移出团队`"
-                  @click="removeRole(role.id)"
-                >
-                  <el-icon><Close /></el-icon>
-                </button>
+                <BackendTag :backend="role.backend || 'llm'" />
               </div>
             </div>
 
-            <p v-else class="entity-field-hint">
-              AI 团队至少需要 1 名专职 AI 员工以协同开展工作，请先从员工库选择专家。
+            <p v-else class="entity-field-hint py-4 text-center">
+              {{ rolesStore.roles.length === 0 ? '暂无可用 AI 员工，请先前往「AI 员工」创建。' : '没有匹配的员工。' }}
             </p>
           </div>
         </el-form-item>
       </section>
     </el-form>
-
-    <!-- Second-level staffing picker: a card grid of checkboxes over the form. -->
-    <el-dialog
-      v-model="pickerVisible"
-      title="选择编制专家员工"
-      width="760"
-      append-to-body
-      :close-on-click-modal="false"
-      data-test="staff-picker"
-    >
-      <div class="picker-toolbar">
-        <el-input
-          v-model="pickerKeyword"
-          :prefix-icon="Search"
-          placeholder="搜索员工姓名、岗位或模型…"
-          clearable
-          class="flex-1"
-        />
-        <span class="entity-field-hint">已勾选 {{ pickedIds.length }} 名</span>
-      </div>
-
-      <el-checkbox-group v-model="pickedIds" class="picker-grid">
-        <el-checkbox
-          v-for="r in pickerCandidates"
-          :key="r.id"
-          :value="r.id"
-          class="picker-card"
-          :data-test="`picker-role-${r.id}`"
-        >
-          <div class="picker-card-body">
-            <span class="member-monogram" :style="{ background: r.color || 'var(--color-primary)' }">
-              {{ r.name.slice(0, 1) }}
-            </span>
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5">
-                <span class="text-xs font-medium text-foreground truncate">{{ r.name }}</span>
-                <BackendTag :backend="r.backend || 'llm'" />
-              </div>
-              <div class="font-mono text-2xs text-platform-text-muted truncate">{{ r.model }}</div>
-              <p v-if="r.description" class="picker-card-desc truncate">{{ r.description }}</p>
-            </div>
-          </div>
-        </el-checkbox>
-      </el-checkbox-group>
-
-      <p v-if="pickerCandidates.length === 0" class="entity-field-hint py-6 text-center">
-        没有匹配的员工，换个关键词试试。
-      </p>
-
-      <template #footer>
-        <div class="entity-dialog-foot">
-          <span class="entity-shortcut-hint">编制变更会在保存后生效</span>
-          <div class="entity-dialog-actions">
-            <el-button @click="pickerVisible = false">取消</el-button>
-            <el-button type="primary" @click="confirmPicker">确认</el-button>
-          </div>
-        </div>
-      </template>
-    </el-dialog>
   </EntityFormDialog>
 </template>
 
 <style scoped>
-/* Staffing chrome: the member roster echoed into the form, and the picker grid.
-   Compact rows rather than big cards, and nothing reaches into the library. */
-.member-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.member-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
+.staff-panel {
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.staff-bar {
+  padding: 6px 10px;
+  background: var(--color-surface-muted);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.staff-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--color-border);
+}
+
+.staff-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--color-surface);
+  cursor: pointer;
+  user-select: none;
+}
+
+.staff-row:hover {
   background: var(--color-surface-muted);
 }
 
-.member-monogram {
-  width: 26px;
-  height: 26px;
+.staff-row.is-checked {
+  background: var(--color-primary-soft);
+}
+
+.staff-monogram {
+  width: 22px;
+  height: 22px;
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: var(--radius);
-  font-size: var(--text-size-12);
+  font-size: var(--text-size-11);
   font-weight: 600;
-  color: #fff;
+  color: var(--color-on-primary);
 }
 
-.member-remove {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius);
-  color: var(--color-text-muted);
-  transition:
-    color 150ms cubic-bezier(0.2, 0, 0, 1),
-    background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+.staff-name {
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.member-remove:hover {
-  color: var(--color-danger, #dc2626);
-  background: color-mix(in srgb, #dc2626 10%, transparent);
-}
-
-.picker-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.picker-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  max-height: 380px;
-  overflow-y: auto;
-}
-
-.picker-card {
-  height: auto;
-  margin-right: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  align-items: flex-start;
-}
-
-.picker-card-body {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.picker-card-desc {
-  margin: 0;
+.staff-model {
   font-size: var(--text-size-11);
   color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (max-width: 900px) {
-  .member-grid,
-  .picker-grid {
+  .staff-list {
     grid-template-columns: minmax(0, 1fr);
   }
 }

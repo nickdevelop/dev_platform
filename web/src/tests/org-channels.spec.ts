@@ -351,7 +351,7 @@ describe('Message Channels under Organization Center', () => {
     await flushPromises()
     expect(wrapper.findComponent(ChannelEditDialog).exists()).toBe(true)
     expect(wrapper.text()).toContain('新建消息渠道')
-    expect(wrapper.text()).toContain('AI 助手绑定配置')
+    expect(wrapper.text()).toContain('渠道与绑定模式')
 
     wrapper.unmount()
   })

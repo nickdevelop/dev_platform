@@ -316,6 +316,7 @@ html .el-form-item__label {
   line-height: 1.5;
   padding-bottom: 0;
   font-size: var(--el-font-size-base);
+  font-weight: 500;
   color: var(--el-text-color-primary);
 }
 

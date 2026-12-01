@@ -159,11 +159,9 @@ describe('Organization Center Re-architecture (No Popups & Consistent Layout)', 
 
       expect(wrapper.findComponent(AssistantEditDialog).exists()).toBe(true)
       expect(wrapper.text()).toContain('新建 AI 助手')
-      expect(wrapper.text()).toContain('01')
-      expect(wrapper.text()).toContain('02')
-      expect(wrapper.text()).toContain('运行模型与推理配置')
-      expect(wrapper.text()).toContain('人设规范与系统提示词')
-      expect(wrapper.text()).toContain('交互形态与自治能力')
+      expect(wrapper.text()).toContain('基础档案与模型')
+      expect(wrapper.text()).toContain('人设指令')
+      expect(wrapper.text()).toContain('交互与自治权限')
 
       wrapper.findComponent(AssistantEditDialog).vm.$emit('cancel')
       await flushPromises()
@@ -221,9 +219,9 @@ describe('Organization Center Re-architecture (No Popups & Consistent Layout)', 
 
       expect(wrapper.findComponent(EmployeeEditDialog).exists()).toBe(true)
       expect(wrapper.text()).toContain('新建 AI 员工')
-      expect(wrapper.text()).toContain('员工档案与岗位')
-      expect(wrapper.text()).toContain('执行引擎与运行模型')
-      expect(wrapper.text()).toContain('人设与提示词')
+      expect(wrapper.text()).toContain('员工档案')
+      expect(wrapper.text()).toContain('执行引擎与模型')
+      expect(wrapper.text()).toContain('人设指令')
 
       wrapper.findComponent(EmployeeEditDialog).vm.$emit('cancel')
       await flushPromises()
@@ -308,9 +306,8 @@ describe('Organization Center Re-architecture (No Popups & Consistent Layout)', 
 
       expect(wrapper.findComponent(TeamEditDialog).exists()).toBe(true)
       expect(wrapper.text()).toContain('新建 AI 团队')
-      expect(wrapper.text()).toContain('基础信息与团队定位')
-      expect(wrapper.text()).toContain('中控调度大脑')
-      expect(wrapper.text()).toContain('编制专家员工')
+      expect(wrapper.text()).toContain('基础信息与中控调度')
+      expect(wrapper.text()).toContain('编制专家')
 
       wrapper.findComponent(TeamEditDialog).vm.$emit('cancel')
       await flushPromises()
@@ -338,7 +335,7 @@ describe('Organization Center Re-architecture (No Popups & Consistent Layout)', 
   })
 
   describe('Interface Layout Consistency Check Across All Three Modules', () => {
-    it('keeps the same numbered sections and save strip in every organization editor', async () => {
+    it('keeps the same section structure and save strip in every organization editor', async () => {
       const editors = [
         mount(AssistantEditDialog, { props: { assistant: null } }),
         mount(EmployeeEditDialog, { props: { employee: null } }),
@@ -346,15 +343,11 @@ describe('Organization Center Re-architecture (No Popups & Consistent Layout)', 
       ]
       await flushPromises()
 
-      // The assistant editor already lives in a dialog; the employee and team
-      // editors are still workbench panels. What all three must keep in common is
-      // the numbered section rhythm and the cancel / save strip with its shortcut
-      // hint — that is what makes one editor feel like the next.
       for (const w of editors) {
-        expect(w.text()).toContain('01')
-        expect(w.text()).toContain('02')
+        expect(w.findAll('section.entity-form-section').length).toBeGreaterThanOrEqual(2)
         expect(w.text()).toContain('取消')
-        expect(w.text()).toContain('Ctrl+S')
+        expect(w.text()).toContain('保存')
+        expect(w.text()).not.toContain('Ctrl+S')
       }
     })
   })

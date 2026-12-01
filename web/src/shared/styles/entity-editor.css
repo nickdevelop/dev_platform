@@ -48,11 +48,11 @@
   flex: none;
 }
 
-/* 底栏：左侧快捷键提示，右侧取消 / 保存。 */
+/* 底栏：右侧取消 / 保存。 */
 .entity-dialog-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
 }
 
@@ -68,22 +68,22 @@
   color: var(--color-text-muted);
 }
 
-/* 分区：编号 + 标题 + 一句话说明，分区之间用 hairline 分隔。 */
+/* 分区：标题 + 可选右侧控件，分区之间用 hairline 分隔。 */
 .entity-form-section + .entity-form-section {
-  margin-top: 4px;
-  padding-top: 16px;
+  margin-top: 16px;
+  padding-top: 14px;
   border-top: 1px solid var(--color-border);
 }
 
 .entity-section-head {
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .entity-section-head-split {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
 }
 
 .entity-section-title {
@@ -174,7 +174,30 @@
   flex: none;
 }
 
-/* 提示词正文预览：等宽、可滚动、可选中。 */
+/* 提示词正文预览：可折叠展开，消除双层滚动。 */
+.entity-prompt-preview-box {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+
+.entity-prompt-preview-text {
+  margin: 0;
+  font-size: var(--text-size-12);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  color: var(--color-text);
+}
+
+.entity-prompt-preview-text.is-collapsed {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .entity-prompt-preview {
   max-height: 190px;
   overflow-y: auto;
@@ -228,11 +251,75 @@
   color: var(--color-text-muted);
 }
 
+/* 紧凑开关列表：无灰底大卡片，细线分隔。 */
+.entity-switch-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.entity-switch-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.entity-switch-item:last-child {
+  border-bottom: none;
+}
+
+.entity-switch-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.entity-switch-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+/* 标识色点（助手与员工共用）。 */
+.entity-swatches {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  height: var(--control-height);
+}
+
+.entity-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--color-border-strong);
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+  cursor: pointer;
+  transition: outline-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.entity-swatch.is-picked {
+  outline-color: var(--color-text);
+}
+
 /* 表单里的紧凑栅格：两列为主，窄屏折成一列。 */
 .entity-grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 16px;
+}
+
+.entity-col-span-2 {
+  grid-column: span 2;
 }
 
 .entity-grid-3 {
@@ -245,5 +332,9 @@
   .entity-grid-2,
   .entity-grid-3 {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .entity-col-span-2 {
+    grid-column: span 1;
   }
 }

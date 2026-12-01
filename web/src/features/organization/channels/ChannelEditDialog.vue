@@ -1,9 +1,5 @@
 <script setup lang="ts">
 // ChannelEditDialog: create or edit a message channel inside EntityFormDialog.
-//
-// Supports single-channel context binding to either:
-//   - `assistant`: an AI Assistant (chat group), with optional model override
-//   - `agent`:     a Project (+ optional Git worktree) + Role prompt + Builtin Agent
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { listAgentBackendModels, type ModelInfo } from '../../../api/agents'
@@ -48,6 +44,7 @@ const formRef = ref<FormInstance>()
 
 const agentModels = ref<ModelInfo[]>([])
 const loadingAgentModels = ref(false)
+const previewExpanded = ref(false)
 
 const form = reactive({
   name: '',
@@ -102,9 +99,6 @@ const rules = computed<FormRules<typeof form>>(() => ({
   ],
 }))
 
-// 以下五个下拉都交给 SearchableSelect：选项都是「主标题 + 次级说明」，次级说明
-// （服务名 / 项目路径 / 提示词描述 / 模型提供方）必须参与搜索匹配。模型两条走
-// shared/utils/modelOptions.ts 的统一目录（与助手 / 员工 / 团队的模型下拉同构）。
 const usableTextModelOptions = computed(() => modelOptionsById(modelsStore.services))
 
 const assistantOptions = computed<SelectOption<number>[]>(() =>
@@ -127,7 +121,6 @@ const rolePrompts = computed(() =>
   (promptsStore.prompts ?? []).filter((p) => p.type === 'role'),
 )
 
-// 0 = 不使用预置角色提示词，作为列表首项参与同一个检索串。
 const rolePromptOptions = computed<SelectOption<number>[]>(() => [
   { value: 0, label: '不使用预置角色提示词' },
   ...rolePrompts.value.map((p) => ({
@@ -138,8 +131,6 @@ const rolePromptOptions = computed<SelectOption<number>[]>(() => [
 ])
 
 const agentModelOptions = computed(() =>
-  // 引擎自带的模型目录（不是服务配置），但两行文案与模型下拉同一套：
-  // 主标题=模型名（无名退回模型 id），次级说明=提供方。
   agentModels.value.map((m) =>
     modelSelectOption(m.id, { name: m.name, modelId: m.id }, m.provider),
   ),
@@ -158,22 +149,12 @@ const selectedPromptPreview = computed(() => {
   return promptsStore.byId(form.promptId)?.content || ''
 })
 
-// Resolve the embedded agent descriptor from the server-supplied catalog when
-// creating a new channel, or preserve the backend id stored on the channel.
 const agentBackendId = computed(() => {
   if (props.channel?.defaultBackend) return props.channel.defaultBackend
   const embedded = agentsStore.backends.find(
     (b) => !b.serviceSupported && b.capabilities?.toolConfirmation,
   )
   return embedded?.backend || agentsStore.orderedBackends[0]?.backend || ''
-})
-
-const agentBackendLabel = computed(() => {
-  if (agentBackendId.value) {
-    const label = agentsStore.backendLabel(agentBackendId.value)
-    if (label && label !== agentBackendId.value) return label
-  }
-  return '内置 Agent'
 })
 
 async function loadAgentModels(backendId: string) {
@@ -194,6 +175,7 @@ async function loadAgentModels(backendId: string) {
 
 function syncFromProps() {
   formRef.value?.clearValidate()
+  previewExpanded.value = false
   if (props.channel) {
     form.name = props.channel.name
     form.channelType = props.channel.channelType || 'wechat'
@@ -320,14 +302,9 @@ async function submit() {
 <template>
   <EntityFormDialog
     :title="isEdit ? `编辑消息渠道 · ${channel?.name}` : '新建消息渠道'"
-    :subtitle="
-      isEdit
-        ? '调整渠道绑定服务、单渠道上下文关联及投递策略；保存后若切换模式或核心绑定会重置当前关联上下文。'
-        : '配置接入渠道与单渠道绑定服务（AI 助手 或 项目 + 角色 + 内置 Agent），首条消息到达时自动建链。'
-    "
     :identifier="isEdit ? channel?.id : null"
     :saving="saving"
-    :width="720"
+    width="640"
     save-test="save-channel"
     data-test="channel-edit-dialog"
     @save="submit"
@@ -336,14 +313,7 @@ async function submit() {
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
       <section class="entity-form-section">
         <header class="entity-section-head entity-section-head-split">
-          <div>
-            <h3 class="entity-section-title">
-              <span class="entity-section-num font-mono">01</span>渠道信息与绑定模式
-            </h3>
-            <p class="entity-section-desc">
-              单渠道绑定单一 AI 服务形态，外部对话与内部历史隔离且支持发送 /new 开启新上下文。
-            </p>
-          </div>
+          <h3 class="entity-section-title">渠道与绑定模式</h3>
           <el-segmented
             v-model="form.targetMode"
             :options="targetModeOptions"
@@ -376,171 +346,146 @@ async function submit() {
               />
             </el-select>
           </el-form-item>
-        </div>
-      </section>
 
-      <section v-if="form.targetMode === 'assistant'" class="entity-form-section">
-        <header class="entity-section-head">
-          <h3 class="entity-section-title">
-            <span class="entity-section-num font-mono">02</span>AI 助手绑定配置
-          </h3>
-          <p class="entity-section-desc">
-            收到消息时自动创建标记为 BOT 的专属对话；该对话不会混入桌面快捷助手历史列表。
-          </p>
-        </header>
-
-        <div class="entity-grid-2">
-          <el-form-item label="绑定 AI 助手" prop="chatGroupId">
-            <SearchableSelect
-              v-model="form.chatGroupId"
-              placeholder="选择组织中心 AI 助手"
-              no-data-text="组织中心还没有 AI 助手"
-              class="w-full"
-              data-test="select-channel-assistant"
-              :options="assistantOptions"
-            />
-          </el-form-item>
-
-          <el-form-item label="渠道模型覆盖（可选）">
-            <SearchableSelect
-              v-model="form.modelId"
-              clearable
-              placeholder="默认跟随所选 AI 助手模型"
-              no-data-text="没有可用的对话模型"
-              class="w-full"
-              :options="usableTextModelOptions"
-            />
-          </el-form-item>
-        </div>
-      </section>
-
-      <section v-else class="entity-form-section">
-        <header class="entity-section-head">
-          <h3 class="entity-section-title">
-            <span class="entity-section-num font-mono">02</span>项目 · 角色 · 内置 Agent 绑定
-          </h3>
-          <p class="entity-section-desc">
-            基于 {{ agentBackendLabel }} 在指定项目下启动编码会话，默认启用自动放行（permissionMode = auto）。
-          </p>
-        </header>
-
-        <div class="entity-grid-2">
-          <el-form-item label="目标项目" prop="defaultProjectId">
-            <SearchableSelect
-              v-model="form.defaultProjectId"
-              placeholder="选择要服务的项目"
-              no-data-text="还没有注册的项目"
-              class="w-full"
-              data-test="select-channel-project"
-              mono
-              :options="projectOptions"
-            />
-          </el-form-item>
-
-          <el-form-item label="工作目录 / Worktree">
-            <el-select
-              v-model="form.worktreeId"
-              placeholder="项目主目录"
-              class="w-full"
-              :disabled="!selectedProject?.isGit || availableWorktrees.length === 0"
-            >
-              <el-option label="项目主目录 (Default)" :value="0" />
-              <el-option
-                v-for="wt in availableWorktrees"
-                :key="wt.id"
-                :label="wt.branch || wt.path"
-                :value="wt.id"
+          <template v-if="form.targetMode === 'assistant'">
+            <el-form-item label="绑定助手" prop="chatGroupId">
+              <SearchableSelect
+                v-model="form.chatGroupId"
+                placeholder="选择组织中心 AI 助手"
+                no-data-text="组织中心还没有 AI 助手"
+                class="w-full"
+                data-test="select-channel-assistant"
+                :options="assistantOptions"
               />
-            </el-select>
-          </el-form-item>
+            </el-form-item>
 
-          <el-form-item label="绑定角色提示词（可选）">
-            <SearchableSelect
-              v-model="form.promptId"
-              clearable
-              placeholder="选择角色类提示词"
-              no-data-text="提示词库里没有角色规范"
-              class="w-full"
-              data-test="select-channel-prompt"
-              :options="rolePromptOptions"
-            />
-          </el-form-item>
+            <el-form-item label="模型覆盖">
+              <SearchableSelect
+                v-model="form.modelId"
+                clearable
+                placeholder="跟随所选助手模型"
+                no-data-text="没有可用的对话模型"
+                class="w-full"
+                :options="usableTextModelOptions"
+              />
+            </el-form-item>
+          </template>
 
-          <el-form-item label="Agent 运行模型（可选）">
-            <SearchableSelect
-              v-model="form.agentModel"
-              clearable
-              allow-create
-              :loading="loadingAgentModels"
-              placeholder="留空则跟随系统默认模型"
-              no-data-text="该引擎没有返回可用模型"
-              class="w-full"
-              :options="agentModelOptions"
-            />
-          </el-form-item>
+          <template v-else>
+            <el-form-item label="目标项目" prop="defaultProjectId">
+              <SearchableSelect
+                v-model="form.defaultProjectId"
+                placeholder="选择要服务的项目"
+                no-data-text="还没有注册的项目"
+                class="w-full"
+                data-test="select-channel-project"
+                mono-sub
+                :options="projectOptions"
+              />
+            </el-form-item>
+
+            <el-form-item label="工作目录">
+              <el-select
+                v-model="form.worktreeId"
+                placeholder="项目主目录"
+                class="w-full"
+                :disabled="!selectedProject?.isGit || availableWorktrees.length === 0"
+              >
+                <el-option label="项目主目录" :value="0" />
+                <el-option
+                  v-for="wt in availableWorktrees"
+                  :key="wt.id"
+                  :label="wt.branch || wt.path"
+                  :value="wt.id"
+                />
+              </el-select>
+            </el-form-item>
+
+            <el-form-item label="角色提示词">
+              <SearchableSelect
+                v-model="form.promptId"
+                clearable
+                placeholder="选择角色类提示词"
+                no-data-text="提示词库里没有角色规范"
+                class="w-full"
+                data-test="select-channel-prompt"
+                :options="rolePromptOptions"
+              />
+            </el-form-item>
+
+            <el-form-item label="运行模型">
+              <SearchableSelect
+                v-model="form.agentModel"
+                clearable
+                allow-create
+                :loading="loadingAgentModels"
+                placeholder="跟随系统默认模型"
+                no-data-text="该引擎没有返回可用模型"
+                class="w-full"
+                :options="agentModelOptions"
+              />
+            </el-form-item>
+
+            <div v-if="selectedPromptPreview" class="entity-col-span-2 entity-prompt-preview-box mb-3">
+              <p
+                class="entity-prompt-preview-text font-mono select-text"
+                :class="previewExpanded ? '' : 'is-collapsed'"
+              >
+                {{ selectedPromptPreview }}
+              </p>
+              <el-button link type="primary" size="small" @click="previewExpanded = !previewExpanded">
+                {{ previewExpanded ? '收起预览' : '展开全文' }}
+              </el-button>
+            </div>
+
+            <el-form-item label="附加指令" class="entity-col-span-2">
+              <el-input
+                v-model="form.systemPrompt"
+                type="textarea"
+                :rows="3"
+                resize="vertical"
+                class="entity-mono-input"
+                placeholder="仅在新建渠道会话首条消息注入（可选）"
+              />
+            </el-form-item>
+          </template>
         </div>
-
-        <div v-if="selectedPromptPreview" class="entity-prompt-preview font-mono select-text mb-3">
-          {{ selectedPromptPreview }}
-        </div>
-
-        <el-form-item label="附加角色指令 / 自定义人设（可选）">
-          <el-input
-            v-model="form.systemPrompt"
-            type="textarea"
-            :rows="3"
-            resize="vertical"
-            class="entity-mono-input"
-            placeholder="仅在每次新建渠道 Agent 会话的首条消息注入（与上方角色提示词二选一或补充）"
-          />
-        </el-form-item>
       </section>
 
       <section class="entity-form-section">
         <header class="entity-section-head">
-          <h3 class="entity-section-title">
-            <span class="entity-section-num font-mono">03</span>消息投递与通知策略
-          </h3>
-          <p class="entity-section-desc">
-            每个消息渠道独立配置「正在输入」心跳、异步通知以及长回复分片长度上限。
-          </p>
+          <h3 class="entity-section-title">消息投递策略</h3>
         </header>
 
-        <div class="space-y-2">
-          <div class="entity-switch-row">
-            <div>
-              <div class="entity-switch-title">发送「正在输入」状态提示</div>
-              <div class="entity-switch-desc">
-                推理或工具执行期间向外部 IM 客户端推送 Typing 状态指示。
-              </div>
+        <div class="entity-switch-list">
+          <div class="entity-switch-item">
+            <div class="entity-switch-info">
+              <span class="entity-switch-title">输入状态提示</span>
+              <span class="entity-switch-desc">推理期间向客户端推送 Typing 状态</span>
             </div>
             <el-switch v-model="form.typingIndicator" />
           </div>
 
-          <div class="entity-switch-row">
-            <div>
-              <div class="entity-switch-title">任务结果主动回传</div>
-              <div class="entity-switch-desc">
-                关联会话或后台任务完成、异常时自动将摘要推送回来源渠道用户。
-              </div>
+          <div class="entity-switch-item">
+            <div class="entity-switch-info">
+              <span class="entity-switch-title">结果主动回传</span>
+              <span class="entity-switch-desc">后台任务完成或异常时自动推送摘要</span>
             </div>
             <el-switch v-model="form.autoNotify" />
           </div>
+        </div>
 
-          <div class="entity-switch-row">
-            <div>
-              <div class="entity-switch-title">单条回复分片上限（字符）</div>
-              <div class="entity-switch-desc">
-                超长文本回复按段落边界自动切分发送，适配 IM 消息体积限制。
-              </div>
-            </div>
+        <div class="entity-grid-2 mt-3">
+          <el-form-item label="单条分片上限（字符）">
             <el-input-number
               v-model="form.maxReplyLength"
+              class="w-full"
               :min="500"
               :max="4000"
               :step="200"
+              controls-position="right"
             />
-          </div>
+          </el-form-item>
         </div>
       </section>
     </el-form>

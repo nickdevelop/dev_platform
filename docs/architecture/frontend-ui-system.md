@@ -171,8 +171,8 @@
 - 居中由 `App.vue` 的 `el-config-provider` 全局开启（`:dialog="{ alignCenter: true }"`，库会把 overlay 变 flex + `margin: auto`）；**不要在页面里逐个写 `align-center` 或 `top`**。
 - 高度上限与内部滚动在 token 层：弹窗按列排布、`max-height: calc(100vh - 48px)`，`__body` 自己滚（`overscroll-behavior: contain`），因此头部与底栏（取消 / 保存）永远在视野内——库默认不限制弹窗高度，长表单会把按钮顶出屏幕。
 - 二级弹窗（如团队编制勾选）同样继承该全局配置，不要单独设置。
-- 底栏是**全平台同一对动作，同一份实现**：`取消`（关闭不保存）与 `确认`（保存并关闭）。要点：
-  - **按钮名称就这两个字**。标题栏已经写了「新增 / 编辑」与记录号，按钮再复述「创建助手 / 保存修改 / 立即创建」是噪声；`EntityFormDialog` 的 `saveLabel` 默认就是 `确认`，只有动词真的携带信息时才覆盖。
+- 底栏是**全平台同一对动作，同一份实现**：`取消`（关闭不保存）与 `保存`（保存并关闭）。要点：
+  - **按钮名称就这两个字**。`EntityFormDialog` 的 `saveLabel` 默认就是 `保存`，只有动词真的携带信息时才覆盖；`Esc` 保留关闭快捷键，不额外展示底栏快捷键提示。
   - **不带图标**。这两个动作在全平台恒定，图标零信息量，还会把两枚按钮撑成不同宽度。
   - **间距用库的默认值**。底栏容器 `.entity-dialog-actions` 只负责排布（flex + 居中），**不要在这里加 `gap`**：库给相邻按钮的 `margin-left: 12px` 会与 gap 相加（写 4px 实测变 16px），一对动作被拉开成两个模块。
   - 新建弹窗一律复用 `shared/components/EntityFormDialog.vue`，不要另写底栏。
@@ -213,7 +213,7 @@
 | 成块的互斥选项（主题配色 / 字号 / 渲染引擎） | `el-radio-group` + `el-radio`（卡片式） | 单选卡片高于默认 28px，由 token 层的 `.option-card` 桥接类接管高度与选中描边；业务组件里不写 `.el-radio__label` |
 | 控件里的路径前后缀 | `el-input` 的 `#prefix` / `#suffix` **槽** | **库没有 `prefix` / `suffix` prop**：写成属性会落到原生 `<input>`（那里 `prefix` 是只读 getter），只喷 Vue 警告且前缀永不渲染；样式走 `.path-affix` |
 
-**共享编辑器外壳（`shared/components/EntityFormDialog.vue`）**：所有「新增 / 编辑 X」表单统一用它，不要各页自己搭 `el-dialog` 头部与底栏。它固定：标题 + 一句话职责说明 + 记录号芯片、底栏的快捷键提示（Ctrl+S 保存 · Esc 关闭）与「取消 / 保存」按钮、`Ctrl/Cmd+S` 提交、`saving` 驱动的 loading。分区骨架（01 / 02 编号、hairline 分隔、字段下的说明文字、下拉项右侧次级说明、提示词预览块、开关行、两列栅格）放在 `shared/styles/entity-editor.css`——插槽内容在调用方作用域编译，组件的 scoped 样式够不着，所以与 `sidebar.css` 一样作为共享样式表引入；该文件只允许出现平台自己的类与 token，禁止 `.el-*` / `--el-*`。
+**共享编辑器外壳（`shared/components/EntityFormDialog.vue`）**：所有「新增 / 编辑 X」表单统一用它，不要各页自己搭 `el-dialog` 头部与底栏。它固定：标题 + 记录号芯片、底栏的「取消 / 保存」按钮、Esc 关闭快捷键、`saving` 驱动的 loading。组织中心五张表单统一收敛为标准 640px（团队编排 720px）、2 列等宽栅格、助手保留 Emoji 图标（紧凑行内选择）、员工采用 6 色标识色点、可折叠提示词预览（消除双层滚动）与紧凑开关列表。分区骨架（hairline 分隔、可折叠提示词预览、紧凑开关列表、两列栅格）放在 `shared/styles/entity-editor.css`——插槽内容在调用方作用域编译，组件的 scoped 样式够不着，所以与 `sidebar.css` 一样作为共享样式表引入；该文件只允许出现平台自己的类与 token，禁止 `.el-*` / `--el-*`。
 
 **函数式 API 的引入方式**：`ElMessage / ElMessageBox / ElLoading` 直接 `import { ElMessage } from 'element-plus'`（样式已随全量 CSS 到位）。模板里的 `<el-*>` 一律不手写 import——交给解析器。
 

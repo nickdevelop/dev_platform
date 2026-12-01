@@ -101,7 +101,7 @@
    `empty` 给导航同枚矢量图标 + 主动作），枚举筛选命中空档不算「搜不到」；
    失败只报一次（只走 `ElMessage`，不再挂 `UiAlert` 页面横幅）。弹窗一律垂直居中（`App.vue` 的
    `el-config-provider` 上 `:dialog="{ alignCenter: true }"`，**不要在页面里逐个写 `align-center`/`top`**），
-   高度上限与内部滚动、底栏固定由 token 层负责。底栏固定为 `取消`（关闭）/ `确认`（保存）两个词、不带图标、间距走库的默认值
+   高度上限与内部滚动、底栏固定由 token 层负责。底栏固定为 `取消`（关闭）/ `保存`两个词、不带图标、间距走库的默认值
    （`.entity-dialog-actions` 只排布不加 gap，否则与库的 `margin-left: 12px` 相加）；新建弹窗复用
    `shared/components/EntityFormDialog.vue`，不要另写底栏。
 6. **设置中心画布是三段式的例外**（v2 §四）：六张设置页走居中 1080px 的**滚动画布**，形状是

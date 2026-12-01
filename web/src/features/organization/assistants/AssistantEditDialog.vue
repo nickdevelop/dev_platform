@@ -1,12 +1,5 @@
 <script setup lang="ts">
-// AssistantEditDialog: create or edit one AI assistant.
-//
-// This used to be a full-page workbench panel that replaced the list, hid the URL
-// and re-implemented Esc / Ctrl+S by hand. It is now a form inside the shared
-// `EntityFormDialog` shell: the route stays stable, the shell owns the header,
-// the save strip and the shortcuts, and the four numbered sections survive as
-// sections. Validation is `el-form` + `rules` (inline, under the field that
-// failed); the save result is reported by `ElMessage`.
+// AssistantEditDialog: create or edit one AI assistant inside EntityFormDialog.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import type { ChatGroup, ChatGroupInput } from '../../../api/chats'
@@ -31,8 +24,14 @@ const chatsStore = useChatsStore()
 const modelsStore = useModelsStore()
 const promptsStore = usePromptsStore()
 
+const PRESET_ICONS = [
+  '🤖', '💡', '💻', '📝', '🎨', '🔍', '🚀', '⚙️', // taste-skill-ignore
+  '🛠️', '📊', '🌐', '📚', '💬', '⚡', '🎯', '🔮', // taste-skill-ignore
+]
+
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
+const previewExpanded = ref(false)
 
 const form = reactive({
   name: '',
@@ -46,13 +45,6 @@ const form = reactive({
   maxToolSteps: 10,
 })
 
-// Assistant avatars are user-chosen glyphs, not interface icons, so they keep the
-// platform's existing preset set.
-const PRESET_ICONS = [
-  '🤖', '💡', '💻', '📝', '🎨', '🔍', '🚀', '⚙️', // taste-skill-ignore
-  '🛠️', '📊', '🌐', '📚', '💬', '⚡', '🎯', '🔮', // taste-skill-ignore
-]
-
 const isEdit = computed(() => !!props.assistant)
 
 const rules = computed<FormRules>(() => ({
@@ -64,7 +56,7 @@ const rules = computed<FormRules>(() => ({
     {
       validator: (_rule, _value, callback) => {
         if (form.promptSource === 'prompt' && !form.promptId) {
-          callback(new Error('请选择绑定的角色提示词，或切换为自定义人设'))
+          callback(new Error('请选择角色提示词，或切换为自定义'))
           return
         }
         callback()
@@ -90,6 +82,7 @@ watch(
 
 function initForm() {
   formRef.value?.clearValidate()
+  previewExpanded.value = false
   if (props.assistant) {
     form.name = props.assistant.name || ''
     form.defaultModelId = props.assistant.defaultModelId || ''
@@ -127,7 +120,6 @@ function initForm() {
 
 const rolePrompts = computed(() => (promptsStore.prompts || []).filter((p) => p.type === 'role'))
 
-// 提示词下拉的选项（主标题 + 描述作次级说明，描述同时参与搜索匹配）。
 const rolePromptOptions = computed<SelectOption<number>[]>(() =>
   rolePrompts.value.map((p) => ({
     value: p.id,
@@ -137,26 +129,16 @@ const rolePromptOptions = computed<SelectOption<number>[]>(() =>
 )
 
 const promptSourceOptions = [
-  { label: '引用提示词库', value: 'prompt' },
-  { label: '自定义人设', value: 'custom' },
+  { label: '提示词库', value: 'prompt' },
+  { label: '自定义', value: 'custom' },
 ]
 
-/* 默认对话模型下拉（SearchableSelect）：两行文案走 shared/utils/modelOptions.ts 的统一
- * 目录（第一行模型名、第二行服务名，两行都参与输入即过滤与命中高亮）。
- * 不预填「目录第一条」，也不给「未指定」这类占位选项：新建时就是空值，由用户自己选；
- * 空值在 payload 里就是 undefined，语义仍是「跟随服务配置的主力模型」。 */
 const usableModelOptions = computed<SelectOption<number>[]>(() => modelOptionsById(modelsStore.services))
 
 const selectedPromptPreview = computed(() => {
   if (!form.promptId) return ''
   const p = promptsStore.byId(form.promptId)
   return p ? p.content : ''
-})
-
-const currentAvatar = computed(() => {
-  if (form.icon.trim()) return form.icon.trim()
-  const trimmed = form.name.trim()
-  return trimmed ? Array.from(trimmed)[0].toUpperCase() : '助'
 })
 
 function selectIcon(icon: string) {
@@ -209,11 +191,10 @@ async function handleSubmit() {
 <template>
   <EntityFormDialog
     :title="isEdit ? `编辑 AI 助手 · ${props.assistant?.name}` : '新建 AI 助手'"
-    subtitle="日常大模型人设与平台自治工具治理，支持常驻桌面快捷助手随时呼出。"
     :identifier="isEdit ? props.assistant?.id : null"
     :saving="submitting"
     save-test="btn-save-assistant"
-    width="920"
+    width="640"
     :data-test="`assistant-edit-dialog-${isEdit ? 'edit' : 'create'}`"
     @save="handleSubmit"
     @cancel="emit('cancel')"
@@ -227,64 +208,37 @@ async function handleSubmit() {
     >
       <section class="entity-form-section">
         <header class="entity-section-head">
-          <h3 class="entity-section-title"><span class="entity-section-num font-mono">01</span>基础档案与视觉标识</h3>
-          <p class="entity-section-desc">定义该助手的直观名称、代表性图标及人设职责定位。</p>
+          <h3 class="entity-section-title">基础档案与模型</h3>
         </header>
 
-        <div class="entity-grid-3">
-          <div class="span-2">
-            <div class="entity-grid-2">
-              <el-form-item label="助手名称" prop="name">
-                <el-input
-                  v-model="form.name"
-                  placeholder="例如：开发助手、架构设计顾问、文档管家…"
-                  maxlength="60"
-                  data-test="input-assistant-name"
-                />
-              </el-form-item>
+        <div class="entity-grid-2">
+          <el-form-item label="助手名称" prop="name">
+            <el-input
+              v-model="form.name"
+              placeholder="例如：开发助手、架构顾问"
+              maxlength="60"
+              data-test="input-assistant-name"
+            />
+          </el-form-item>
 
-              <el-form-item label="自定义图标 / 字符">
-                <div class="flex items-center gap-2 w-full">
-                  <el-input v-model="form.icon" placeholder="单个汉字 / 英文标识" maxlength="10" />
-                  <el-button v-if="form.icon" size="small" @click="form.icon = ''">重置</el-button>
-                </div>
-              </el-form-item>
-            </div>
-          </div>
-
-          <div class="space-y-2">
-            <label class="text-xs font-medium text-foreground">头像预览与预设推荐</label>
-            <div class="avatar-preview">
-              <div class="avatar-glyph select-none">{{ currentAvatar }}</div>
-              <div class="min-w-0">
-                <div class="text-xs font-medium text-foreground truncate">{{ form.name || '助手名称' }}</div>
-                <div class="text-3xs text-platform-text-muted truncate mt-0.5">视觉代表徽章</div>
-              </div>
-            </div>
-            <div class="flex flex-wrap gap-1">
+          <el-form-item label="图标">
+            <div class="emoji-picker-row">
               <button
                 v-for="icon in PRESET_ICONS"
                 :key="icon"
                 type="button"
-                class="preset-chip"
+                class="emoji-chip"
                 :class="form.icon === icon ? 'is-picked' : ''"
+                :aria-label="`选择图标 ${icon}`"
+                :aria-pressed="form.icon === icon"
                 @click="selectIcon(icon)"
               >
                 {{ icon }}
               </button>
             </div>
-          </div>
-        </div>
-      </section>
+          </el-form-item>
 
-      <section class="entity-form-section">
-        <header class="entity-section-head">
-          <h3 class="entity-section-title"><span class="entity-section-num font-mono">02</span>运行模型与推理配置</h3>
-          <p class="entity-section-desc">指定该助手发起对话时默认使用的大语言模型，或跟随全局默认设定。</p>
-        </header>
-
-        <el-form-item label="默认运行大模型">
-          <div class="w-full max-w-md space-y-1">
+          <el-form-item label="运行模型" class="entity-col-span-2">
             <SearchableSelect
               v-model="form.defaultModelId"
               class="w-full"
@@ -293,91 +247,95 @@ async function handleSubmit() {
               no-data-text="没有可用的对话模型"
               :options="usableModelOptions"
             />
-            <p class="entity-field-hint">不选择时，助手自动使用系统平台服务配置中设定的主力对话模型。</p>
-          </div>
-        </el-form-item>
+          </el-form-item>
+        </div>
       </section>
 
       <section class="entity-form-section">
         <header class="entity-section-head entity-section-head-split">
-          <div>
-            <h3 class="entity-section-title"><span class="entity-section-num font-mono">03</span>人设规范与系统提示词</h3>
-            <p class="entity-section-desc">赋予助手专业的思考框架、角色定位、回复风格与工程准则。</p>
-          </div>
+          <h3 class="entity-section-title">人设指令</h3>
           <el-segmented v-model="form.promptSource" :options="promptSourceOptions" size="small" />
         </header>
 
-        <el-form-item v-if="form.promptSource === 'prompt'" label="选择角色类提示词" prop="promptId">
+        <el-form-item v-if="form.promptSource === 'prompt'" label="角色提示词" prop="promptId">
           <div class="w-full space-y-2">
             <SearchableSelect
               v-model="form.promptId"
               placeholder="从提示词库选择角色规范…"
               no-data-text="提示词库里没有角色规范"
-              class="w-full max-w-md"
+              class="w-full"
               data-test="select-assistant-prompt"
               :options="rolePromptOptions"
             />
 
-            <div v-if="selectedPromptPreview" class="entity-prompt-preview font-mono select-text">
-              {{ selectedPromptPreview }}
+            <div v-if="selectedPromptPreview" class="entity-prompt-preview-box">
+              <p
+                class="entity-prompt-preview-text font-mono select-text"
+                :class="previewExpanded ? '' : 'is-collapsed'"
+              >
+                {{ selectedPromptPreview }}
+              </p>
+              <el-button link type="primary" size="small" @click="previewExpanded = !previewExpanded">
+                {{ previewExpanded ? '收起预览' : '展开全文' }}
+              </el-button>
             </div>
-            <p v-else class="entity-field-hint">提示：未选择提示词时，将无法加载专属预设人设。</p>
           </div>
         </el-form-item>
 
-        <el-form-item v-else label="专属系统提示词（System Prompt）">
-          <div class="w-full space-y-1">
-            <el-input
-              v-model="form.systemPrompt"
-              type="textarea"
-              :rows="7"
-              resize="vertical"
-              class="entity-mono-input"
-              placeholder="输入该 AI 助手的系统人设与指导指令，例如：你是一个经验丰富的前端架构专家，专注于 Vue 3、TypeScript 与响应式设计…"
-              data-test="textarea-assistant-prompt"
-            />
-            <p class="entity-field-hint text-right font-mono">{{ form.systemPrompt.length }} 字</p>
-          </div>
+        <el-form-item v-else>
+          <template #label>
+            <div class="flex items-center justify-between w-full">
+              <span>自定义指令</span>
+              <span class="entity-field-hint font-mono">{{ form.systemPrompt.length }} 字</span>
+            </div>
+          </template>
+          <el-input
+            v-model="form.systemPrompt"
+            type="textarea"
+            :rows="6"
+            resize="vertical"
+            class="entity-mono-input"
+            placeholder="输入系统人设与执行准则…"
+            data-test="textarea-assistant-prompt"
+          />
         </el-form-item>
       </section>
 
       <section class="entity-form-section">
         <header class="entity-section-head">
-          <h3 class="entity-section-title"><span class="entity-section-num font-mono">04</span>交互形态与自治能力</h3>
-          <p class="entity-section-desc">控制助手在全局桌面环境中的驻留方式，以及是否具备平台级自治执行工具权限。</p>
+          <h3 class="entity-section-title">交互与自治权限</h3>
         </header>
 
-        <div class="space-y-2">
-          <div class="entity-switch-row">
-            <div>
-              <div class="entity-switch-title">常驻桌面快捷助手</div>
-              <div class="entity-switch-desc">
-                开启后，该助手将出现在页面右下角的常驻快捷助手呼出栏中，随时点击即刻发起新对话。
-              </div>
+        <div class="entity-switch-list">
+          <div class="entity-switch-item">
+            <div class="entity-switch-info">
+              <span class="entity-switch-title">常驻快捷助手</span>
+              <span class="entity-switch-desc">显示在右下角悬浮栏随时呼出</span>
             </div>
-            <el-switch v-model="form.showInFloat" class="mt-0.5" />
+            <div class="entity-switch-ctrl">
+              <el-switch v-model="form.showInFloat" />
+            </div>
           </div>
 
-          <div class="entity-switch-row">
-            <div>
-              <div class="entity-switch-title">开启平台自治工具能力</div>
-              <div class="entity-switch-desc">
-                允许该助手在对话中自主分析并调用平台工具链（如项目文件检索、环境诊断等）。
-              </div>
+          <div class="entity-switch-item">
+            <div class="entity-switch-info">
+              <span class="entity-switch-title">平台自治工具</span>
+              <span class="entity-switch-desc">允许自主调用文件检索与诊断工具</span>
             </div>
-            <el-switch v-model="form.enablePlatformTools" class="mt-0.5" />
+            <div class="entity-switch-ctrl">
+              <template v-if="form.enablePlatformTools">
+                <span class="entity-field-hint">步数上限</span>
+                <el-input-number
+                  v-model="form.maxToolSteps"
+                  size="small"
+                  :min="1"
+                  :max="50"
+                  controls-position="right"
+                />
+              </template>
+              <el-switch v-model="form.enablePlatformTools" />
+            </div>
           </div>
-
-          <el-form-item
-            v-if="form.enablePlatformTools"
-            label="自治思考步数上限（Max Steps）"
-            class="stepper"
-          >
-            <div class="space-y-1">
-              <el-input-number v-model="form.maxToolSteps" :min="1" :max="50" controls-position="right" />
-              <p class="entity-field-hint">防止大模型陷入长时死循环，单轮对话最大自治工具调用步数。</p>
-            </div>
-          </el-form-item>
         </div>
       </section>
     </el-form>
@@ -385,63 +343,35 @@ async function handleSubmit() {
 </template>
 
 <style scoped>
-/* Only the assistant's own chrome: the avatar preview and its preset chips. The
-   dialog shell, section rhythm and hints come from the shared editor styles. */
-.span-2 {
-  grid-column: span 2;
-}
-
-.avatar-preview {
+.emoji-picker-row {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface-muted);
 }
 
-.avatar-glyph {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  font-size: var(--text-size-20);
-  color: var(--color-text);
-}
-
-.preset-chip {
-  width: 26px;
-  height: 26px;
-  display: flex;
+.emoji-chip {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
   font-size: var(--text-size-13);
+  cursor: pointer;
   transition:
-    border-color 150ms cubic-bezier(0.2, 0, 0, 1),
-    background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+    border-color 120ms ease-out,
+    background-color 120ms ease-out;
 }
 
-.preset-chip:hover {
+.emoji-chip:hover {
   background: var(--color-surface-muted);
 }
 
-.preset-chip.is-picked {
+.emoji-chip.is-picked {
   border-color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-surface));
-}
-
-.stepper {
-  margin-top: 4px;
-  padding-left: 12px;
-  border-left: 2px solid color-mix(in srgb, var(--color-primary) 40%, transparent);
+  background: var(--color-primary-soft);
 }
 </style>

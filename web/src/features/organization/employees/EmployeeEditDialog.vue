@@ -1,10 +1,5 @@
 <script setup lang="ts">
-// EmployeeEditDialog: create or edit one AI employee (an agent role).
-//
-// Was a full-page workbench panel; now a form inside the shared
-// `EntityFormDialog` shell, over the list. The engine choice drives the model
-// field — a governed picker for the LLM engine, a free-text CLI model name for
-// the others — which is the one piece of real logic here.
+// EmployeeEditDialog: create or edit one AI employee inside EntityFormDialog.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import type { AgentRole, CreateRolePayload, UpdateRolePayload } from '../../../api/roles'
@@ -36,6 +31,7 @@ const defaultColors = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ec4899', '#
 
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
+const previewExpanded = ref(false)
 
 const form = reactive({
   name: '',
@@ -51,7 +47,7 @@ const form = reactive({
 const isEdit = computed(() => !!props.employee)
 
 const rules = computed<FormRules>(() => ({
-  name: [{ required: true, message: '请输入员工姓名或岗位名称', trigger: 'blur' }],
+  name: [{ required: true, message: '请输入员工名称', trigger: 'blur' }],
   model: [
     {
       validator: (_rule, _value, callback) => {
@@ -65,7 +61,7 @@ const rules = computed<FormRules>(() => ({
     {
       validator: (_rule, _value, callback) => {
         if (form.promptSource === 'prompt' && !form.promptId) {
-          callback(new Error('请选择引用的角色提示词，或切换至自定义人设'))
+          callback(new Error('请选择角色提示词，或切换为自定义'))
           return
         }
         callback()
@@ -77,7 +73,6 @@ const rules = computed<FormRules>(() => ({
 
 const rolePrompts = computed(() => (promptsStore.prompts || []).filter((p) => p.type === 'role'))
 
-// 提示词下拉的选项（主标题 + 描述作次级说明，描述同时参与搜索匹配）。
 const rolePromptOptions = computed<SelectOption<number>[]>(() =>
   rolePrompts.value.map((p) => ({
     value: p.id,
@@ -94,13 +89,11 @@ const selectableBackends = computed(() => {
   return list
 })
 
-// 与助手「默认运行大模型」同一个模型下拉：两行文案与筛选条件走
-// shared/utils/modelOptions.ts，这里只是把员工存的模型 id 字符串当取值。
 const llmModelOptions = computed(() => modelOptionsByModelId(modelsStore.services))
 
 const promptSourceOptions = [
-  { label: '引用提示词库', value: 'prompt' },
-  { label: '自定义人设', value: 'custom' },
+  { label: '提示词库', value: 'prompt' },
+  { label: '自定义', value: 'custom' },
 ]
 
 const selectedPromptPreview = computed(() => {
@@ -127,13 +120,13 @@ watch(
 function selectBackend(backend: string) {
   if (form.backend === backend) return
   form.backend = backend
-  // 换引擎不替用户挑模型：留空，由下面的必填校验逼一次选择
   form.model = ''
   formRef.value?.clearValidate(['model'])
 }
 
 function initForm() {
   formRef.value?.clearValidate()
+  previewExpanded.value = false
   if (props.employee) {
     form.name = props.employee.name || ''
     form.description = props.employee.description || ''
@@ -154,7 +147,6 @@ function initForm() {
   form.name = ''
   form.description = ''
   form.backend = 'llm'
-  // 运行模型不预填「目录第一条」：模型是员工跑在哪上面的决定，得由人挑（下方 validator 负责拦住空值）
   form.model = ''
   form.color = defaultColors[(rolesStore.roles || []).length % defaultColors.length]
   form.promptSource = rolePrompts.value.length > 0 ? 'prompt' : 'custom'
@@ -208,11 +200,10 @@ async function handleSubmit() {
 <template>
   <EntityFormDialog
     :title="isEdit ? `编辑 AI 员工 · ${props.employee?.name}` : '新建 AI 员工'"
-    subtitle="专职数字员工档案、执行引擎接入与人设规范，编制后可被 AI 团队招募为协同专家。"
     :identifier="isEdit ? props.employee?.id : null"
     :saving="submitting"
     save-test="btn-save-employee"
-    width="880"
+    width="640"
     :data-test="`employee-edit-dialog-${isEdit ? 'edit' : 'create'}`"
     @save="handleSubmit"
     @cancel="emit('cancel')"
@@ -226,57 +217,53 @@ async function handleSubmit() {
     >
       <section class="entity-form-section">
         <header class="entity-section-head">
-          <h3 class="entity-section-title"><span class="entity-section-num font-mono">01</span>员工档案与岗位</h3>
-          <p class="entity-section-desc">定义数字员工的直观名称、岗位职责与身份色彩标识。</p>
+          <h3 class="entity-section-title">员工档案</h3>
         </header>
 
         <div class="entity-grid-2">
-          <el-form-item label="姓名 / 岗位名称" prop="name">
+          <el-form-item label="员工名称" prop="name">
             <el-input
               v-model="form.name"
-              placeholder="例如：前端专家、架构专家、质量保证专家…"
+              placeholder="例如：前端专家、架构师"
               maxlength="40"
               data-test="input-employee-name"
             />
           </el-form-item>
 
-          <el-form-item label="岗位职责简介">
+          <el-form-item label="标识色">
+            <div class="entity-swatches">
+              <button
+                v-for="c in defaultColors"
+                :key="c"
+                type="button"
+                class="entity-swatch"
+                :class="form.color === c ? 'is-picked' : ''"
+                :style="{ background: c }"
+                :aria-label="`使用标识色 ${c}`"
+                :aria-pressed="form.color === c"
+                @click="form.color = c"
+              />
+            </div>
+          </el-form-item>
+
+          <el-form-item label="职责描述" class="entity-col-span-2">
             <el-input
               v-model="form.description"
-              placeholder="例如：负责 Web 前端组件开发与性能优化…"
+              placeholder="一句话说明岗位职责"
               maxlength="120"
             />
           </el-form-item>
         </div>
-
-        <el-form-item label="标识色">
-          <div class="swatches">
-            <button
-              v-for="c in defaultColors"
-              :key="c"
-              type="button"
-              class="swatch"
-              :class="form.color === c ? 'is-picked' : ''"
-              :style="{ background: c }"
-              :aria-label="`使用标识色 ${c}`"
-              :aria-pressed="form.color === c"
-              @click="form.color = c"
-            />
-          </div>
-        </el-form-item>
       </section>
 
       <section class="entity-form-section">
         <header class="entity-section-head">
-          <h3 class="entity-section-title"><span class="entity-section-num font-mono">02</span>执行引擎与运行模型</h3>
-          <p class="entity-section-desc">
-            通用大模型引擎从服务配置中选取受治理模型；其他引擎按其 CLI 规范指定模型。
-          </p>
+          <h3 class="entity-section-title">执行引擎与模型</h3>
         </header>
 
         <div class="entity-grid-2">
           <el-form-item label="执行引擎">
-            <el-select v-model="form.backend" @change="selectBackend">
+            <el-select v-model="form.backend" class="w-full" @change="selectBackend">
               <el-option v-for="b in selectableBackends" :key="b.id" :label="b.label" :value="b.id">
                 <span class="flex items-center gap-2">
                   <BackendIcon :backend="b.id" class="engine-icon" />
@@ -289,6 +276,7 @@ async function handleSubmit() {
           <el-form-item v-if="form.backend === 'llm'" label="运行模型" prop="model">
             <SearchableSelect
               v-model="form.model"
+              class="w-full"
               placeholder="请选择运行模型"
               no-data-text="没有可用的对话模型"
               data-test="select-employee-model"
@@ -297,54 +285,61 @@ async function handleSubmit() {
           </el-form-item>
 
           <el-form-item v-else label="运行模型" prop="model">
-            <div class="w-full space-y-1">
-              <el-input v-model="form.model" placeholder="填写 CLI 使用的模型名（如 sonnet / gpt-5）" />
-              <p class="entity-field-hint">{{ form.backend }} 引擎由其自带 CLI 执行，模型名以 CLI 规范为准。</p>
-            </div>
+            <el-input
+              v-model="form.model"
+              placeholder="填写 CLI 模型名（如 sonnet / gpt-5）"
+            />
           </el-form-item>
         </div>
       </section>
 
       <section class="entity-form-section">
         <header class="entity-section-head entity-section-head-split">
-          <div>
-            <h3 class="entity-section-title"><span class="entity-section-num font-mono">03</span>人设与提示词</h3>
-            <p class="entity-section-desc">选择引用的角色提示词库，或为该员工编写专属系统人设。</p>
-          </div>
+          <h3 class="entity-section-title">人设指令</h3>
           <el-segmented v-model="form.promptSource" :options="promptSourceOptions" size="small" />
         </header>
 
-        <el-form-item v-if="form.promptSource === 'prompt'" label="选择角色类提示词" prop="promptId">
+        <el-form-item v-if="form.promptSource === 'prompt'" label="角色提示词" prop="promptId">
           <div class="w-full space-y-2">
             <SearchableSelect
               v-model="form.promptId"
               placeholder="从提示词库选择角色规范…"
               no-data-text="提示词库里没有角色规范"
-              class="w-full max-w-md"
+              class="w-full"
               data-test="select-employee-prompt"
               :options="rolePromptOptions"
             />
 
-            <div v-if="selectedPromptPreview" class="entity-prompt-preview font-mono select-text">
-              {{ selectedPromptPreview }}
+            <div v-if="selectedPromptPreview" class="entity-prompt-preview-box">
+              <p
+                class="entity-prompt-preview-text font-mono select-text"
+                :class="previewExpanded ? '' : 'is-collapsed'"
+              >
+                {{ selectedPromptPreview }}
+              </p>
+              <el-button link type="primary" size="small" @click="previewExpanded = !previewExpanded">
+                {{ previewExpanded ? '收起预览' : '展开全文' }}
+              </el-button>
             </div>
-            <p v-else class="entity-field-hint">提示：未选择提示词时，该员工仅使用基础模型能力。</p>
           </div>
         </el-form-item>
 
-        <el-form-item v-else label="专属系统人设（System Prompt）">
-          <div class="w-full space-y-1">
-            <el-input
-              v-model="form.customPrompt"
-              type="textarea"
-              :rows="7"
-              resize="vertical"
-              class="entity-mono-input"
-              placeholder="输入该员工的系统人设，例如：你是一名资深前端工程师，擅长 Vue 3 与 TypeScript，遵循以下准则：…"
-              data-test="textarea-employee-prompt"
-            />
-            <p class="entity-field-hint text-right font-mono">{{ form.customPrompt.length }} 字</p>
-          </div>
+        <el-form-item v-else>
+          <template #label>
+            <div class="flex items-center justify-between w-full">
+              <span>自定义指令</span>
+              <span class="entity-field-hint font-mono">{{ form.customPrompt.length }} 字</span>
+            </div>
+          </template>
+          <el-input
+            v-model="form.customPrompt"
+            type="textarea"
+            :rows="6"
+            resize="vertical"
+            class="entity-mono-input"
+            placeholder="输入系统人设与执行准则…"
+            data-test="textarea-employee-prompt"
+          />
         </el-form-item>
       </section>
     </el-form>
@@ -352,27 +347,6 @@ async function handleSubmit() {
 </template>
 
 <style scoped>
-/* Only the employee's own control: the identity colour swatches. */
-.swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.swatch {
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius);
-  border: 1px solid var(--color-border);
-  outline: 2px solid transparent;
-  outline-offset: 1px;
-  transition: outline-color 150ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-.swatch.is-picked {
-  outline-color: var(--color-text);
-}
-
 .engine-icon {
   width: 14px;
   height: 14px;
