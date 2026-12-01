@@ -409,6 +409,22 @@ function onAppShellKeydown(e: KeyboardEvent) {
     workspaceDock.toggleFileTree()
     return
   }
+
+  // Ctrl+N / Cmd+N: Open new session page in project workspace mode
+  if (
+    !e.isComposing &&
+    !e.repeat &&
+    (e.ctrlKey || e.metaKey) &&
+    !e.altKey &&
+    !e.shiftKey &&
+    (e.code === 'KeyN' || e.key.toLowerCase() === 'n')
+  ) {
+    if (!projectActive.value) return
+    e.preventDefault()
+    e.stopPropagation()
+    onNewTab()
+    return
+  }
 }
 
 onMounted(async () => {

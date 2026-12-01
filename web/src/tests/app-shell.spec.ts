@@ -824,4 +824,23 @@ describe('quick assistant launcher visibility', () => {
     expect(wrapper.find('[data-test="filetree-panel"]').exists()).toBe(false)
     expect(rightDock.attributes('style')).toContain('700px')
   })
+
+  it('opens new-session page on Ctrl+N in project mode and ignores it outside project mode', async () => {
+    const { router } = await setup('/projects/1', {
+      FileSidebar: true,
+      FileViewer: true,
+      QuickFileSearchDialog: true,
+    })
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true }))
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/projects/1/sessions/new')
+
+    // Outside project mode (e.g. settings), Ctrl+N does not navigate to new-session
+    await router.push('/settings/appearance')
+    await flushPromises()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true }))
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/settings/appearance')
+  })
 })

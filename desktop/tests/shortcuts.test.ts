@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import * as assert from 'node:assert'
-import { matchReloadShortcut } from '../src/main/shortcuts'
+import { matchDevToolsShortcut, matchReloadShortcut } from '../src/main/shortcuts'
 
 describe('Shortcuts: matchReloadShortcut', () => {
   it('ignores non-keyDown events', () => {
@@ -107,5 +107,70 @@ describe('Shortcuts: matchReloadShortcut', () => {
     })
     assert.strictEqual(resCloseTab.isReload, false)
     assert.strictEqual(resCloseTab.isForceReload, false)
+  })
+})
+
+describe('Shortcuts: matchDevToolsShortcut', () => {
+  it('ignores non-keyDown events', () => {
+    assert.strictEqual(
+      matchDevToolsShortcut({
+        type: 'keyUp',
+        key: 'i',
+        control: true,
+        shift: true,
+      }),
+      false,
+    )
+  })
+
+  it('matches Ctrl+Shift+I and Cmd+Shift+I', () => {
+    assert.strictEqual(
+      matchDevToolsShortcut({
+        type: 'keyDown',
+        key: 'i',
+        control: true,
+        shift: true,
+      }),
+      true,
+    )
+    assert.strictEqual(
+      matchDevToolsShortcut({
+        type: 'keyDown',
+        key: 'I',
+        meta: true,
+        shift: true,
+      }),
+      true,
+    )
+  })
+
+  it('ignores combinations missing Shift, having Alt, or using other keys', () => {
+    assert.strictEqual(
+      matchDevToolsShortcut({
+        type: 'keyDown',
+        key: 'i',
+        control: true,
+      }),
+      false,
+    )
+    assert.strictEqual(
+      matchDevToolsShortcut({
+        type: 'keyDown',
+        key: 'i',
+        control: true,
+        shift: true,
+        alt: true,
+      }),
+      false,
+    )
+    assert.strictEqual(
+      matchDevToolsShortcut({
+        type: 'keyDown',
+        key: 'r',
+        control: true,
+        shift: true,
+      }),
+      false,
+    )
   })
 })

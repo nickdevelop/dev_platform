@@ -52,11 +52,32 @@ export function matchReloadShortcut(input: InputEventLike): ShortcutAction {
 }
 
 /**
+ * Evaluates whether an input event corresponds to the DevTools toggle shortcut.
+ * Supports:
+ * - Ctrl+Shift+I / Cmd+Shift+I
+ */
+export function matchDevToolsShortcut(input: InputEventLike): boolean {
+  if (input.type !== 'keyDown') {
+    return false
+  }
+
+  const key = (input.key || '').toLowerCase()
+  const isCtrlOrMeta = Boolean(input.control || input.meta)
+  return isCtrlOrMeta && Boolean(input.shift) && !input.alt && key === 'i'
+}
+
+/**
  * Registers window-scoped keyboard shortcuts via webContents before-input-event.
  * This ensures shortcuts function properly even when application/window menus are removed.
  */
 export function registerWindowShortcuts(window: BrowserWindow): void {
   window.webContents.on('before-input-event', (event, input: Input) => {
+    if (matchDevToolsShortcut(input)) {
+      event.preventDefault()
+      window.webContents.toggleDevTools()
+      return
+    }
+
     const action = matchReloadShortcut(input)
     if (action.isForceReload) {
       event.preventDefault()
