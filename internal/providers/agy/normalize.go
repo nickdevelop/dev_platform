@@ -424,6 +424,7 @@ func (n *EventNormalizer) normalizeStepUpdate(raw *RawagyEvent) ([]agents.Normal
 	switch su.StepType {
 	case "agent_response":
 		if su.TextDelta != "" {
+			events = append(events, n.flushThinking(ts)...)
 			events = append(events, agents.NormalizedEvent{
 				InstanceID: n.instanceID,
 				SessionID:  n.sessionID,

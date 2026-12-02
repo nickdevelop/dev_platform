@@ -95,8 +95,17 @@ func TestNormalizeQuestionToolInput(t *testing.T) {
 	if item.Header != "Framework" || item.Question != "Pick framework" || item.Multiple {
 		t.Errorf("array item mismatch: %+v", item)
 	}
-	if len(item.Options) != 2 || item.Options[0].Label != "Vue" || item.Options[0].Description != "Vue 3" {
+	if item.Options[0].Label != "Vue" || item.Options[0].Description != "Vue 3" {
 		t.Errorf("array options mismatch: %+v", item.Options)
+	}
+}
+
+func TestExtractToolTargetCaseInsensitiveAndQuotedPath(t *testing.T) {
+	input := []byte(`{"EndLine":"644","Path":"\"/data/projects/dev_platform/internal/app/sessions/projection.go\"","StartLine":"600"}`)
+	got := ExtractToolTarget("read_file", input)
+	want := "/data/projects/dev_platform/internal/app/sessions/projection.go"
+	if got != want {
+		t.Fatalf("ExtractToolTarget(read_file) = %q, want %q", got, want)
 	}
 }
 

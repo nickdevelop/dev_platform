@@ -144,6 +144,33 @@ describe('MessageView tool and thinking blocks', () => {
     expect(blocks[0].find('.tool-output').text()).toContain('文件内容')
   })
 
+  it('extracts case-insensitive Path and strips redundant outer quotes for read_file arguments', () => {
+    const entries: ChatEntry[] = [
+      {
+        id: 'c-read',
+        kind: 'tool_call',
+        role: 'assistant',
+        text: 'read_file',
+        name: 'read_file',
+        callId: 'call-read',
+        input: {
+          EndLine: '644',
+          Path: '"/data/projects/dev_platform/internal/app/sessions/projection.go"',
+          StartLine: '600',
+        },
+        streaming: false,
+      },
+    ]
+    const wrapper = mount(MessageView, {
+      props: { messages: entries, capabilities: capabilities({ toolCallEvents: true }) },
+    })
+
+    const summary = wrapper.find('[data-test="tool-call"] summary')
+    expect(summary.text()).toContain('文件读取')
+    expect(summary.text()).toContain('/data/projects/dev_platform/internal/app/sessions/projection.go')
+    expect(summary.text()).not.toContain('644')
+  })
+
   it('does not expose the other arguments in the expanded body', async () => {
     const entries: ChatEntry[] = [
       {

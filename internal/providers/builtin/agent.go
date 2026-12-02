@@ -133,10 +133,50 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 			"tools":    schemas,
 		})
 
+		var reasoningBuf strings.Builder
+		var reasoningStartedAt time.Time
+		reasoningFlushed := false
+		flushReasoning := func(fullText string) {
+			if reasoningFlushed {
+				return
+			}
+			text := fullText
+			if text == "" {
+				text = reasoningBuf.String()
+			}
+			if text == "" {
+				return
+			}
+			reasoningFlushed = true
+			durMs := int64(0)
+			if !reasoningStartedAt.IsZero() {
+				durMs = time.Since(reasoningStartedAt).Milliseconds()
+			} else {
+				durMs = time.Since(stepStartTime).Milliseconds()
+			}
+			inst.publish(agents.NormalizedEvent{
+				Type:      agents.EventThinking,
+				SessionID: ref.SessionID,
+				Timestamp: a.now(),
+				Thinking:  &agents.ThinkingPayload{Text: text, Final: true, DurationMs: durMs},
+			})
+		}
+
 		// Deltas are published as they arrive. Buffering them until the
 		// completion ends put the step's text behind the tool calls it
 		// preceded, so a client saw the card before the sentence explaining it.
+		// Reasoning closes as soon as the model transitions into text or tool
+		// calls so settled thinking precedes assistant speech in live order.
 		result, streamErr := a.completions.streamChat(ctx, endpoint, messages, schemas, func(delta streamDelta) {
+			if delta.Reasoning != "" {
+				if reasoningStartedAt.IsZero() {
+					reasoningStartedAt = time.Now()
+				}
+				reasoningBuf.WriteString(delta.Reasoning)
+			}
+			if (delta.Text != "" || len(delta.ToolCalls) > 0) && reasoningBuf.Len() > 0 && !reasoningFlushed {
+				flushReasoning("")
+			}
 			for _, event := range mapStreamDelta(ref, delta, a.now()) {
 				inst.publish(event)
 			}
@@ -163,14 +203,10 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 			"durationMs":   llmDurationMs,
 		})
 
-		// Reasoning closes with a full-snapshot final per completion call.
-		if result.Reasoning != "" {
-			inst.publish(agents.NormalizedEvent{
-				Type:      agents.EventThinking,
-				SessionID: ref.SessionID,
-				Timestamp: a.now(),
-				Thinking:  &agents.ThinkingPayload{Text: result.Reasoning, Final: true, DurationMs: llmDurationMs},
-			})
+		// Reasoning closes with a full-snapshot final per completion call when not
+		// already flushed prior to streamed output.
+		if !reasoningFlushed && result.Reasoning != "" {
+			flushReasoning(result.Reasoning)
 		}
 
 		if len(result.ToolCalls) == 0 {

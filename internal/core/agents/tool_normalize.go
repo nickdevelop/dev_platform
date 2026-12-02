@@ -256,18 +256,22 @@ func ExtractToolTarget(name string, input []byte) string {
 		keys = []string{"path", "filePath", "file_path", "query", "command", "url", "name"}
 	}
 
-	val := firstNonEmptyString(m, keys...)
+	unwrapQuotes := ClassifyTool(name) != ActionCommand
+	val := firstNonEmptyString(m, unwrapQuotes, keys...)
 	if val == "" && ClassifyTool(name) != ActionCommand {
-		val = firstNonEmptyString(m, "path", "filePath", "file_path", "query", "command", "url")
+		val = firstNonEmptyString(m, unwrapQuotes, "path", "filePath", "file_path", "target_file", "absolute_path", "file", "query", "command", "url")
 	}
 	return compactSingleLine(val, 80)
 }
 
-func firstNonEmptyString(m map[string]any, keys ...string) string {
+func firstNonEmptyString(m map[string]any, unwrapQuotes bool, keys ...string) string {
 	for _, k := range keys {
-		if raw, ok := m[k]; ok {
+		if raw, ok := lookupCaseInsensitive(m, k); ok {
 			if s, ok := raw.(string); ok {
 				trimmed := strings.TrimSpace(s)
+				if unwrapQuotes {
+					trimmed = trimOuterQuotes(trimmed)
+				}
 				if trimmed != "" {
 					return trimmed
 				}
@@ -275,6 +279,25 @@ func firstNonEmptyString(m map[string]any, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+func lookupCaseInsensitive(m map[string]any, key string) (any, bool) {
+	if raw, ok := m[key]; ok {
+		return raw, true
+	}
+	for k, v := range m {
+		if strings.EqualFold(k, key) {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
+func trimOuterQuotes(s string) string {
+	for len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
 }
 
 func compactSingleLine(s string, maxRunes int) string {

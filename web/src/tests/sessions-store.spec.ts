@@ -490,6 +490,22 @@ describe('sessions store thinking entries', () => {
     expect(sessions.messagesFor('s1')[1].text).toBe('答案')
   })
 
+  it('preserves settled thinking before an already-streaming assistant message to match history order', () => {
+    const sessions = useSessionsStore()
+    sessions.projectId = 1
+    sessions.sessions = [session('s1', 1)]
+
+    sessions.handleEvent('s1', JSON.stringify({ ...historyEvent({ instanceId: 'inst-1', type: 'message', sequence: 1 }), message: { role: 'assistant', text: '开始回答', final: false } }))
+    sessions.handleEvent('s1', JSON.stringify(thinkingEvent('先看再答', true, 2, 1000)))
+    sessions.handleEvent('s1', JSON.stringify({ ...historyEvent({ instanceId: 'inst-1', type: 'message', sequence: 3 }), message: { role: 'assistant', text: '完整回答', final: true } }))
+
+    const entries = sessions.messagesFor('s1')
+    expect(entries.map((entry) => entry.kind)).toEqual(['thinking', 'message'])
+    expect(entries[0].text).toBe('先看再答')
+    expect(entries[1].text).toBe('完整回答')
+    expect(entries[1].streaming).toBe(false)
+  })
+
   it('preserves settled reasoning and reply message from history', async () => {
     const sessions = useSessionsStore()
     stubRoutes({

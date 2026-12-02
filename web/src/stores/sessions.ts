@@ -712,14 +712,27 @@ export const useSessionsStore = defineStore('sessions', {
         return
       }
       if (text !== '') {
-        list.push({
+        const entry: ChatEntry = {
           id: nextEntryID(sessionId, sequence, 'thinking'),
           kind: 'thinking',
           role: 'assistant',
           text,
           durationMs,
           streaming: !final,
-        })
+        }
+        // If an assistant message has already started streaming for this step
+        // while thinking arrived only upon settling, place the settled thinking
+        // immediately before that in-flight assistant message so live order
+        // stays consistent with refreshed transcript order.
+        const openMsg = findOpenStreaming(list, 'message', 'assistant')
+        if (openMsg) {
+          const idx = list.lastIndexOf(openMsg)
+          if (idx >= 0) {
+            list.splice(idx, 0, entry)
+            return
+          }
+        }
+        list.push(entry)
       }
     },
 

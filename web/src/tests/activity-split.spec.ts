@@ -543,6 +543,38 @@ describe('conversation message isolation and flat activity rendering', () => {
     expect(wrapper.find('[data-test="turn-control-strip"]').exists()).toBe(false)
   })
 
+  it('does not render turn-control-strip or idle activity/change buttons below completed conversation', async () => {
+    const sessionsStore = useSessionsStore()
+    const wrapper = await mountPanel()
+
+    sessionsStore.hydrateActiveTurn('sess-1', {
+      turnId: 't-done',
+      phase: 'ended',
+      progress: {
+        sessionId: 'sess-1',
+        turnId: 't-done',
+        phase: 'ended',
+        phaseLabel: '已完成',
+        totalSteps: 5,
+        completedSteps: 5,
+        elapsedMs: 1200,
+      },
+      changes: {
+        sessionId: 'sess-1',
+        turnId: 't-done',
+        isGit: true,
+        files: [{ path: 'web/src/App.vue', status: 'M', additions: 3, deletions: 1, touchedInTurn: true }],
+        totalAdditions: 3,
+        totalDeletions: 1,
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="turn-control-strip"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="open-turn-activity-idle"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="turn-change-file"]').exists()).toBe(false)
+  })
+
   it('renders thinking and tools as flat detail blocks with full arguments', async () => {
     const longCommand = 'git status --porcelain && npm test && cargo build --release --verbose --package dev-platform'
     const entries: ChatEntry[] = [

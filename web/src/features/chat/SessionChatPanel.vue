@@ -1098,46 +1098,6 @@ async function removeSession() {
 
           <p v-if="sendError" class="send-error" role="alert">{{ sendError }}</p>
 
-          <div
-            v-if="(!isRunning && activeTurnProgress && activeTurnProgress.totalSteps > 0) || (activeTurnChanges?.files?.length ?? 0) > 0"
-            class="turn-control-strip"
-            data-test="turn-control-strip"
-          >
-            <button
-              v-if="!isRunning && activeTurnProgress && activeTurnProgress.totalSteps > 0"
-              type="button"
-              class="turn-strip-action"
-              data-test="open-turn-activity-idle"
-              @click="openTurnActivity"
-            >
-              过程明细 · {{ activeTurnProgress.totalSteps }} 步
-            </button>
-            <template v-if="(activeTurnChanges?.files?.length ?? 0) > 0">
-              <span class="turn-changes-label">
-                本轮变更 ({{ activeTurnChanges?.files?.length ?? 0 }})
-                <span v-if="(activeTurnChanges?.totalAdditions ?? 0) > 0 || (activeTurnChanges?.totalDeletions ?? 0) > 0" class="turn-changes-stat">
-                  +{{ activeTurnChanges?.totalAdditions ?? 0 }}/-{{ activeTurnChanges?.totalDeletions ?? 0 }}
-                </span>
-              </span>
-              <div class="turn-changes-chips">
-                <button
-                  v-for="file in activeTurnChanges?.files ?? []"
-                  :key="file.path"
-                  type="button"
-                  class="turn-change-chip"
-                  data-test="turn-change-file"
-                  :title="`${file.path} (+${file.additions}/-${file.deletions})`"
-                  @click="openTurnChangeDiff(file.path)"
-                >
-                  <span class="turn-change-path">{{ file.path }}</span>
-                  <span v-if="file.additions > 0 || file.deletions > 0" class="turn-change-nums">
-                    +{{ file.additions }}/-{{ file.deletions }}
-                  </span>
-                </button>
-              </div>
-            </template>
-          </div>
-
           <form class="send composer" @submit.prevent="onSubmit">
             <div
               class="composer-box"
@@ -1732,84 +1692,6 @@ async function removeSession() {
 .retry:hover {
   border-color: var(--color-primary);
   color: var(--color-primary);
-}
-
-.turn-control-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface-muted);
-  font-size: var(--text-size-11);
-}
-
-.turn-strip-action {
-  padding: 2px 8px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: var(--text-size-11);
-  cursor: pointer;
-}
-
-.turn-strip-action:hover {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
-.turn-changes-label {
-  color: var(--color-text-muted);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.turn-changes-stat {
-  font-family: var(--font-mono);
-  margin-left: 4px;
-}
-
-.turn-changes-chips {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
-}
-
-.turn-change-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: var(--text-size-11);
-  cursor: pointer;
-  max-width: 240px;
-}
-
-.turn-change-chip:hover {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
-.turn-change-path {
-  font-family: var(--font-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.turn-change-nums {
-  font-family: var(--font-mono);
-  color: var(--color-text-muted);
-  flex-shrink: 0;
 }
 
 .send {

@@ -17,6 +17,8 @@ type SessionEventNormalizer struct {
 	currentContextWindow *int
 	currentModel         *agents.MessageModel
 	thinkingStartedAt    time.Time
+	thinkingBuf          strings.Builder
+	thinkingFlushed      bool
 	sequence             uint64
 	gate                 *agents.DeliveryGate
 }
@@ -122,6 +124,20 @@ func (n *SessionEventNormalizer) normalizeFrame(data []byte) []agents.Normalized
 			text, _ := chunk["text"].(string)
 
 			if chunkType == "text-delta" && text != "" {
+				if n.thinkingBuf.Len() > 0 && !n.thinkingFlushed {
+					var durMs int64
+					if !n.thinkingStartedAt.IsZero() && !now.Before(n.thinkingStartedAt) {
+						durMs = now.Sub(n.thinkingStartedAt).Milliseconds()
+					}
+					n.thinkingFlushed = true
+					events = append(events, n.newEvent(now, agents.EventThinking, &agents.NormalizedEvent{
+						Thinking: &agents.ThinkingPayload{
+							Text:       n.thinkingBuf.String(),
+							Final:      true,
+							DurationMs: durMs,
+						},
+					}))
+				}
 				events = append(events, n.newEvent(now, agents.EventMessage, &agents.NormalizedEvent{
 					Message: &agents.MessagePayload{
 						Role:  "assistant",
@@ -134,6 +150,8 @@ func (n *SessionEventNormalizer) normalizeFrame(data []byte) []agents.Normalized
 				if n.thinkingStartedAt.IsZero() {
 					n.thinkingStartedAt = now
 				}
+				n.thinkingFlushed = false
+				n.thinkingBuf.WriteString(text)
 				events = append(events, n.newEvent(now, agents.EventThinking, &agents.NormalizedEvent{
 					Thinking: &agents.ThinkingPayload{
 						Text:  text,
@@ -162,6 +180,9 @@ func (n *SessionEventNormalizer) normalizeFrame(data []byte) []agents.Normalized
 
 		switch evType {
 		case "turn/start":
+			n.thinkingStartedAt = time.Time{}
+			n.thinkingBuf.Reset()
+			n.thinkingFlushed = false
 			turnNum := 0
 			if tn, ok := evData["turn"].(float64); ok {
 				turnNum = int(tn)
@@ -271,14 +292,19 @@ func (n *SessionEventNormalizer) normalizeFrame(data []byte) []agents.Normalized
 								if !n.thinkingStartedAt.IsZero() && !now.Before(n.thinkingStartedAt) {
 									durMs = now.Sub(n.thinkingStartedAt).Milliseconds()
 								}
+								alreadyFlushed := n.thinkingFlushed
 								n.thinkingStartedAt = time.Time{}
-								events = append(events, n.newEvent(now, agents.EventThinking, &agents.NormalizedEvent{
-									Thinking: &agents.ThinkingPayload{
-										Text:       bText,
-										Final:      true,
-										DurationMs: durMs,
-									},
-								}))
+								n.thinkingBuf.Reset()
+								n.thinkingFlushed = false
+								if !alreadyFlushed {
+									events = append(events, n.newEvent(now, agents.EventThinking, &agents.NormalizedEvent{
+										Thinking: &agents.ThinkingPayload{
+											Text:       bText,
+											Final:      true,
+											DurationMs: durMs,
+										},
+									}))
+								}
 							} else if (bType == "text" || bType == "") && bText != "" {
 								events = append(events, n.newEvent(now, agents.EventMessage, &agents.NormalizedEvent{
 									Message: &agents.MessagePayload{

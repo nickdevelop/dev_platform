@@ -37,11 +37,23 @@ const ARGUMENT_KEYS = [
   'path',
   'filePath',
   'file_path',
+  'targetFile',
+  'target_file',
+  'absolutePath',
+  'absolute_path',
   'file',
+  'filename',
+  'directory',
+  'directoryPath',
   'command',
   'cmd',
+  'commandLine',
+  'script',
   'pattern',
   'query',
+  'searchTerm',
+  'searchPath',
+  'searchDirectory',
   'url',
   'description',
   'prompt',
@@ -51,20 +63,68 @@ const ARGUMENT_KEYS = [
   'name',
 ]
 
+function parseToolInputRecord(input: unknown): Record<string, unknown> | null {
+  let current = input
+  for (let i = 0; i < 2 && typeof current === 'string'; i += 1) {
+    const trimmed = current.trim()
+    if (!trimmed.startsWith('{')) break
+    try {
+      current = JSON.parse(trimmed)
+    } catch {
+      break
+    }
+  }
+  if (current && typeof current === 'object' && !Array.isArray(current)) {
+    return current as Record<string, unknown>
+  }
+  return null
+}
+
+function unwrapOuterQuotes(value: string): string {
+  let current = value.trim()
+  while (
+    current.length >= 2 &&
+    ((current.startsWith('"') && current.endsWith('"')) ||
+      (current.startsWith("'") && current.endsWith("'")))
+  ) {
+    current = current.slice(1, -1).trim()
+  }
+  return current
+}
+
+function lookupInputString(record: Record<string, unknown>, keys: string[], unwrapQuotes: boolean): string {
+  for (const key of keys) {
+    let raw = record[key]
+    if (raw === undefined) {
+      const lower = key.toLowerCase()
+      const matchedKey = Object.keys(record).find((k) => k.toLowerCase() === lower)
+      if (matchedKey) raw = record[matchedKey]
+    }
+    if (typeof raw === 'string' && raw.trim() !== '') {
+      const val = unwrapQuotes ? unwrapOuterQuotes(raw) : raw.trim()
+      if (val !== '') return val
+    }
+  }
+  return ''
+}
+
 export function toolArgument(entry: ChatEntry): string {
   const input = entry.input
   if (input === null || input === undefined) return ''
-  if (typeof input === 'string') return input
-  if (typeof input === 'object') {
-    const record = input as Record<string, unknown>
-    for (const key of ARGUMENT_KEYS) {
-      const value = record[key]
-      if (typeof value === 'string' && value.trim() !== '') return value
-    }
+  const unwrapQuotes = !isShellCall(entry)
+  const record = parseToolInputRecord(input)
+  if (record) {
+    const matched = lookupInputString(record, ARGUMENT_KEYS, unwrapQuotes)
+    if (matched !== '') return matched
     for (const value of Object.values(record)) {
-      if (typeof value === 'string' && value.trim() !== '') return value
+      if (typeof value === 'string' && value.trim() !== '') {
+        const val = unwrapQuotes ? unwrapOuterQuotes(value) : value.trim()
+        if (val !== '') return val
+      }
     }
+    return ''
   }
+  if (typeof input === 'string') return input
   return ''
 }
 
@@ -683,13 +743,14 @@ export function subagentName(entry: ChatEntry): string {
 // edits[{oldText,newText}]; opencode uses {path,oldString,newString}.
 // Preference order matches the backend normalizers.
 export function editPathFor(entry: ChatEntry): string {
-  const input = entry.input
-  if (input && typeof input === 'object' && !Array.isArray(input)) {
-    const record = input as Record<string, unknown>
-    for (const key of ['path', 'file_path', 'filePath', 'file']) {
-      const value = record[key]
-      if (typeof value === 'string' && value.trim() !== '') return value
-    }
+  const record = parseToolInputRecord(entry.input)
+  if (record) {
+    const matched = lookupInputString(
+      record,
+      ['path', 'file_path', 'filePath', 'target_file', 'targetFile', 'absolute_path', 'absolutePath', 'file'],
+      true,
+    )
+    if (matched !== '') return matched
   }
   return toolArgument(entry)
 }
