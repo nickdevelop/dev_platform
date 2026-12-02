@@ -112,14 +112,20 @@ func TestParserToolEvents(t *testing.T) {
 	}, "\n") + "\n"
 
 	got := collect(t, input)
-	if len(got) != 2 {
-		t.Fatalf("got %d events, want 2 (question call and result only): %v", len(got), eventTypes(got))
+	if len(got) != 4 {
+		t.Fatalf("got %d events, want 4 (bash + question call and result): %v", len(got), eventTypes(got))
 	}
-	if got[0].Type != agents.EventToolCall || got[0].ToolCall.CallID != "call-q" {
-		t.Errorf("event[0] = %+v, want the question tool call", got[0])
+	if got[0].Type != agents.EventToolCall || got[0].ToolCall.CallID != "call-1" {
+		t.Errorf("event[0] = %+v, want bash tool call", got[0])
 	}
-	if got[1].Type != agents.EventToolResult || got[1].ToolResult.CallID != "call-q" || got[1].ToolResult.Output != "answered" {
-		t.Errorf("event[1] = %+v, want the question tool result", got[1])
+	if got[1].Type != agents.EventToolResult || got[1].ToolResult.CallID != "call-1" || got[1].ToolResult.Output != "file.go" {
+		t.Errorf("event[1] = %+v, want bash tool result", got[1])
+	}
+	if got[2].Type != agents.EventToolCall || got[2].ToolCall.CallID != "call-q" {
+		t.Errorf("event[2] = %+v, want the question tool call", got[2])
+	}
+	if got[3].Type != agents.EventToolResult || got[3].ToolResult.CallID != "call-q" || got[3].ToolResult.Output != "answered" {
+		t.Errorf("event[3] = %+v, want the question tool result", got[3])
 	}
 }
 
@@ -240,21 +246,19 @@ func TestParserStreamsThinking(t *testing.T) {
 	}, "\n") + "\n"
 
 	got := collect(t, input)
-	if len(got) != 2 {
-		t.Fatalf("got %d events, want 2 (lifecycle, message): %v", len(got), eventTypes(got))
+	if len(got) != 3 {
+		t.Fatalf("got %d events, want 3 (lifecycle, settled thinking, message): %v", len(got), eventTypes(got))
 	}
-	for _, event := range got {
-		if event.Type == agents.EventThinking {
-			t.Fatalf("thinking event delivered: %+v", event)
-		}
+	if got[1].Type != agents.EventThinking || got[1].Thinking == nil || !got[1].Thinking.Final || got[1].Thinking.Text != "让我想想" {
+		t.Fatalf("event[1] = %+v, want settled thinking '让我想想'", got[1])
 	}
-	if got[1].Type != agents.EventMessage || got[1].Message == nil || got[1].Message.Text != "好" {
-		t.Errorf("event[1] = %+v, want the assistant message", got[1])
+	if got[2].Type != agents.EventMessage || got[2].Message == nil || got[2].Message.Text != "好" {
+		t.Errorf("event[2] = %+v, want the assistant message", got[2])
 	}
 }
 
 // TestParserDanglingThinkingDoesNotBlockMessage pins that a turn ending while
-// reasoning is open still delivers its reply and no reasoning terminator.
+// reasoning is open flushes the settled reasoning block before the reply.
 func TestParserDanglingThinkingDoesNotBlockMessage(t *testing.T) {
 	input := strings.Join([]string{
 		`{"type":"session","version":3,"id":"sess-1","cwd":"/data/projects/demo"}`,
@@ -263,11 +267,14 @@ func TestParserDanglingThinkingDoesNotBlockMessage(t *testing.T) {
 	}, "\n") + "\n"
 
 	got := collect(t, input)
-	if len(got) != 2 {
-		t.Fatalf("got %d events, want 2 (lifecycle, message): %v", len(got), eventTypes(got))
+	if len(got) != 3 {
+		t.Fatalf("got %d events, want 3 (lifecycle, settled thinking, message): %v", len(got), eventTypes(got))
 	}
-	if got[1].Type != agents.EventMessage || got[1].Message == nil || got[1].Message.Text != "好" {
-		t.Errorf("event[1] = %+v, want the assistant message", got[1])
+	if got[1].Type != agents.EventThinking || got[1].Thinking == nil || !got[1].Thinking.Final || got[1].Thinking.Text != "半截" {
+		t.Errorf("event[1] = %+v, want settled thinking '半截'", got[1])
+	}
+	if got[2].Type != agents.EventMessage || got[2].Message == nil || got[2].Message.Text != "好" {
+		t.Errorf("event[2] = %+v, want the assistant message", got[2])
 	}
 }
 
@@ -351,11 +358,14 @@ func TestParserThinkingWithoutDeltasIsDropped(t *testing.T) {
 	}, "\n") + "\n"
 
 	got := collect(t, input)
-	if len(got) != 2 {
-		t.Fatalf("got %d events, want 2 (lifecycle, message): %v", len(got), eventTypes(got))
+	if len(got) != 3 {
+		t.Fatalf("got %d events, want 3 (lifecycle, settled thinking, message): %v", len(got), eventTypes(got))
 	}
-	if got[1].Type != agents.EventMessage || got[1].Message == nil || got[1].Message.Text != "好" {
-		t.Errorf("event[1] = %+v, want the assistant message", got[1])
+	if got[1].Type != agents.EventThinking || !got[1].Thinking.Final || got[1].Thinking.Text != "完整推理" {
+		t.Errorf("event[1] = %+v, want settled thinking '完整推理'", got[1])
+	}
+	if got[2].Type != agents.EventMessage || got[2].Message == nil || got[2].Message.Text != "好" {
+		t.Errorf("event[2] = %+v, want the assistant message", got[2])
 	}
 }
 
@@ -420,8 +430,8 @@ func TestParserTurnBoundaries(t *testing.T) {
 	}
 }
 
-// TestParserEditResultIsNotDelivered pins that an ordinary edit tool's result,
-// including its file diff metadata, is removed by the delivery gate.
+// TestParserEditResultIsDeliveredWithDiff pins that an edit tool's call and
+// result, including its file diff metadata, pass through the delivery gate.
 func TestParserEditResultIsNotDelivered(t *testing.T) {
 	input := strings.Join([]string{
 		`{"type":"tool_execution_start","toolCallId":"call-edit","toolName":"edit","args":{"path":"foo.ts"}}`,
@@ -429,7 +439,11 @@ func TestParserEditResultIsNotDelivered(t *testing.T) {
 	}, "\n") + "\n"
 
 	events := collect(t, input)
-	if len(events) != 0 {
-		t.Fatalf("events = %v, want none for an ordinary edit tool", eventTypes(events))
+	if len(events) != 2 || events[0].Type != agents.EventToolCall || events[1].Type != agents.EventToolResult {
+		t.Fatalf("events = %v, want [tool_call tool_result]", eventTypes(events))
+	}
+	meta := agents.ParseToolResultMetadata(events[1].ToolResult.Metadata)
+	if meta == nil || len(meta.Files) != 1 || meta.Files[0].File != "foo.ts" {
+		t.Fatalf("expected file diff metadata for foo.ts, got %+v", meta)
 	}
 }

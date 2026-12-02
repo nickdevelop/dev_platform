@@ -305,6 +305,8 @@ func (s *Service) Send(ctx context.Context, projectID uint, sessionID, text, mod
 	// The tracker subscribes before the message is admitted so the turn's
 	// first lifecycle events are never ahead of the subscription.
 	s.turnTracker.Ensure(inst.ID)
+	s.registerProjectionRow(row)
+	s.projection.Ensure(inst.ID)
 
 	promptText := s.resolveMessagePrompt(row.ProjectID, row.WorktreeID, row.InstanceID, text)
 
@@ -484,14 +486,53 @@ func (s *Service) alignTurnState(ctx context.Context, backend agents.BackendID, 
 	}
 }
 
-// Close gracefully stops the background reconciler.
+// Close gracefully stops the background reconciler and turn projections.
 func (s *Service) Close() {
 	s.closeOnce.Do(func() {
+		if s.projection != nil {
+			s.projection.Close()
+		}
 		if s.stopReconcile != nil {
 			close(s.stopReconcile)
 			<-s.reconcileDone
 		}
 	})
+}
+
+// TurnActivity returns the structured step timeline and change summary for the
+// requested turn (or the latest turn when turnID is empty). Live/recent turns
+// are served from the in-memory TurnProjection; older turns fall back to the
+// agent-native transcript via HistoryPage when supported.
+func (s *Service) TurnActivity(ctx context.Context, projectID uint, sessionID, turnID string) (TurnActivityResponse, error) {
+	row, err := s.loadScoped(projectID, sessionID)
+	if err != nil {
+		return TurnActivityResponse{}, err
+	}
+	if isCollabRow(row) {
+		return TurnActivityResponse{}, fmt.Errorf("%w: collaborative session", ErrUnsupportedCapability)
+	}
+	if s.projection != nil {
+		if live, ok := s.projection.Activity(row.ID, turnID); ok {
+			return *live, nil
+		}
+	}
+	backend := agents.BackendID(row.Backend)
+	if !s.capabilities(backend).SessionHistory {
+		return TurnActivityResponse{
+			TurnID: turnID,
+			Phase:  agents.TurnEnded,
+			Steps:  []ProgressStep{},
+			Source: "history",
+		}, nil
+	}
+	hist, err := s.HistoryPage(ctx, projectID, sessionID, HistoryOptions{
+		Limit:         200,
+		IncludeImages: false,
+	})
+	if err != nil {
+		return TurnActivityResponse{}, err
+	}
+	return SummarizeHistoryToActivity(hist.Events, turnID), nil
 }
 
 // runReconciler periodically inspects active sessions and clears stale running states.

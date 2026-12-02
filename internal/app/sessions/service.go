@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -223,6 +224,11 @@ type Service struct {
 	// turnTracker records the turn state of each native session.
 	turnTracker *turns.Tracker
 
+	// projection maintains high-SNR turn progress, in-flight message buffers,
+	// and turn-level file change sets in memory.
+	projection       *TurnProjection
+	workspaceChanges WorkspaceChangeInspector
+
 	// eventBus manages multiplexed client event streams.
 	eventBus *EventBusManager
 
@@ -258,6 +264,7 @@ func NewServiceWithStore(st StoreRepository, registry *agents.Registry, instance
 	s.turnTracker.SetOnTurnEnded(func(backend agents.BackendID, nativeSessionID string, timestamp time.Time) {
 		s.TouchInteraction(backend, nativeSessionID, timestamp)
 	})
+	s.projection = newTurnProjection(s)
 	s.eventBus = NewEventBusManager(s)
 	for _, opt := range opts {
 		opt(s)
@@ -288,6 +295,14 @@ func WithEventsManager(mgr *events.Manager) Option {
 	}
 }
 
+// WithWorkspaceChangeInspector wires an optional workspace change summary provider
+// (implemented by projects.Service) for turn-level Git/file change detection.
+func WithWorkspaceChangeInspector(fn WorkspaceChangeInspector) Option {
+	return func(s *Service) {
+		s.workspaceChanges = fn
+	}
+}
+
 // SetEventsManager attaches the platform-wide unified event manager to the session service.
 func (s *Service) SetEventsManager(mgr *events.Manager) {
 	s.eventsMgr = mgr
@@ -296,9 +311,20 @@ func (s *Service) SetEventsManager(mgr *events.Manager) {
 	}
 }
 
+type sessionSubscribeExtra struct {
+	Detail string `json:"detail"`
+}
+
 // OnSubscribe implements events.ChannelHandler for the "sessions" channel.
 func (s *Service) OnSubscribe(ctx context.Context, busID string, req events.SubscribeRequest) (any, error) {
-	return s.eventBus.SubscribeSession(ctx, busID, req.ProjectID, req.TargetID, req.LastEventID)
+	detailMode := detailSummary
+	if len(req.Extra) > 0 {
+		var extra sessionSubscribeExtra
+		if err := json.Unmarshal(req.Extra, &extra); err == nil && extra.Detail == detailFull {
+			detailMode = detailFull
+		}
+	}
+	return s.eventBus.SubscribeSessionWithDetail(ctx, busID, req.ProjectID, req.TargetID, req.LastEventID, detailMode)
 }
 
 // OnUnsubscribe implements events.ChannelHandler for the "sessions" channel.

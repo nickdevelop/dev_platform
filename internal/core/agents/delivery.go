@@ -1,20 +1,17 @@
 package agents
 
 // DeliveryGate is the single admission rule for normalized events. Adapters
-// run every event they produce through it at normalization time, so events
-// the workbench never shows (thinking, ordinary tool activity, events the
-// adapter could not classify) never reach the instance replay buffer, the
-// session stream, or history. Human interaction stays: messages, questions
-// and their results, confirmations, turn boundaries, lifecycle and errors.
-//
-// A gate is stateful: it remembers question call ids so the result of a
-// question tool is admitted while the results of other tools are not. Each
-// independent stream (one live subscription, one history read) owns its gate.
+// run every event they produce through it at normalization time:
+//   - Assistant/user messages, interactions, turn boundaries, lifecycle, and errors pass through.
+//   - Thinking events pass ONLY once settled (Final == true), eliminating typewriter streaming noise.
+//   - Tool calls and tool results pass through for collapsible statistical summaries;
+//     AdmitAll additionally bounds large tool output strings via BoundForDelivery.
+//   - Unclassified EventUnknown payloads are dropped.
 type DeliveryGate struct {
 	questionCallIDs map[string]struct{}
 }
 
-// NewDeliveryGate returns a gate with no open question calls.
+// NewDeliveryGate returns a gate for normalized stream admission.
 func NewDeliveryGate() *DeliveryGate {
 	return &DeliveryGate{questionCallIDs: make(map[string]struct{})}
 }
@@ -29,32 +26,46 @@ func (g *DeliveryGate) Admit(ev NormalizedEvent) bool {
 			g.questionCallIDs = make(map[string]struct{})
 		}
 		return true
+	case EventThinking:
+		return ev.Thinking != nil && ev.Thinking.Final
 	case EventToolCall:
-		if ev.ToolCall == nil || !IsQuestionTool(ev.ToolCall.Name) {
+		if ev.ToolCall == nil {
 			return false
 		}
-		if ev.ToolCall.CallID != "" {
+		if IsQuestionTool(ev.ToolCall.Name) && ev.ToolCall.CallID != "" {
 			g.questionCallIDs[ev.ToolCall.CallID] = struct{}{}
 		}
 		return true
 	case EventToolResult:
-		if ev.ToolResult == nil {
-			return false
-		}
-		_, ok := g.questionCallIDs[ev.ToolResult.CallID]
-		return ok
+		return ev.ToolResult != nil
 	default:
 		return false
 	}
 }
 
-// AdmitAll returns the admitted subset of events, preserving order. It is the
-// batch form for history reads, which materialize a whole transcript at once.
+// BoundForDelivery returns a copy of ev with oversized tool outputs truncated to
+// MaxToolOutputSummaryBytes so replay and SSE buffers remain bounded.
+func BoundForDelivery(ev NormalizedEvent) NormalizedEvent {
+	if ev.Type != EventToolResult || ev.ToolResult == nil || len(ev.ToolResult.Output) <= MaxToolOutputSummaryBytes {
+		return ev
+	}
+	copied := *ev.ToolResult
+	const suffix = "\n…(输出已截断)"
+	keep := MaxToolOutputSummaryBytes - len(suffix)
+	if keep < 0 {
+		keep = 0
+	}
+	copied.Output = copied.Output[:keep] + suffix
+	ev.ToolResult = &copied
+	return ev
+}
+
+// AdmitAll returns the admitted subset of events, preserving order and bounding oversized tool outputs.
 func (g *DeliveryGate) AdmitAll(events []NormalizedEvent) []NormalizedEvent {
 	out := make([]NormalizedEvent, 0, len(events))
 	for _, ev := range events {
 		if g.Admit(ev) {
-			out = append(out, ev)
+			out = append(out, BoundForDelivery(ev))
 		}
 	}
 	return out

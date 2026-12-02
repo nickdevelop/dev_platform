@@ -14,6 +14,8 @@ export const BUS_EVENT_TYPES = [
   'tool_call',
   'tool_result',
   'turn',
+  'turn_progress',
+  'turn_changes',
   'interactions',
   'interaction',
   'resync',

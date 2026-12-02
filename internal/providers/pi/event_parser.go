@@ -62,12 +62,10 @@ type parser struct {
 	// thinkingOpen tracks a streamed reasoning block, so a turn that ends
 	// without a thinking_end still closes it instead of leaving the workbench
 	// with a block that never settles.
-	thinkingOpen bool
-	// thinkingStreamed records whether any thinking_delta arrived for the open
-	// block. A block that only reports thinking_end carries its authoritative
-	// text in the end record, and that text must reach the workbench instead
-	// of an empty terminator.
+	thinkingOpen     bool
 	thinkingStreamed bool
+	thinkingBuf      strings.Builder
+	thinkingStart    time.Time
 
 	// turnMu guards the open agent run. normalize runs on the read goroutine
 	// while an interrupt or a process exit closes the run from another.
@@ -196,7 +194,7 @@ func (p *parser) parseLine(line []byte, emit func(agents.NormalizedEvent)) {
 	}
 	for _, normalized := range p.normalize(&event, record) {
 		if p.gate.Admit(normalized) {
-			emit(normalized)
+			emit(agents.BoundForDelivery(normalized))
 		}
 	}
 }
@@ -301,11 +299,17 @@ func (p *parser) normalize(event *piEvent, raw []byte) []agents.NormalizedEvent 
 		if update != nil && update.Type == "thinking_start" {
 			p.thinkingOpen = true
 			p.thinkingStreamed = false
+			p.thinkingBuf.Reset()
+			p.thinkingStart = p.now()
 			return nil
 		}
 		if update != nil && update.Type == "thinking_delta" {
 			p.thinkingOpen = true
 			p.thinkingStreamed = true
+			if p.thinkingStart.IsZero() {
+				p.thinkingStart = p.now()
+			}
+			p.thinkingBuf.WriteString(update.Delta)
 			out := p.event()
 			out.Type = agents.EventThinking
 			out.Thinking = &agents.ThinkingPayload{Text: update.Delta, Final: false}
@@ -524,15 +528,24 @@ func (p *parser) closeThinking(content string) []agents.NormalizedEvent {
 	if !p.thinkingOpen {
 		return nil
 	}
-	text := ""
-	if !p.thinkingStreamed {
-		text = content
+	text := content
+	if text == "" {
+		text = p.thinkingBuf.String()
+	}
+	var durMs int64
+	if !p.thinkingStart.IsZero() {
+		now := p.now()
+		if !now.Before(p.thinkingStart) {
+			durMs = now.Sub(p.thinkingStart).Milliseconds()
+		}
 	}
 	p.thinkingOpen = false
 	p.thinkingStreamed = false
+	p.thinkingBuf.Reset()
+	p.thinkingStart = time.Time{}
 	out := p.event()
 	out.Type = agents.EventThinking
-	out.Thinking = &agents.ThinkingPayload{Text: text, Final: true}
+	out.Thinking = &agents.ThinkingPayload{Text: text, Final: true, DurationMs: durMs}
 	return []agents.NormalizedEvent{out}
 }
 

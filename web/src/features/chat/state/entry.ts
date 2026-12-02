@@ -18,6 +18,8 @@ export interface ChatEntry {
   text: string
   images?: ImageAttachment[]
   streaming: boolean
+  // Duration in milliseconds for settled steps (e.g., settled thinking blocks).
+  durationMs?: number
   // Timestamp of the entry, formatted as ISO string.
   timestamp?: string
   // The model that produced an assistant message, when one is known.

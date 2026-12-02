@@ -16,6 +16,7 @@ const (
 	ActionFetch    ToolAction = "fetch"
 	ActionQuestion ToolAction = "question"
 	ActionSubagent ToolAction = "subagent"
+	ActionSkill    ToolAction = "skill"
 	ActionOther    ToolAction = "other"
 )
 
@@ -23,6 +24,8 @@ const (
 func ClassifyTool(name string) ToolAction {
 	lower := strings.ToLower(strings.TrimSpace(name))
 	switch lower {
+	case "skill", "load_skill", "use_skill", "read_skill", "invoke_skill", "invoked_skill":
+		return ActionSkill
 	case "task", "subagent", "delegate", "spawn":
 		return ActionSubagent
 	case "read", "read_file", "readfile", "view_file", "view", "cat", "fetch_file", "open_file":
@@ -40,6 +43,9 @@ func ClassifyTool(name string) ToolAction {
 	default:
 		if strings.Contains(lower, "ask_user") || strings.Contains(lower, "question") {
 			return ActionQuestion
+		}
+		if strings.Contains(lower, "skill") {
+			return ActionSkill
 		}
 		if strings.HasPrefix(lower, "read") {
 			return ActionRead
@@ -206,4 +212,85 @@ func parseSingleQuestionItem(m map[string]any) StandardQuestionItem {
 	}
 
 	return item
+}
+
+// ExtractToolTarget extracts a concise human-readable target summary (file path,
+// shell command line, search query, URL, or subagent label) from heterogeneous
+// tool call input JSON. It returns "" when no recognizable target is present.
+func ExtractToolTarget(name string, input []byte) string {
+	if len(input) == 0 {
+		return ""
+	}
+	var raw any
+	if err := json.Unmarshal(input, &raw); err != nil {
+		return ""
+	}
+	if strVal, isStr := raw.(string); isStr {
+		var inner any
+		if err := json.Unmarshal([]byte(strVal), &inner); err == nil {
+			raw = inner
+		}
+	}
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return ""
+	}
+
+	var keys []string
+	switch ClassifyTool(name) {
+	case ActionRead, ActionEdit:
+		keys = []string{"filePath", "file_path", "path", "target_file", "TargetFile", "file", "filename", "absolute_path", "AbsolutePath", "directory", "DirectoryPath"}
+	case ActionCommand:
+		keys = []string{"command", "cmd", "CommandLine", "script"}
+	case ActionSearch:
+		keys = []string{"pattern", "query", "Query", "Pattern", "search_term", "glob", "path", "SearchPath", "SearchDirectory"}
+	case ActionFetch:
+		keys = []string{"url", "URL", "Url", "query", "Query"}
+	case ActionSubagent:
+		keys = []string{"description", "role", "Role", "subagent_type", "name", "prompt", "Prompt"}
+	case ActionSkill:
+		keys = []string{"name", "skill", "skillName", "skill_name", "path", "description"}
+	case ActionQuestion:
+		keys = []string{"header", "question"}
+	default:
+		keys = []string{"path", "filePath", "file_path", "query", "command", "url", "name"}
+	}
+
+	val := firstNonEmptyString(m, keys...)
+	if val == "" && ClassifyTool(name) != ActionCommand {
+		val = firstNonEmptyString(m, "path", "filePath", "file_path", "query", "command", "url")
+	}
+	return compactSingleLine(val, 80)
+}
+
+func firstNonEmptyString(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if raw, ok := m[k]; ok {
+			if s, ok := raw.(string); ok {
+				trimmed := strings.TrimSpace(s)
+				if trimmed != "" {
+					return trimmed
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func compactSingleLine(s string, maxRunes int) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if idx := strings.IndexAny(s, "\r\n"); idx >= 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	if maxRunes <= 0 {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return string(runes[:maxRunes-1]) + "…"
 }

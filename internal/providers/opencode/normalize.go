@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"devplatform/internal/core/agents"
@@ -12,6 +13,57 @@ import (
 type toolCallInfo struct {
 	name  string
 	input []byte
+}
+
+type reasoningState struct {
+	startedAt time.Time
+	text      string
+}
+
+func (inst *instance) startReasoning(sessionID string) {
+	inst.mu.Lock()
+	defer inst.mu.Unlock()
+	if inst.reasoning == nil {
+		inst.reasoning = make(map[string]reasoningState)
+	}
+	cur := inst.reasoning[sessionID]
+	if cur.startedAt.IsZero() {
+		cur.startedAt = inst.now()
+	}
+	inst.reasoning[sessionID] = cur
+}
+
+func (inst *instance) appendReasoningDelta(sessionID, delta string) {
+	inst.mu.Lock()
+	defer inst.mu.Unlock()
+	if inst.reasoning == nil {
+		inst.reasoning = make(map[string]reasoningState)
+	}
+	cur := inst.reasoning[sessionID]
+	if cur.startedAt.IsZero() {
+		cur.startedAt = inst.now()
+	}
+	cur.text += delta
+	inst.reasoning[sessionID] = cur
+}
+
+func (inst *instance) finishReasoning(sessionID, finalText string) (string, int64) {
+	inst.mu.Lock()
+	defer inst.mu.Unlock()
+	cur := inst.reasoning[sessionID]
+	delete(inst.reasoning, sessionID)
+	text := finalText
+	if text == "" {
+		text = cur.text
+	}
+	var durMs int64
+	if !cur.startedAt.IsZero() {
+		now := inst.now()
+		if !now.Before(cur.startedAt) {
+			durMs = now.Sub(cur.startedAt).Milliseconds()
+		}
+	}
+	return text, durMs
 }
 
 // rememberTool records a tool's name and input until its result is emitted.
@@ -372,18 +424,21 @@ func (inst *instance) normalize(event *Event) []agents.NormalizedEvent {
 		return []agents.NormalizedEvent{inst.lifecycleEvent(sessionID, "text_started", "")}
 
 	case "session.reasoning.started":
+		inst.startReasoning(sessionID)
 		return nil
 
 	case "session.reasoning.delta":
+		inst.appendReasoningDelta(sessionID, data.Delta)
 		out := inst.event(sessionID)
 		out.Type = agents.EventThinking
 		out.Thinking = &agents.ThinkingPayload{Text: data.Delta, Final: false}
 		return []agents.NormalizedEvent{out}
 
 	case "session.reasoning.ended":
+		text, durMs := inst.finishReasoning(sessionID, data.Text)
 		out := inst.event(sessionID)
 		out.Type = agents.EventThinking
-		out.Thinking = &agents.ThinkingPayload{Text: data.Text, Final: true}
+		out.Thinking = &agents.ThinkingPayload{Text: text, Final: true, DurationMs: durMs}
 		return []agents.NormalizedEvent{out}
 
 	case "session.tool.input.started":

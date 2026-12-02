@@ -397,6 +397,31 @@ func runServer(args []string) error {
 		sessions.WithCatalog(catalog),
 		sessions.WithDataDir(dataDir),
 		sessions.WithProjectDirectoryResolver(projectService),
+		sessions.WithWorkspaceChangeInspector(func(ctx context.Context, projectID, worktreeID uint) (sessions.WorkspaceChangeSummary, error) {
+			var wt []uint
+			if worktreeID > 0 {
+				wt = []uint{worktreeID}
+			}
+			summary, err := projectService.WorkspaceChangeStats(ctx, projectID, wt...)
+			if err != nil {
+				return sessions.WorkspaceChangeSummary{}, err
+			}
+			out := sessions.WorkspaceChangeSummary{
+				IsGit: summary.IsGit,
+				Files: make([]sessions.WorkspaceFileChange, 0, len(summary.Files)),
+			}
+			for _, f := range summary.Files {
+				out.Files = append(out.Files, sessions.WorkspaceFileChange{
+					Path:      f.Path,
+					Status:    f.Status,
+					Staged:    f.Staged,
+					Additions: f.Additions,
+					Deletions: f.Deletions,
+					Signature: f.Signature,
+				})
+			}
+			return out, nil
+		}),
 	)
 	defer sessionService.Close()
 	promptRepo := prompts.NewRepository(db)

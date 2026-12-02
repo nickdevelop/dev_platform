@@ -13,6 +13,11 @@ import (
 // here; the instance replay ring bounds retained event memory instead.
 const MaxRawEventBytes = 64 * 1024
 
+// MaxToolOutputSummaryBytes bounds a tool result's Output string when carried
+// over the delivery stream so large shell/file outputs cannot exhaust replay
+// or SSE buffers.
+const MaxToolOutputSummaryBytes = 8 * 1024
+
 // MaxHistoryEvents bounds how many prior events one history read returns.
 // A transcript is unbounded in principle — a long session's pi JSONL file is
 // routinely megabytes — so a reader keeps the most recent events and reports
@@ -267,14 +272,16 @@ type MessageModel struct {
 }
 
 // ThinkingPayload carries the agent's reasoning, or one streaming chunk of it:
-// chunks arrive with Final false and the last one closes the block with Final
-// true. It mirrors MessagePayload's streaming contract so the two render
-// identically.
+// chunks arrive with Final false and the last one closes it with Final
+// true. Non-final chunks are blocked at the delivery gate so reasoning is only
+// delivered as settled blocks (non-typewriter mode), optionally carrying DurationMs.
 type ThinkingPayload struct {
 	// Text is the reasoning body, or the chunk's text delta.
 	Text string `json:"text"`
 	// Final reports whether this payload completes the reasoning block.
 	Final bool `json:"final"`
+	// DurationMs reports how long the reasoning block took in milliseconds.
+	DurationMs int64 `json:"durationMs,omitempty"`
 }
 
 // ToolCallPayload announces a tool invocation the agent requested. Input is

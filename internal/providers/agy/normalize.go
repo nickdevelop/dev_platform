@@ -82,11 +82,13 @@ type EventNormalizer struct {
 	model      string
 	now        func() time.Time
 
-	currentTurnID   string
-	turnActive      bool
-	activeCalls     map[int]string // stepIndex -> toolName
-	accumulatedText strings.Builder
-	gate            *agents.DeliveryGate
+	currentTurnID       string
+	turnActive          bool
+	activeCalls         map[int]string // stepIndex -> toolName
+	accumulatedText     strings.Builder
+	accumulatedThinking strings.Builder
+	thinkingStartedAt   time.Time
+	gate                *agents.DeliveryGate
 }
 
 // NewEventNormalizer creates a normalizer for one agy session stream.
@@ -159,6 +161,7 @@ func (n *EventNormalizer) NormalizeACPUpdate(kind string, updateJSON json.RawMes
 			return nil, err
 		}
 		if chunk.Content.Text != "" {
+			events = append(events, n.flushThinking(ts)...)
 			n.accumulatedText.WriteString(chunk.Content.Text)
 			events = append(events, agents.NormalizedEvent{
 				InstanceID: n.instanceID,
@@ -181,17 +184,10 @@ func (n *EventNormalizer) NormalizeACPUpdate(kind string, updateJSON json.RawMes
 			return nil, err
 		}
 		if chunk.Content.Text != "" {
-			events = append(events, agents.NormalizedEvent{
-				InstanceID: n.instanceID,
-				SessionID:  n.sessionID,
-				Backend:    n.backend,
-				Timestamp:  ts,
-				Type:       agents.EventThinking,
-				Thinking: &agents.ThinkingPayload{
-					Text:  chunk.Content.Text,
-					Final: false,
-				},
-			})
+			if n.thinkingStartedAt.IsZero() {
+				n.thinkingStartedAt = ts
+			}
+			n.accumulatedThinking.WriteString(chunk.Content.Text)
 		}
 
 	case "tool_call":
@@ -199,6 +195,7 @@ func (n *EventNormalizer) NormalizeACPUpdate(kind string, updateJSON json.RawMes
 		if err := json.Unmarshal(updateJSON, &tc); err != nil {
 			return nil, err
 		}
+		events = append(events, n.flushThinking(ts)...)
 		name := tc.Name
 		if name == "" {
 			name = tc.Title
@@ -246,10 +243,11 @@ func (n *EventNormalizer) NormalizeACPUpdate(kind string, updateJSON json.RawMes
 	return n.gate.AdmitAll(events), nil
 }
 
-// EndTurn produces the closing EventMessage (Final: true) and EventTurn (TurnEnded).
+// EndTurn produces any pending settled EventThinking, closing EventMessage (Final: true) and EventTurn (TurnEnded).
 func (n *EventNormalizer) EndTurn(outcome agents.TurnOutcome, usage *acp.UsageStats) []agents.NormalizedEvent {
 	ts := n.now()
 	var events []agents.NormalizedEvent
+	events = append(events, n.flushThinking(ts)...)
 
 	var msgUsage *agents.MessageUsage
 	if usage != nil {
@@ -294,6 +292,31 @@ func (n *EventNormalizer) EndTurn(outcome agents.TurnOutcome, usage *acp.UsageSt
 	n.turnActive = false
 	n.accumulatedText.Reset()
 	return n.gate.AdmitAll(events)
+}
+
+func (n *EventNormalizer) flushThinking(ts time.Time) []agents.NormalizedEvent {
+	if n.accumulatedThinking.Len() == 0 {
+		return nil
+	}
+	text := n.accumulatedThinking.String()
+	n.accumulatedThinking.Reset()
+	var durationMs int64
+	if !n.thinkingStartedAt.IsZero() && !ts.Before(n.thinkingStartedAt) {
+		durationMs = ts.Sub(n.thinkingStartedAt).Milliseconds()
+	}
+	n.thinkingStartedAt = time.Time{}
+	return []agents.NormalizedEvent{{
+		InstanceID: n.instanceID,
+		SessionID:  n.sessionID,
+		Backend:    n.backend,
+		Timestamp:  ts,
+		Type:       agents.EventThinking,
+		Thinking: &agents.ThinkingPayload{
+			Text:       text,
+			Final:      true,
+			DurationMs: durationMs,
+		},
+	}}
 }
 
 // Normalize parses one raw JSON line from agy stdout and returns the events the
@@ -444,24 +467,29 @@ func (n *EventNormalizer) normalizeStepUpdate(raw *RawagyEvent) ([]agents.Normal
 		} else if su.State == "DONE" || su.State == "ERROR" {
 			delete(n.activeCalls, su.StepIndex)
 			output := ""
+			isErr := su.State == "ERROR"
 			if su.ToolInfo != nil {
 				if su.ToolInfo.Output != "" {
 					output = su.ToolInfo.Output
 				} else if su.ToolInfo.Error != nil {
 					output = su.ToolInfo.Error.Message
 				}
+				if su.ToolInfo.Error != nil {
+					isErr = true
+				}
 			}
-			events = append(events, agents.NormalizedEvent{
+			events = append(events, agents.BoundForDelivery(agents.NormalizedEvent{
 				InstanceID: n.instanceID,
 				SessionID:  n.sessionID,
 				Backend:    n.backend,
 				Timestamp:  ts,
 				Type:       agents.EventToolResult,
 				ToolResult: &agents.ToolResultPayload{
-					CallID: callID,
-					Output: output,
+					CallID:  callID,
+					Output:  output,
+					IsError: isErr,
 				},
-			})
+			}))
 		}
 	}
 

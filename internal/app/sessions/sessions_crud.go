@@ -53,6 +53,7 @@ func (s *Service) reconcileList(projectID uint, rows []database.AgentSession) []
 	for _, inst := range index {
 		if instanceRunnable(inst) {
 			s.turnTracker.Ensure(inst.ID)
+			s.projection.Ensure(inst.ID)
 		}
 	}
 	out := make([]Session, 0, len(rows))
@@ -181,6 +182,7 @@ func (s *Service) Delete(projectID uint, sessionID string) error {
 	// The turn tracker is keyed by native session; drop the entry so a later
 	// re-index of the same native session starts from a clean state.
 	s.turnTracker.Forget(agents.BackendID(row.Backend), row.NativeSessionID)
+	s.projection.ForgetSession(row.ID)
 	return nil
 }
 
@@ -331,6 +333,8 @@ func (s *Service) CreateWithOptions(ctx context.Context, opts CreateOptions) (Cr
 		_ = s.store.UpdateModel(row.ID, opts.Model)
 		row.Model = opts.Model
 	}
+	s.registerProjectionSession(row)
+	s.projection.Ensure(inst.ID)
 	outcome := CreateOutcome{Session: row}
 	onBound := func(nativeSessionID string) error {
 		if nativeSessionID == outcome.Session.NativeSessionID {
@@ -467,6 +471,8 @@ func (s *Service) Continue(ctx context.Context, projectID uint, sessionID string
 		return Session{}, err
 	}
 	s.turnTracker.Ensure(inst.ID)
+	s.registerProjectionRow(row)
+	s.projection.Ensure(inst.ID)
 	s.alignTurnState(ctx, backend, ref)
 	return s.sessionFromModel(row), nil
 }
@@ -505,7 +511,38 @@ func (s *Service) bindNativeSession(rowID, nativeSessionID string) error {
 	if s.eventBus != nil {
 		s.eventBus.RebindNativeSession(rowID, nativeSessionID)
 	}
+	if s.projection != nil {
+		s.projection.RebindNativeSession(rowID, nativeSessionID)
+	}
 	return nil
+}
+
+func (s *Service) registerProjectionSession(sess Session) {
+	if s.projection == nil || sess.ID == "" || sess.Kind == SessionKindCollab {
+		return
+	}
+	s.projection.RegisterSession(sessionMeta{
+		sessionID:       sess.ID,
+		projectID:       sess.ProjectID,
+		worktreeID:      sess.WorktreeID,
+		instanceID:      sess.InstanceID,
+		backend:         sess.Backend,
+		nativeSessionID: sess.NativeSessionID,
+	})
+}
+
+func (s *Service) registerProjectionRow(row database.AgentSession) {
+	if s.projection == nil || row.ID == "" || isCollabRow(row) {
+		return
+	}
+	s.projection.RegisterSession(sessionMeta{
+		sessionID:       row.ID,
+		projectID:       row.ProjectID,
+		worktreeID:      row.WorktreeID,
+		instanceID:      row.InstanceID,
+		backend:         agents.BackendID(row.Backend),
+		nativeSessionID: row.NativeSessionID,
+	})
 }
 
 // newSessionRow builds a fresh index row for a native session.

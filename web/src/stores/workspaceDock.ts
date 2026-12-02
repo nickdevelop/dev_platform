@@ -112,6 +112,7 @@ export const useWorkspaceDockStore = defineStore('workspaceDock', {
         MAX_FILE_TREE_WIDTH,
       ),
       quickSearchOpen: false,
+      scopeRevisions: {} as Record<string, number>,
     }
   },
 
@@ -143,9 +144,20 @@ export const useWorkspaceDockStore = defineStore('workspaceDock', {
     hasDirtyTabs(state): boolean {
       return state.openTabs.some((t) => t.isDirty)
     },
+
+    scopeRevision(state) {
+      return (projectId: number, worktreeId: number = 0): number => {
+        return state.scopeRevisions[`${projectId}:${worktreeId}`] ?? 0
+      }
+    },
   },
 
   actions: {
+    notifyScopeChanged(projectId: number, worktreeId: number = 0) {
+      const key = `${projectId}:${worktreeId}`
+      this.scopeRevisions[key] = (this.scopeRevisions[key] ?? 0) + 1
+    },
+
     setSessionScope(projectId: number, worktreeId: number = 0, sessionId?: string) {
       this.activeScope = { projectId, worktreeId, sessionId }
       if (!this.isLocked) {

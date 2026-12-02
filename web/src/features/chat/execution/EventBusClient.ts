@@ -143,6 +143,16 @@ function getOrCreateSessionHandler(
         return
       }
 
+      if (eventType === 'turn_progress') {
+        store.applyTurnProgress?.(sessionId, raw)
+        return
+      }
+
+      if (eventType === 'turn_changes') {
+        store.applyTurnChanges?.(sessionId, raw)
+        return
+      }
+
       if (env.id !== undefined && env.id > 0) {
         lastEventIds.set(sessionId, String(env.id))
       } else if (raw.sequence !== undefined && raw.sequence > 0) {
@@ -192,6 +202,13 @@ export async function subscribeSessionOnBus(
     // Apply the authoritative initial snapshot
     if (snapshot?.turn) {
       store.applyTurn(sessionId, snapshot.turn)
+    }
+    if (snapshot?.activeTurn) {
+      store.hydrateActiveTurn?.(sessionId, snapshot.activeTurn)
+      const seq = snapshot.activeTurn.inFlightMessage?.sequence
+      if (seq && seq > 0 && !lastEventIds.has(sessionId)) {
+        lastEventIds.set(sessionId, String(seq))
+      }
     }
     if (snapshot?.interactions) {
       store.applyInteractionSnapshot(sessionId, snapshot.interactions)

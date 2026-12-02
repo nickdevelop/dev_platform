@@ -169,7 +169,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 				Type:      agents.EventThinking,
 				SessionID: ref.SessionID,
 				Timestamp: a.now(),
-				Thinking:  &agents.ThinkingPayload{Text: result.Reasoning, Final: true},
+				Thinking:  &agents.ThinkingPayload{Text: result.Reasoning, Final: true, DurationMs: llmDurationMs},
 			})
 		}
 

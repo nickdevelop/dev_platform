@@ -327,8 +327,11 @@ func (m *Manager) ListSubscriptions(uuid string) (map[string][]string, error) {
 // isCriticalEventType identifies events critical to state machine integrity and human interactions.
 func isCriticalEventType(eventType string) bool {
 	switch eventType {
-	case "ready", "turn_started", "turn_ended", "interaction_requested", "interaction_resolved",
-		"session_lifecycle", "status_change", "task_finished", "flow_completed", "error", "stream_error":
+	case "ready",
+		"turn", "turn_started", "turn_ended", "turn_changes",
+		"interaction", "interaction_requested", "interaction_resolved", "interactions",
+		"lifecycle", "session_lifecycle", "status", "status_change",
+		"resync", "closed", "task_finished", "flow_completed", "error", "stream_error":
 		return true
 	default:
 		return false

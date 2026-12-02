@@ -574,7 +574,7 @@ func TestAdapterSubscribeMapsNativeEvents(t *testing.T) {
 	}
 	defer adapter.StopInstance(context.Background(), instance.ID)
 
-	got := collectEvents(t, ch, 6)
+	got := collectEvents(t, ch, 8)
 
 	// 1-3: a streamed assistant message: deltas then a final full-text
 	// snapshot.
@@ -595,10 +595,15 @@ func TestAdapterSubscribeMapsNativeEvents(t *testing.T) {
 	if got[4].Type != agents.EventMessage || !got[4].Message.Final || got[4].Message.Text != "complete" {
 		t.Fatalf("event 4 = %+v", got[4])
 	}
-	// 6-8: the ordinary tool call, its result and the unmapped event are
-	// removed by the delivery gate; only the failure reaches the stream.
-	if got[5].Type != agents.EventError || got[5].Error.Code != "execution_failed" || !strings.Contains(got[5].Error.Message, "boom") {
-		t.Fatalf("event 5 = %+v", got[5])
+	// 6-7: tool_call and tool_result are now admitted; evt_10 (unmapped) is dropped; evt_9 is error.
+	if got[5].Type != agents.EventToolCall || got[5].ToolCall.Name != "bash" {
+		t.Fatalf("event 5 = %+v, want bash tool_call", got[5])
+	}
+	if got[6].Type != agents.EventToolResult || got[6].ToolResult.Output != "ok" {
+		t.Fatalf("event 6 = %+v, want bash tool_result", got[6])
+	}
+	if got[7].Type != agents.EventError || got[7].Error.Code != "execution_failed" || !strings.Contains(got[7].Error.Message, "boom") {
+		t.Fatalf("event 7 = %+v", got[7])
 	}
 
 	// Envelope: platform backend, this instance, increasing sequence, stamps.
@@ -656,11 +661,14 @@ func TestAdapterSubscribeDropsLargeToolResult(t *testing.T) {
 	}
 	defer adapter.StopInstance(context.Background(), instance.ID)
 
-	// collectEvents runs Validate on every event. The first delivered event
-	// is the sentinel: the large tool result was dropped and the stream went on.
-	got := collectEvents(t, ch, 1)
-	if got[0].Type != agents.EventMessage || got[0].Message == nil || got[0].Message.Text != "after" {
-		t.Fatalf("event = %+v, want the sentinel message after the dropped tool result", got[0])
+	// collectEvents runs Validate on every event. Large tool output is truncated
+	// to MaxToolOutputSummaryBytes rather than dropped or overflowing buffers.
+	got := collectEvents(t, ch, 2)
+	if got[0].Type != agents.EventToolResult || got[0].ToolResult == nil || len(got[0].ToolResult.Output) > agents.MaxToolOutputSummaryBytes {
+		t.Fatalf("event 0 = %+v, want bounded tool_result", got[0])
+	}
+	if got[1].Type != agents.EventMessage || got[1].Message == nil || got[1].Message.Text != "after" {
+		t.Fatalf("event 1 = %+v, want the sentinel message after the tool result", got[1])
 	}
 }
 
@@ -1207,25 +1215,28 @@ func TestListHistoryMapsOpenCodeMessages(t *testing.T) {
 		t.Fatalf("ListHistory: %v", err)
 	}
 	events := result.Events
-	if len(events) != 2 {
-		t.Fatalf("ListHistory returned %d events, want 2 (user, assistant text): %+v", len(events), events)
+	if len(events) != 7 {
+		t.Fatalf("ListHistory returned %d events, want 7 (with settled thinking and tool events): %+v", len(events), events)
 	}
 
 	if events[0].Type != agents.EventMessage || events[0].Message == nil ||
 		events[0].Message.Role != "user" || events[0].Message.Text != "历史里的用户消息" || !events[0].Message.Final {
 		t.Errorf("events[0] = %+v, want the user message", events[0])
 	}
-	if events[1].Type != agents.EventMessage || events[1].Message == nil ||
-		events[1].Message.Role != "assistant" || events[1].Message.Text != "历史里的助手回复" {
-		t.Errorf("events[1] = %+v, want the assistant message", events[1])
+	var assistantEv *agents.NormalizedEvent
+	for i := range events {
+		if events[i].Type == agents.EventMessage && events[i].Message != nil && events[i].Message.Role == "assistant" {
+			assistantEv = &events[i]
+			break
+		}
 	}
-	// The replayed assistant message carries the model that produced it, in
-	// the platform's provider/model form.
-	if events[1].Message == nil || events[1].Message.Model == nil ||
-		events[1].Message.Model.ID != "acme/acme-code" ||
-		events[1].Message.Model.Provider != "acme" ||
-		events[1].Message.Model.Variant != "default" {
-		t.Errorf("events[1].Message.Model = %+v, want acme/acme-code (acme, default)", events[1].Message.Model)
+	if assistantEv == nil || assistantEv.Message.Text != "历史里的助手回复" {
+		t.Errorf("missing assistant message in %+v", events)
+	} else if assistantEv.Message.Model == nil ||
+		assistantEv.Message.Model.ID != "acme/acme-code" ||
+		assistantEv.Message.Model.Provider != "acme" ||
+		assistantEv.Message.Model.Variant != "default" {
+		t.Errorf("assistantEv.Message.Model = %+v, want acme/acme-code (acme, default)", assistantEv.Message.Model)
 	}
 	// A user message never carries a model.
 	if events[0].Message != nil && events[0].Message.Model != nil {
@@ -1367,21 +1378,24 @@ func TestAdapterSubscribeStreamsReasoning(t *testing.T) {
 	}
 	defer adapter.StopInstance(context.Background(), instance.ID)
 
-	// Reasoning is removed by the delivery gate: the first delivered event is
-	// the reply itself, streamed and then closed.
-	got := collectEvents(t, stream, 2)
+	// Thinking deltas are dropped by the delivery gate; only the settled
+	// reasoning block is emitted (non-typewriter), followed by the streamed reply.
+	got := collectEvents(t, stream, 3)
 
-	if got[0].Type != agents.EventMessage || got[0].Message == nil || got[0].Message.Text != "答案" || got[0].Message.Final {
-		t.Errorf("event[0] = %+v, want the streamed text delta", got[0])
+	if got[0].Type != agents.EventThinking || got[0].Thinking == nil || !got[0].Thinking.Final || got[0].Thinking.Text != "先看再看" {
+		t.Errorf("event[0] = %+v, want settled thinking block", got[0])
 	}
-	if got[1].Type != agents.EventMessage || got[1].Message == nil || got[1].Message.Text != "答案" || !got[1].Message.Final {
-		t.Errorf("event[1] = %+v, want the final full-text text snapshot", got[1])
+	if got[1].Type != agents.EventMessage || got[1].Message == nil || got[1].Message.Text != "答案" || got[1].Message.Final {
+		t.Errorf("event[1] = %+v, want the streamed text delta", got[1])
+	}
+	if got[2].Type != agents.EventMessage || got[2].Message == nil || got[2].Message.Text != "答案" || !got[2].Message.Final {
+		t.Errorf("event[2] = %+v, want the final full-text text snapshot", got[2])
 	}
 }
 
-// TestAdapterSubscribeDropsReasoningWithoutDeltas pins that a non-streamed
-// reasoning block is removed by the delivery gate and does not stall the
-// stream: the reply after it still arrives.
+// TestAdapterSubscribeDropsReasoningWithoutDeltas pins that a settled
+// reasoning block without prior deltas is emitted directly by the delivery gate
+// and followed by the reply.
 func TestAdapterSubscribeDropsReasoningWithoutDeltas(t *testing.T) {
 	events := sseEvent("evt_1", "session.reasoning.ended",
 		`{"sessionID":"ses_1","assistantMessageID":"msg_1","reasoningID":"rs_1","text":"完整推理"}`, "/x") +
@@ -1414,10 +1428,13 @@ func TestAdapterSubscribeDropsReasoningWithoutDeltas(t *testing.T) {
 	}
 	defer adapter.StopInstance(context.Background(), instance.ID)
 
-	got := collectEvents(t, stream, 1)
+	got := collectEvents(t, stream, 2)
 
-	if got[0].Type != agents.EventMessage || got[0].Message == nil || got[0].Message.Text != "after" {
-		t.Errorf("event[0] = %+v, want the reply after the dropped reasoning block", got[0])
+	if got[0].Type != agents.EventThinking || got[0].Thinking == nil || !got[0].Thinking.Final || got[0].Thinking.Text != "完整推理" {
+		t.Errorf("event[0] = %+v, want settled thinking block", got[0])
+	}
+	if got[1].Type != agents.EventMessage || got[1].Message == nil || got[1].Message.Text != "after" {
+		t.Errorf("event[1] = %+v, want the reply after the reasoning block", got[1])
 	}
 }
 

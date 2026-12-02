@@ -245,6 +245,36 @@ func TestClientBusBufferOverflowAndCriticalEvents(t *testing.T) {
 	if bus.DroppedCount() != 1 {
 		t.Fatalf("critical event should have enqueued, but dropped count increased to %d", bus.DroppedCount())
 	}
+
+	// 4. Verify sessions wire event types ("turn", "interaction", "lifecycle", "turn_changes", "resync")
+	// are also treated as critical and wait for consumer space rather than dropping immediately.
+	for _, criticalType := range []string{"turn", "interaction", "lifecycle", "turn_changes", "resync"} {
+		freed := make(chan struct{})
+		go func() {
+			time.Sleep(15 * time.Millisecond)
+			<-bus.out
+			close(freed)
+		}()
+		mgr.Broadcast(EventEnvelope{
+			Channel:   ChannelSessions,
+			TargetID:  "s1",
+			EventType: criticalType,
+		})
+		<-freed
+		if bus.DroppedCount() != 1 {
+			t.Fatalf("critical event %q should have enqueued, dropped count = %d", criticalType, bus.DroppedCount())
+		}
+	}
+
+	// 5. Verify turn_progress is droppable (non-critical) when buffer is full without kicking stream.
+	mgr.Broadcast(EventEnvelope{
+		Channel:   ChannelSessions,
+		TargetID:  "s1",
+		EventType: "turn_progress",
+	})
+	if bus.DroppedCount() != 2 {
+		t.Fatalf("expected turn_progress to be droppable when buffer full, got dropped=%d", bus.DroppedCount())
+	}
 }
 
 func TestClientBusConnectionDisplacement(t *testing.T) {

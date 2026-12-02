@@ -52,8 +52,8 @@ func TestEventNormalizer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("normalize tool active: %v", err)
 	}
-	if len(events) != 0 {
-		t.Fatalf("expected the ordinary tool call to be dropped, got %+v", events)
+	if len(events) != 1 || events[0].Type != agents.EventToolCall || events[0].ToolCall.Name != "run_command" {
+		t.Fatalf("expected 1 tool_call event, got %+v", events)
 	}
 
 	// 4. Test tool call done
@@ -62,8 +62,8 @@ func TestEventNormalizer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("normalize tool done: %v", err)
 	}
-	if len(events) != 0 {
-		t.Fatalf("expected the ordinary tool result to be dropped, got %+v", events)
+	if len(events) != 1 || events[0].Type != agents.EventToolResult || events[0].ToolResult.IsError {
+		t.Fatalf("expected 1 tool_result event, got %+v", events)
 	}
 
 	// 5. Test tool call error
@@ -72,8 +72,8 @@ func TestEventNormalizer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("normalize tool error: %v", err)
 	}
-	if len(events) != 0 {
-		t.Fatalf("expected the failed tool result to be dropped, got %+v", events)
+	if len(events) != 1 || events[0].Type != agents.EventToolResult || !events[0].ToolResult.IsError {
+		t.Fatalf("expected 1 failed tool_result event, got %+v", events)
 	}
 
 	// 6. Test result event

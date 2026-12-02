@@ -38,6 +38,7 @@ import { ellipsisMiddle, formatTokens } from '../../shared/format'
 import SessionHeader from './pane/SessionHeader.vue'
 import CollabSessionChatView from '../groups/CollabSessionChatView.vue'
 import MessageView from './rendering/MessageView.vue'
+import TurnActivityDrawer from './rendering/TurnActivityDrawer.vue'
 import CapabilityControls from './CapabilityControls.vue'
 import ModelSelect from './composer/ModelSelect.vue'
 import ContextUsageMeter from './composer/ContextUsageMeter.vue'
@@ -927,6 +928,19 @@ function reconnect() {
   if (activeSession.value) sessions.resubscribe(props.projectId, activeSession.value.id)
 }
 
+const activeTurnProgress = computed(() => sessions.progressFor(props.sessionId))
+const activeTurnChanges = computed(() => sessions.latestChangesFor(props.sessionId))
+const activityDrawerVisible = ref(false)
+
+function openTurnActivity() {
+  activityDrawerVisible.value = true
+}
+
+function openTurnChangeDiff(filePath: string) {
+  const mode = activeTurnChanges.value?.isGit ? 'diff' : 'view'
+  openFileInPreview(filePath, { mode })
+}
+
 // removeSession deletes the platform index entry and returns to the project. The
 // agent-native transcript is untouched, which the confirmation says. The
 // deleted session also leaves the tab bar and releases its streams.
@@ -1038,8 +1052,10 @@ async function removeSession() {
                 :capabilities="activeSession.capabilities"
                 :stream-status="streamStatus"
                 :running="isRunning"
-                display="messages"
+                :turn-progress="activeTurnProgress"
+                display="all"
                 @open-file="onOpenFileFromMarkdown"
+                @open-activity="openTurnActivity"
               />
 
               <button
@@ -1081,6 +1097,46 @@ async function removeSession() {
           <p v-if="toolNotice" class="tool-notice" role="alert">{{ toolNotice }}</p>
 
           <p v-if="sendError" class="send-error" role="alert">{{ sendError }}</p>
+
+          <div
+            v-if="(!isRunning && activeTurnProgress && activeTurnProgress.totalSteps > 0) || (activeTurnChanges?.files?.length ?? 0) > 0"
+            class="turn-control-strip"
+            data-test="turn-control-strip"
+          >
+            <button
+              v-if="!isRunning && activeTurnProgress && activeTurnProgress.totalSteps > 0"
+              type="button"
+              class="turn-strip-action"
+              data-test="open-turn-activity-idle"
+              @click="openTurnActivity"
+            >
+              过程明细 · {{ activeTurnProgress.totalSteps }} 步
+            </button>
+            <template v-if="(activeTurnChanges?.files?.length ?? 0) > 0">
+              <span class="turn-changes-label">
+                本轮变更 ({{ activeTurnChanges?.files?.length ?? 0 }})
+                <span v-if="(activeTurnChanges?.totalAdditions ?? 0) > 0 || (activeTurnChanges?.totalDeletions ?? 0) > 0" class="turn-changes-stat">
+                  +{{ activeTurnChanges?.totalAdditions ?? 0 }}/-{{ activeTurnChanges?.totalDeletions ?? 0 }}
+                </span>
+              </span>
+              <div class="turn-changes-chips">
+                <button
+                  v-for="file in activeTurnChanges?.files ?? []"
+                  :key="file.path"
+                  type="button"
+                  class="turn-change-chip"
+                  data-test="turn-change-file"
+                  :title="`${file.path} (+${file.additions}/-${file.deletions})`"
+                  @click="openTurnChangeDiff(file.path)"
+                >
+                  <span class="turn-change-path">{{ file.path }}</span>
+                  <span v-if="file.additions > 0 || file.deletions > 0" class="turn-change-nums">
+                    +{{ file.additions }}/-{{ file.deletions }}
+                  </span>
+                </button>
+              </div>
+            </template>
+          </div>
 
           <form class="send composer" @submit.prevent="onSubmit">
             <div
@@ -1251,6 +1307,16 @@ async function removeSession() {
           />
         </div>
       </el-dialog>
+
+      <TurnActivityDrawer
+        v-model:visible="activityDrawerVisible"
+        :project-id="props.projectId"
+        :session-id="props.sessionId"
+        :turn-id="activeTurnProgress?.turnId"
+        :running="isRunning"
+        :turn-progress="activeTurnProgress"
+        @open-diff="openTurnChangeDiff"
+      />
 
       <!-- Delete Session Confirmation Dialog (Unified with UiDialog) -->
       <UiDialog
@@ -1666,6 +1732,84 @@ async function removeSession() {
 .retry:hover {
   border-color: var(--color-primary);
   color: var(--color-primary);
+}
+
+.turn-control-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  font-size: var(--text-size-11);
+}
+
+.turn-strip-action {
+  padding: 2px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-size-11);
+  cursor: pointer;
+}
+
+.turn-strip-action:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.turn-changes-label {
+  color: var(--color-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.turn-changes-stat {
+  font-family: var(--font-mono);
+  margin-left: 4px;
+}
+
+.turn-changes-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.turn-change-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-size-11);
+  cursor: pointer;
+  max-width: 240px;
+}
+
+.turn-change-chip:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.turn-change-path {
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn-change-nums {
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+  flex-shrink: 0;
 }
 
 .send {

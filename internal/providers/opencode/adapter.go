@@ -276,6 +276,7 @@ func (a *Adapter) StartInstance(ctx context.Context, request agents.StartInstanc
 		sessionModels: make(map[string]agents.MessageModel),
 		toolCalls:     make(map[string]toolCallInfo),
 		turns:         make(map[string]string),
+		reasoning:     make(map[string]reasoningState),
 		gate:          agents.NewDeliveryGate(),
 	}
 
@@ -514,6 +515,7 @@ type instance struct {
 	sessionModels map[string]agents.MessageModel
 	toolCalls     map[string]toolCallInfo
 	turns         map[string]string
+	reasoning     map[string]reasoningState
 	turnSeq       uint64
 	// gate is owned by the stream pump, which is the only normalization path
 	// for live events; it survives reconnects so question results still pair.

@@ -2580,6 +2580,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /projects/{id}/sessions/{sessionId}/turns/activity:
+    get:
+      summary: Read structured step activity for a session turn
+      description: >-
+        Returns the structured execution steps and change summary for the
+        requested turn (or the latest turn when turnId is omitted), reading
+        from live in-memory projection when available or falling back to
+        session history.
+      operationId: readProjectSessionTurnActivity
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identifier of the owning project.
+          schema:
+            type: integer
+            format: int64
+        - name: sessionId
+          in: path
+          required: true
+          description: Platform identifier of the session.
+          schema:
+            type: string
+        - name: turnId
+          in: query
+          required: false
+          description: Optional turn identifier; defaults to the latest turn.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Structured turn activity timeline and change summary.
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Project or session not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /projects/{id}/sessions/{sessionId}/history:
     get:
       summary: Read a session's prior turns

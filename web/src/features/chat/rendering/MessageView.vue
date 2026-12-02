@@ -37,7 +37,7 @@ import ToolOutput from './ToolOutput.vue'
 import ImagePreviewModal from './ImagePreviewModal.vue'
 import RunningIndicator from '../../../shared/components/RunningIndicator.vue'
 import { parsePromptMessage, promptBlockLabel, type PromptBlock } from '../../../shared/utils/promptBlock'
-import type { Capabilities } from '../../../api/sessions'
+import type { Capabilities, TurnProgress } from '../../../api/sessions'
 import type { ImageAttachment } from '../../../api/messageTypes'
 import type { ChatEntry } from '../state/entry'
 import type { StreamStatus } from '../../../stores/sessions'
@@ -49,6 +49,7 @@ const props = defineProps<{
   streamStatus?: StreamStatus
   display?: 'all' | 'messages' | 'activity' | 'chat'
   running?: boolean
+  turnProgress?: TurnProgress | null
   // Pure-chat message actions. Agent session panels leave these off.
   canEditUserMessages?: boolean
   canRegenerateEntryId?: string | null
@@ -59,6 +60,7 @@ const emit = defineEmits<{
   edit: [entry: ChatEntry]
   regenerate: [entry: ChatEntry]
   'open-file': [filePath: string]
+  'open-activity': []
 }>()
 
 function handleFoldableOpenFile(filePath: string, line?: number) {
@@ -125,6 +127,16 @@ function toolEventsVisible(): boolean {
 }
 const modelLabel = (m: NonNullable<ChatEntry['model']>) => log.modelLabel(m)
 const stepSummary = (entries: ChatEntry[]) => log.stepSummary(entries, resultForCall, props.running === true)
+const stepCategoryCounts = (entries: ChatEntry[]) => log.stepCategoryCounts(entries)
+const formatThinkingLabel = (durationMs?: number) => log.formatThinkingLabel(durationMs)
+const formatToolStepPrefix = (entry: ChatEntry) => log.formatToolStepPrefix(entry)
+const formatToolStepTarget = (entry: ChatEntry) => log.formatToolStepTarget(entry)
+const stepPendingSuffix = (entries: ChatEntry[]) => {
+  const pending = entries.some((entry) => entry.kind === 'tool_call' && !resultForCall(entry))
+  return pending ? (props.running === true ? ' · 运行中' : ' · 未完成') : ''
+}
+const isSingleThinkingBlock = (entries: ChatEntry[]) =>
+  entries.length === 1 && entries[0].kind === 'thinking'
 const isSubagentCall = (entry: ChatEntry) => log.isSubagentCall(entry, resultForCall)
 const subagentSessionId = (entry: ChatEntry) => log.subagentSessionId(entry, resultForCall)
 const subagentName = (entry: ChatEntry) => log.subagentName(entry)
@@ -615,25 +627,36 @@ async function copyMessage(entry: ChatEntry) {
 
         <template v-else>
           <details
+            v-if="displayMode !== 'chat' && isSingleThinkingBlock(block.entries)"
+            class="thinking single-thinking"
+            data-test="thinking"
+            :open="openItems.has(block.entries[0].id)"
+            @toggle="onItemToggle(block.entries[0].id, $event)"
+          >
+            <summary>
+              <span class="thinking-title">{{ formatThinkingLabel(block.entries[0].durationMs) }}</span>
+              <span v-if="block.entries[0].text" class="step-caret" aria-hidden="true">▾</span>
+            </summary>
+            <p class="thinking-text">{{ block.entries[0].text }}</p>
+          </details>
+          <details
+            v-else
             class="step-group"
             data-test="step-group"
             :open="openSteps.has(block.id)"
             @toggle="onStepToggle(block.id, $event)"
           >
             <summary class="step-summary">
-              <span class="step-icon" aria-hidden="true">
-                <svg v-if="displayMode === 'chat'" class="glyph-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M8 2a4 4 0 0 0-4 4c0 1.5.8 2.8 2 3.5V11h4V9.5c1.2-.7 2-2 2-3.5a4 4 0 0 0-4-4z" />
-                  <line x1="6" y1="13" x2="10" y2="13" />
-                  <line x1="7" y1="15" x2="9" y2="15" />
-                </svg>
-                <svg v-else class="glyph-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6">
-                  <circle cx="8" cy="8" r="2.5" />
-                  <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.05 3.05l1.41 1.41M11.54 11.54l1.41 1.41M3.05 12.95l1.41-1.41M11.54 4.46l1.41-1.41" />
-                </svg>
+              <span v-if="displayMode === 'chat'" class="step-title">思考过程</span>
+              <span v-else-if="stepCategoryCounts(block.entries).length > 0" class="step-title">
+                使用了
+                <template v-for="(item, idx) in stepCategoryCounts(block.entries)" :key="item.label">
+                  <template v-if="idx > 0">、</template>{{ item.count }} 个 <strong class="step-category">{{ item.label }}</strong>
+                </template>
+                <span v-if="stepPendingSuffix(block.entries)" class="step-pending">{{ stepPendingSuffix(block.entries) }}</span>
               </span>
-              <span class="step-title">{{ displayMode === 'chat' ? '思考过程' : stepSummary(block.entries) }}</span>
-              <span v-if="displayMode !== 'chat'" class="step-count">{{ block.entries.length }} 步</span>
+              <span v-else class="step-title">{{ stepSummary(block.entries) }}</span>
+              <span class="step-caret" aria-hidden="true">▾</span>
             </summary>
             <div class="step-body">
               <template v-if="displayMode === 'chat'">
@@ -644,7 +667,6 @@ async function copyMessage(entry: ChatEntry) {
                   data-test="thinking"
                 >
                   <p class="thinking-text">{{ entry.text }}</p>
-                  <span v-if="entry.streaming" class="streaming-cursor" data-test="streaming" aria-hidden="true">…</span>
                 </div>
               </template>
               <template v-else v-for="entry in block.entries" :key="entry.id">
@@ -656,15 +678,8 @@ async function copyMessage(entry: ChatEntry) {
                   @toggle="onItemToggle(entry.id, $event)"
                 >
                   <summary>
-                    <span class="thinking-icon" aria-hidden="true">
-                      <span class="sr-only">🧠</span> <!-- taste-skill-ignore -->
-                      <svg class="glyph-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8">
-                        <path d="M8 2a4 4 0 0 0-4 4c0 1.5.8 2.8 2 3.5V11h4V9.5c1.2-.7 2-2 2-3.5a4 4 0 0 0-4-4z" />
-                        <line x1="6" y1="13" x2="10" y2="13" />
-                        <line x1="7" y1="15" x2="9" y2="15" />
-                      </svg>
-                    </span>
-                    <span class="thinking-title">Thinking</span>
+                    <span class="thinking-title">{{ formatThinkingLabel(entry.durationMs) }}</span>
+                    <span v-if="entry.text" class="step-caret" aria-hidden="true">▾</span>
                   </summary>
                   <p class="thinking-text">{{ entry.text }}</p>
                 </details>
@@ -677,14 +692,8 @@ async function copyMessage(entry: ChatEntry) {
                   @toggle="onItemToggle(entry.id, $event)"
                 >
                   <summary>
-                    <span class="tool-icon" aria-hidden="true">
-                      <span class="sr-only">🔧</span> <!-- taste-skill-ignore -->
-                      <svg class="glyph-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6">
-                        <path d="M14 10l-4-4M10 2a3.5 3.5 0 0 0-4.8 4.8L2 10v4h4l3.2-3.2A3.5 3.5 0 0 0 14 6V2h-4z" />
-                      </svg>
-                    </span>
-                    <span class="tool-name">{{ toolName(entry) }}</span>
-                    <span v-if="toolArgument(entry)" class="tool-arg">{{ toolArgument(entry) }}</span>
+                    <span class="tool-name">{{ formatToolStepPrefix(entry) }}</span>
+                    <span v-if="formatToolStepTarget(entry)" class="tool-arg">{{ formatToolStepTarget(entry) }}</span>
                     <span v-if="isSubagentCall(entry)" class="subagent-badge">子任务</span>
                   </summary>
                   <div class="tool-body">
@@ -715,6 +724,16 @@ async function copyMessage(entry: ChatEntry) {
                     >
                       查看子 Agent
                     </button>
+                    <div class="tool-drawer-row">
+                      <button
+                        type="button"
+                        class="tool-drawer-btn"
+                        data-test="open-tool-drawer"
+                        @click.stop="emit('open-activity')"
+                      >
+                        查看完整步骤详情
+                      </button>
+                    </div>
                   </div>
                 </details>
 
@@ -726,11 +745,6 @@ async function copyMessage(entry: ChatEntry) {
                   @toggle="onItemToggle(entry.id, $event)"
                 >
                   <summary>
-                    <span class="tool-icon" aria-hidden="true">
-                      <svg class="glyph-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6">
-                        <path d="M14 10l-4-4M10 2a3.5 3.5 0 0 0-4.8 4.8L2 10v4h4l3.2-3.2A3.5 3.5 0 0 0 14 6V2h-4z" />
-                      </svg>
-                    </span>
                     <span class="tool-name">工具结果</span>
                   </summary>
                   <div class="tool-body">
@@ -745,15 +759,28 @@ async function copyMessage(entry: ChatEntry) {
 
       <!-- Running indicator row when session turn is running -->
       <li v-if="props.running" class="chat-entry kind-running" data-test="running-entry">
-        <div class="running-indicator-card" :class="`kind-${runningAction.kind}`">
-          <RunningIndicator :label="runningAction.label" />
-          <span class="running-text" data-test="running-label">{{ runningAction.label }}</span>
+        <div class="running-indicator-line" :class="`kind-${runningAction.kind}`">
+          <RunningIndicator :label="props.turnProgress?.phaseLabel || runningAction.label" />
+          <span
+            class="running-text"
+            data-test="running-label"
+            :title="props.turnProgress?.phaseLabel || runningAction.label"
+          >
+            {{ props.turnProgress?.phaseLabel || runningAction.label }}
+          </span>
           <code
-            v-if="runningAction.code"
+            v-if="!props.turnProgress && runningAction.code"
             class="running-code"
             data-test="running-code"
             :title="runningAction.fullCode || runningAction.code"
           >{{ runningAction.code }}</code>
+          <span
+            v-if="props.turnProgress && props.turnProgress.totalSteps > 0"
+            class="running-meta"
+            data-test="running-step-count"
+          >
+            {{ props.turnProgress.completedSteps }}/{{ props.turnProgress.totalSteps }} 步
+          </span>
         </div>
       </li>
     </ol>
@@ -1111,56 +1138,71 @@ async function copyMessage(entry: ChatEntry) {
 
 .step-group {
   width: 100%;
-  /* The box carries padding and a border on top of its width; without
-     border-box that padding pushes the group past the log's content box and
-     the conversation grows a horizontal scrollbar. */
   box-sizing: border-box;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-surface);
-  padding: 0.4rem 0.6rem;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.25rem 0;
 }
 
 .step-summary {
   cursor: pointer;
-  display: flex;
-  align-items: baseline;
-  gap: 0.45rem;
-  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--text-size-13);
   color: var(--color-text-muted);
   list-style: none;
+  user-select: none;
 }
 
 .step-summary::-webkit-details-marker {
   display: none;
 }
 
-.step-icon {
-  font-size: 0.9rem;
+.step-summary:hover .step-title {
+  color: var(--color-text);
+}
+
+.step-caret {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--text-size-12);
+  color: var(--color-text-muted);
+  transition: transform 0.15s ease;
+  transform: rotate(-90deg);
+}
+
+details[open] > summary > .step-caret {
+  transform: rotate(0deg);
 }
 
 .step-title {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.step-category {
   color: var(--color-text);
   font-weight: 600;
 }
 
-.step-count {
-  flex-shrink: 0;
-  font-size: 0.75rem;
+.step-pending {
+  color: var(--color-text-muted);
+  font-size: var(--text-size-12);
 }
 
 .step-body {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  margin-top: 0.4rem;
-  padding-top: 0.4rem;
-  border-top: 1px dashed var(--color-border);
+  gap: 0.45rem;
+  margin: 0.35rem 0 0.2rem 0.25rem;
+  padding: 0.15rem 0 0.15rem 0.9rem;
+  border-left: 1px solid var(--color-border);
 }
 
 .thinking,
@@ -1168,28 +1210,44 @@ async function copyMessage(entry: ChatEntry) {
   width: 100%;
 }
 
+.single-thinking {
+  padding: 0.25rem 0;
+}
+
 .thinking summary,
 .tool summary {
   cursor: pointer;
   display: flex;
   align-items: baseline;
-  gap: 0.4rem;
-  font-size: 0.85rem;
+  gap: 0.45rem;
+  font-size: var(--text-size-13);
   color: var(--color-text-muted);
+  list-style: none;
+}
+
+.thinking summary::-webkit-details-marker,
+.tool summary::-webkit-details-marker {
+  display: none;
 }
 
 .thinking-title {
-  font-style: italic;
+  color: var(--color-text-muted);
+  font-weight: 400;
 }
 
-.thinking-icon,
-.tool-icon {
-  font-size: 0.9rem;
+.thinking-text {
+  margin: 0.35rem 0 0.15rem 0.2rem;
+  padding: 0 0 0 0.85rem;
+  border-left: 1px solid var(--color-border);
+  background: transparent;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  font-size: var(--text-size-12);
+  line-height: 1.55;
+  color: var(--color-text-muted);
 }
 
-/* Expanded reasoning and tool bodies carry the background; their summary lines
-   stay flat, matching the agent's plain-text replies. */
-.thinking-text,
 .tool-body {
   margin-top: 0.4rem;
   padding: 0.5rem 0.6rem;
@@ -1197,32 +1255,43 @@ async function copyMessage(entry: ChatEntry) {
   background: var(--color-surface-muted);
 }
 
+.tool-drawer-row {
+  margin-top: 0.4rem;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tool-drawer-btn {
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: var(--text-size-11);
+  cursor: pointer;
+}
+
+.tool-drawer-btn:hover {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+}
+
 .chat-thinking {
   color: var(--color-text-muted);
-  font-size: 0.85rem;
+  font-size: var(--text-size-13);
   line-height: 1.5;
   margin-bottom: 0.35rem;
 }
 
 .chat-thinking .thinking-text {
   margin: 0;
+  padding: 0;
+  border-left: none;
   white-space: pre-wrap;
-}
-
-.thinking-text {
-  margin-bottom: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  font-size: 0.8rem;
-  color: var(--color-text-muted);
 }
 
 .tool-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex-shrink: 0;
   color: var(--color-text);
   font-weight: 600;
 }
@@ -1232,8 +1301,9 @@ async function copyMessage(entry: ChatEntry) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--color-text);
-  font-family: var(--font-family);
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-size-12);
 }
 
 .subagent-badge {
@@ -1400,41 +1470,59 @@ async function copyMessage(entry: ChatEntry) {
 .kind-running {
   display: flex;
   align-items: center;
-  margin: 0.5rem 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0.45rem 0;
+  overflow: hidden;
 }
 
-.running-indicator-card {
-  display: inline-flex;
+.running-indicator-line {
+  display: flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.3rem 0.7rem;
-  background: var(--color-surface-muted, #f8fafc);
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  font-size: 0.8rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.15rem 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: var(--text-size-12);
   color: var(--color-text-muted);
   user-select: none;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .running-text {
-  font-size: 0.8rem;
-  color: var(--color-text-muted);
-  font-weight: 500;
-}
-
-.running-code {
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
-  font-size: 0.75rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
-  max-width: 360px;
+  min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--color-text);
+  font-size: var(--text-size-12);
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.running-meta {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.running-code {
+  min-width: 0;
+  flex: 0 1 auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-size-12);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-muted);
   line-height: 1.4;
 }
 

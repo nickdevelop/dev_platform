@@ -446,42 +446,56 @@ describe('sessions store thinking entries', () => {
     vi.unstubAllGlobals()
   })
 
-  function thinkingEvent(text: string, final: boolean, sequence: number) {
-    return historyEvent({ instanceId: 'inst-1', type: 'thinking', sequence, replayed: false, thinking: { text, final } })
+  function thinkingEvent(text: string, final: boolean, sequence: number, durationMs?: number) {
+    return historyEvent({
+      instanceId: 'inst-1',
+      type: 'thinking',
+      sequence,
+      replayed: false,
+      thinking: { text, final, ...(durationMs !== undefined ? { durationMs } : {}) },
+    })
   }
 
-  it('ignores streamed reasoning events without adding them to messages', () => {
+  it('ignores non-final thinking deltas and pushes only settled thinking blocks', () => {
     const sessions = useSessionsStore()
     sessions.projectId = 1
     sessions.sessions = [session('s1', 1)]
 
     sessions.handleEvent('s1', JSON.stringify(thinkingEvent('先看', false, 1)))
     sessions.handleEvent('s1', JSON.stringify(thinkingEvent('再看', false, 2)))
-    sessions.handleEvent('s1', JSON.stringify(thinkingEvent('', true, 3)))
+    expect(sessions.messagesFor('s1')).toHaveLength(0)
+
+    sessions.handleEvent('s1', JSON.stringify(thinkingEvent('先看再看', true, 3, 1200)))
 
     const entries = sessions.messagesFor('s1')
-    expect(entries).toHaveLength(0)
+    expect(entries).toHaveLength(1)
+    expect(entries[0].kind).toBe('thinking')
+    expect(entries[0].text).toBe('先看再看')
+    expect(entries[0].durationMs).toBe(1200)
+    expect(entries[0].streaming).toBe(false)
   })
 
-  it('drops reasoning and preserves only reply message in live stream', () => {
+  it('preserves settled thinking and reply message in live stream without typewriter streaming', () => {
     const sessions = useSessionsStore()
     sessions.projectId = 1
     sessions.sessions = [session('s1', 1)]
 
-    sessions.handleEvent('s1', JSON.stringify(thinkingEvent('推理', false, 1)))
-    sessions.handleEvent('s1', JSON.stringify(thinkingEvent('', true, 2)))
+    sessions.handleEvent('s1', JSON.stringify(thinkingEvent('流式片段', false, 1)))
+    sessions.handleEvent('s1', JSON.stringify(thinkingEvent('完整思考', true, 2, 1000)))
     sessions.handleEvent('s1', JSON.stringify({ ...historyEvent({ instanceId: 'inst-1', type: 'message', sequence: 3 }), message: { role: 'assistant', text: '答案', final: true } }))
 
-    expect(sessions.messagesFor('s1').map((entry) => entry.kind)).toEqual(['message'])
-    expect(sessions.messagesFor('s1')[0].text).toBe('答案')
+    expect(sessions.messagesFor('s1').map((entry) => entry.kind)).toEqual(['thinking', 'message'])
+    expect(sessions.messagesFor('s1')[0].text).toBe('完整思考')
+    expect(sessions.messagesFor('s1')[0].streaming).toBe(false)
+    expect(sessions.messagesFor('s1')[1].text).toBe('答案')
   })
 
-  it('drops reasoning from history and keeps only reply message', async () => {
+  it('preserves settled reasoning and reply message from history', async () => {
     const sessions = useSessionsStore()
     stubRoutes({
       '/history': {
         events: [
-          historyEvent({ type: 'thinking', sequence: 1, thinking: { text: '历史推理', final: true } }),
+          historyEvent({ type: 'thinking', sequence: 1, thinking: { text: '历史推理', final: true, durationMs: 2000 } }),
           messageEvent('assistant', '历史回答', 2),
         ],
         truncated: false,
@@ -491,9 +505,12 @@ describe('sessions store thinking entries', () => {
     await sessions.loadHistory(1, 's1')
 
     const entries = sessions.messagesFor('s1')
-    expect(entries.map((entry) => entry.kind)).toEqual(['message'])
-    expect(entries[0].text).toBe('历史回答')
+    expect(entries.map((entry) => entry.kind)).toEqual(['thinking', 'message'])
+    expect(entries[0].text).toBe('历史推理')
+    expect(entries[0].durationMs).toBe(2000)
     expect(entries[0].streaming).toBe(false)
+    expect(entries[1].text).toBe('历史回答')
+    expect(entries[1].streaming).toBe(false)
   })
 })
 
@@ -508,12 +525,12 @@ describe('sessions store tool entries', () => {  beforeEach(() => {
     vi.unstubAllGlobals()
   })
 
-  it('drops general tool calls and preserves interactive question tool calls', () => {
+  it('preserves both general tool calls and interactive question tool calls', () => {
     const sessions = useSessionsStore()
     sessions.projectId = 1
     sessions.sessions = [session('s1', 1)]
 
-    // General tool call is dropped
+    // General tool call is preserved so UI can show collapsed statistical step groups
     sessions.handleEvent(
       's1',
       JSON.stringify(
@@ -525,9 +542,9 @@ describe('sessions store tool entries', () => {  beforeEach(() => {
         }),
       ),
     )
-    expect(sessions.messagesFor('s1')).toHaveLength(0)
+    expect(sessions.messagesFor('s1')).toHaveLength(1)
 
-    // Interactive question tool call is preserved
+    // Interactive question tool call is also preserved
     sessions.handleEvent(
       's1',
       JSON.stringify(
@@ -540,9 +557,11 @@ describe('sessions store tool entries', () => {  beforeEach(() => {
       ),
     )
     const entries = sessions.messagesFor('s1')
-    expect(entries).toHaveLength(1)
+    expect(entries).toHaveLength(2)
     expect(entries[0].kind).toBe('tool_call')
-    expect(entries[0].name).toBe('ask_question')
+    expect(entries[0].name).toBe('read')
+    expect(entries[1].kind).toBe('tool_call')
+    expect(entries[1].name).toBe('ask_question')
   })
 })
 
@@ -710,16 +729,16 @@ describe('sessions store interleaved stream merging', () => {
     expect(sessions.sessionById('s1')?.turn).toBe('running')
   })
 
-  // History replay strips thinking blocks from the transcript
-  it('strips replayed thinking blocks from the transcript', async () => {
+  // History replay preserves settled thinking blocks cleanly without typewriter streaming
+  it('preserves settled replayed thinking blocks from history', async () => {
     const sessions = useSessionsStore()
     sessions.projectId = 1
     sessions.sessions = [session('s1', 1)]
     stubRoutes({
       '/history': {
         events: [
-          historyEvent({ type: 'thinking', sequence: 1, thinking: { text: '第一段', final: true } }),
-          historyEvent({ type: 'thinking', sequence: 2, thinking: { text: '第二段', final: true } }),
+          historyEvent({ type: 'thinking', sequence: 1, thinking: { text: '第一段', final: true, durationMs: 800 } }),
+          historyEvent({ type: 'thinking', sequence: 2, thinking: { text: '第二段', final: true, durationMs: 1200 } }),
         ],
         truncated: false,
       },
@@ -728,7 +747,10 @@ describe('sessions store interleaved stream merging', () => {
     await sessions.loadHistory(1, 's1')
 
     const entries = sessions.messagesFor('s1')
-    expect(entries.filter((entry) => entry.kind === 'thinking')).toHaveLength(0)
+    const thinkings = entries.filter((entry) => entry.kind === 'thinking')
+    expect(thinkings).toHaveLength(2)
+    expect(thinkings.every((entry) => entry.streaming === false)).toBe(true)
+    expect(thinkings.map((entry) => entry.durationMs)).toEqual([800, 1200])
   })
 })
 

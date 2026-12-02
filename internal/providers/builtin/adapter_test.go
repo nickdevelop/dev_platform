@@ -133,7 +133,7 @@ func TestFullTurnRunsToolsPersistsAndPublishes(t *testing.T) {
 			collecting = false
 		}
 	}
-	for _, want := range []agents.EventType{agents.EventMessage, agents.EventTurn} {
+	for _, want := range []agents.EventType{agents.EventMessage, agents.EventToolCall, agents.EventToolResult, agents.EventTurn} {
 		found := false
 		for _, got := range types {
 			if got == want {
@@ -142,11 +142,6 @@ func TestFullTurnRunsToolsPersistsAndPublishes(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("event stream misses %v; got %v", want, types)
-		}
-	}
-	for _, got := range types {
-		if got == agents.EventToolCall || got == agents.EventToolResult {
-			t.Fatalf("ordinary tool event reached the stream; got %v", types)
 		}
 	}
 	if !turnEnded || finalText != "完成" {
@@ -277,8 +272,9 @@ func TestConfirmModeBlocksUntilPermissionReply(t *testing.T) {
 	}
 
 	events := drainUntilTurnEnd(t, stream)
-	if _, exists := eventOfKind(events, agents.EventToolResult); exists {
-		t.Fatal("ordinary tool result reached the stream")
+	resEv, exists := eventOfKind(events, agents.EventToolResult)
+	if !exists || !resEv.ToolResult.IsError {
+		t.Fatalf("expected rejected tool result event, got %+v (exists=%v)", resEv, exists)
 	}
 	if _, err := os.Stat(filepath.Join(workDir, "notes.txt")); !os.IsNotExist(err) {
 		t.Fatal("rejected tool ran anyway")

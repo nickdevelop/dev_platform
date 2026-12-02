@@ -1,5 +1,5 @@
 import { get, mutate } from './client'
-import type { InteractionSnapshot, TurnPayload } from './sessions'
+import type { InteractionSnapshot, TurnPayload, TurnSnapshot } from './sessions'
 
 export interface EventEnvelope<T = unknown> {
   id?: number
@@ -16,6 +16,7 @@ export interface SubscriptionSnapshot {
   turn: TurnPayload | null
   interactions: InteractionSnapshot
   resync: boolean
+  activeTurn?: TurnSnapshot
 }
 
 export interface SubscribeBusBody {

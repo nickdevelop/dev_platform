@@ -16,9 +16,12 @@ import (
 )
 
 const (
-	defaultBusGCTTL   = 60 * time.Second
-	defaultBusBufSize = 512
-	heartbeatInterval = 15 * time.Second
+	defaultBusGCTTL    = 60 * time.Second
+	defaultBusBufSize  = 512
+	heartbeatInterval  = 15 * time.Second
+	deltaCoalesceDelay = 25 * time.Millisecond
+	detailSummary      = "summary"
+	detailFull         = "full"
 )
 
 var errSlowClient = errors.New("sessions: subscriber too slow to keep up")
@@ -30,6 +33,7 @@ type SubscriptionSnapshot struct {
 	Turn         *agents.TurnPayload `json:"turn"`
 	Interactions interactionSnapshot `json:"interactions"`
 	Resync       bool                `json:"resync"`
+	ActiveTurn   *TurnSnapshot       `json:"activeTurn,omitempty"`
 }
 
 // busSessionSub tracks one session attached to a client bus.
@@ -39,6 +43,8 @@ type busSessionSub struct {
 	nativeSessionID string
 	instanceID      string
 	backend         agents.BackendID
+	detailMode      string
+	questionCalls   map[string]struct{}
 	// replayWatermark is the highest sequence a SubscribeSession replay
 	// delivered for this session. Live forwarding skips events at or below
 	// it so the ring replay is the sole delivery of that range — otherwise
@@ -226,8 +232,17 @@ func (b *ClientBus) onDisconnect(connID uint64) {
 	})
 }
 
-// SubscribeSession attaches a session to the client bus and returns its current snapshot.
+// SubscribeSession attaches a session to the client bus using default summary mode.
 func (m *EventBusManager) SubscribeSession(ctx context.Context, uuid string, projectID uint, sessionID string, lastEventID uint64) (*SubscriptionSnapshot, error) {
+	return m.SubscribeSessionWithDetail(ctx, uuid, projectID, sessionID, lastEventID, detailSummary)
+}
+
+// SubscribeSessionWithDetail attaches a session to the client bus with the requested
+// detail level ("summary" or "full") and returns its current snapshot.
+func (m *EventBusManager) SubscribeSessionWithDetail(ctx context.Context, uuid string, projectID uint, sessionID string, lastEventID uint64, detailMode string) (*SubscriptionSnapshot, error) {
+	if detailMode != detailFull {
+		detailMode = detailSummary
+	}
 	row, err := m.service.loadScoped(projectID, sessionID)
 	if err != nil {
 		return nil, err
@@ -245,6 +260,11 @@ func (m *EventBusManager) SubscribeSession(ctx context.Context, uuid string, pro
 	}
 	if !m.service.capabilities(inst.Backend).Streaming {
 		return nil, fmt.Errorf("%w: streaming", ErrUnsupportedCapability)
+	}
+
+	m.service.registerProjectionRow(row)
+	if m.service.projection != nil {
+		m.service.projection.Ensure(row.InstanceID)
 	}
 
 	bus := m.GetOrCreate(uuid)
@@ -279,6 +299,8 @@ func (m *EventBusManager) SubscribeSession(ctx context.Context, uuid string, pro
 		nativeSessionID: row.NativeSessionID,
 		instanceID:      row.InstanceID,
 		backend:         agents.BackendID(row.Backend),
+		detailMode:      detailMode,
+		questionCalls:   make(map[string]struct{}),
 	}
 	instSub.sessions[row.ID] = sub
 	bus.sessions[row.ID] = sub
@@ -307,6 +329,11 @@ func (m *EventBusManager) SubscribeSession(ctx context.Context, uuid string, pro
 		} else {
 			for _, ev := range replay {
 				if !matchesSessionRow(sub, ev) {
+					continue
+				}
+				var ok bool
+				ev, ok = sub.filterForDelivery(ev)
+				if !ok {
 					continue
 				}
 				if ev.SessionID != "" {
@@ -342,7 +369,7 @@ func (m *EventBusManager) SubscribeSession(ctx context.Context, uuid string, pro
 		}
 	}
 
-	// 3. Build snapshot: turn state & interactions.
+	// 3. Build snapshot: turn state, interactions & projected activeTurn.
 	ref := agents.SessionRef{
 		InstanceID: row.InstanceID,
 		Backend:    agents.BackendID(row.Backend),
@@ -364,13 +391,62 @@ func (m *EventBusManager) SubscribeSession(ctx context.Context, uuid string, pro
 	}
 
 	interactions := m.getInteractionsSnapshot(ctx, ref)
+	var activeTurn *TurnSnapshot
+	if m.service.projection != nil {
+		activeTurn = m.service.projection.Snapshot(row.ID)
+	}
 
 	return &SubscriptionSnapshot{
 		SessionID:    row.ID,
 		Turn:         turnPayload,
 		Interactions: interactions,
 		Resync:       resyncNeeded,
+		ActiveTurn:   activeTurn,
 	}, nil
+}
+
+const summaryToolOutputMaxBytes = 512
+
+// filterForDelivery applies the subscription's detail filter while preserving
+// settled thinking, all tool steps (with bounded result output in summary mode),
+// and untruncated question-interaction payloads.
+func (sub *busSessionSub) filterForDelivery(ev agents.NormalizedEvent) (agents.NormalizedEvent, bool) {
+	if sub.detailMode == detailFull {
+		return ev, true
+	}
+	switch ev.Type {
+	case agents.EventThinking:
+		if ev.Thinking == nil || !ev.Thinking.Final {
+			return ev, false
+		}
+		return ev, true
+	case agents.EventToolCall:
+		if ev.ToolCall == nil {
+			return ev, false
+		}
+		if agents.ClassifyTool(ev.ToolCall.Name) == agents.ActionQuestion && ev.ToolCall.CallID != "" {
+			if sub.questionCalls == nil {
+				sub.questionCalls = make(map[string]struct{})
+			}
+			if len(sub.questionCalls) >= 64 {
+				sub.questionCalls = make(map[string]struct{})
+			}
+			sub.questionCalls[ev.ToolCall.CallID] = struct{}{}
+		}
+		return ev, true
+	case agents.EventToolResult:
+		if ev.ToolResult == nil {
+			return ev, false
+		}
+		if _, isQuestion := sub.questionCalls[ev.ToolResult.CallID]; !isQuestion && len(ev.ToolResult.Output) > summaryToolOutputMaxBytes {
+			trCopy := *ev.ToolResult
+			trCopy.Output = truncatePreview(ev.ToolResult.Output, summaryToolOutputMaxBytes)
+			ev.ToolResult = &trCopy
+		}
+		return ev, true
+	default:
+		return ev, true
+	}
 }
 
 // matchesSessionRow reports whether an event matches a subscribed session.
@@ -381,57 +457,170 @@ func matchesSessionRow(sub *busSessionSub, ev agents.NormalizedEvent) bool {
 	return ev.SessionID == "" || ev.SessionID == sub.nativeSessionID
 }
 
-// forwardInstanceEvents continuously forwards events for an instance to the bus out channel.
+type deltaBufferKey struct {
+	sessionID string
+	role      string
+}
+
+type bufferedDelta struct {
+	ev    agents.NormalizedEvent
+	order int
+}
+
+// forwardInstanceEvents continuously forwards events for an instance to the bus out channel,
+// filtering per-session detail levels and coalescing rapid non-final message deltas.
 func (b *ClientBus) forwardInstanceEvents(ctx context.Context, instanceID string, normEvents <-chan agents.NormalizedEvent) {
+	pending := make(map[deltaBufferKey]*bufferedDelta)
+	orderSeq := 0
+	var flushTimer *time.Timer
+	var flushCh <-chan time.Time
+
+	stopTimer := func() {
+		if flushTimer != nil {
+			if !flushTimer.Stop() {
+				select {
+				case <-flushTimer.C:
+				default:
+				}
+			}
+			flushCh = nil
+		}
+	}
+
+	armTimer := func() {
+		if flushCh != nil {
+			return
+		}
+		if flushTimer == nil {
+			flushTimer = time.NewTimer(deltaCoalesceDelay)
+		} else {
+			flushTimer.Reset(deltaCoalesceDelay)
+		}
+		flushCh = flushTimer.C
+	}
+
+	pushEvent := func(sessionID string, ev agents.NormalizedEvent) {
+		if err := ev.Validate(); err != nil {
+			return
+		}
+		payload, err := json.Marshal(ev)
+		if err != nil {
+			return
+		}
+		select {
+		case b.out <- busEnvelope{id: ev.Sequence, eventType: string(ev.Type), data: payload}:
+		default:
+		}
+		if b.mgr.eventsMgr != nil {
+			b.mgr.eventsMgr.PushToBus(b.id, events.EventEnvelope{
+				ID:        ev.Sequence,
+				Channel:   events.ChannelSessions,
+				TargetID:  sessionID,
+				EventType: string(ev.Type),
+				Timestamp: events.NowMillis(),
+				Payload:   payload,
+			})
+		}
+	}
+
+	flushPending := func() {
+		stopTimer()
+		if len(pending) == 0 {
+			return
+		}
+		items := make([]*bufferedDelta, 0, len(pending))
+		for k, v := range pending {
+			items = append(items, v)
+			delete(pending, k)
+		}
+		// Preserve arrival order across different session/role streams.
+		for i := 0; i < len(items); i++ {
+			for j := i + 1; j < len(items); j++ {
+				if items[j].order < items[i].order {
+					items[i], items[j] = items[j], items[i]
+				}
+			}
+		}
+		for _, item := range items {
+			pushEvent(item.ev.SessionID, item.ev)
+		}
+	}
+
+	defer stopTimer()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-flushCh:
+			flushPending()
 		case ev, ok := <-normEvents:
 			if !ok {
+				flushPending()
 				return
 			}
+			isCoalesceableDelta := ev.Type == agents.EventMessage &&
+				ev.Message != nil &&
+				!ev.Message.Final &&
+				len(ev.Message.Images) == 0
+
+			if !isCoalesceableDelta {
+				flushPending()
+			}
+
 			b.mu.Lock()
 			instSub, ok := b.instances[instanceID]
 			if !ok {
 				b.mu.Unlock()
 				return
 			}
-			// Find matching sessions within this bus.
+			var immediate []agents.NormalizedEvent
 			for _, sub := range instSub.sessions {
 				if sub.replayWatermark > 0 && ev.Sequence > 0 && ev.Sequence <= sub.replayWatermark {
 					// The re-subscribe replay already owns this range.
 					continue
 				}
-				if matchesSessionRow(sub, ev) {
-					cloned := ev
-					if cloned.SessionID != "" {
-						cloned.SessionID = sub.sessionID
+				if !matchesSessionRow(sub, ev) {
+					continue
+				}
+				var ok bool
+				ev, ok = sub.filterForDelivery(ev)
+				if !ok {
+					continue
+				}
+				cloned := ev
+				if cloned.SessionID != "" {
+					cloned.SessionID = sub.sessionID
+				}
+				if isCoalesceableDelta {
+					key := deltaBufferKey{sessionID: sub.sessionID, role: ev.Message.Role}
+					if existing, exists := pending[key]; exists {
+						msgCopy := *existing.ev.Message
+						msgCopy.Text += cloned.Message.Text
+						if cloned.Message.Model != nil {
+							msgCopy.Model = cloned.Message.Model
+						}
+						existing.ev.Message = &msgCopy
+						existing.ev.Sequence = cloned.Sequence
+						if !cloned.Timestamp.IsZero() {
+							existing.ev.Timestamp = cloned.Timestamp
+						}
+					} else {
+						msgCopy := *cloned.Message
+						cloned.Message = &msgCopy
+						orderSeq++
+						pending[key] = &bufferedDelta{ev: cloned, order: orderSeq}
 					}
-					if err := cloned.Validate(); err != nil {
-						continue
-					}
-					payload, err := json.Marshal(cloned)
-					if err != nil {
-						continue
-					}
-					select {
-					case b.out <- busEnvelope{id: cloned.Sequence, eventType: string(cloned.Type), data: payload}:
-					default:
-					}
-					if b.mgr.eventsMgr != nil {
-						b.mgr.eventsMgr.PushToBus(b.id, events.EventEnvelope{
-							ID:        cloned.Sequence,
-							Channel:   events.ChannelSessions,
-							TargetID:  sub.sessionID,
-							EventType: string(cloned.Type),
-							Timestamp: events.NowMillis(),
-							Payload:   payload,
-						})
-					}
+					armTimer()
+				} else {
+					immediate = append(immediate, cloned)
 				}
 			}
 			b.mu.Unlock()
+
+			for _, item := range immediate {
+				pushEvent(item.SessionID, item)
+			}
 		}
 	}
 }

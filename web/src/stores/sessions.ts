@@ -30,10 +30,14 @@ import {
   type SendMessageBody,
   type SessionHistory,
   type ThinkingPayload,
+  type TurnChangeSet,
   type TurnPayload,
+  type TurnProgress,
+  type TurnSnapshot,
 } from '../api/sessions'
 import { ApiError, describeApiError, UnauthorizedError } from '../api/client'
 import { useInteractionsStore } from './interactions'
+import { useWorkspaceDockStore } from './workspaceDock'
 import {
   clearResumePositions,
   closeAllSessionStreams,
@@ -55,7 +59,6 @@ import {
   findOpenStreaming,
   keepSettledTurn,
   entryFromEvent,
-  isQuestionCall,
   nextEntryID,
   sessionUsedModel,
 } from '../features/chat/state/sessionLog'
@@ -79,16 +82,6 @@ const historyTailWindow = 100
 // page may be prepended, so it must not touch an open live block.
 function historyEntriesFromEvents(sessionId: string, events: NormalizedEvent[]): ChatEntry[] {
   const entries: ChatEntry[] = []
-  const questionCallIds = new Set<string>()
-
-  for (const event of events) {
-    if (event.type === 'tool_call' && event.toolCall) {
-      const entry = entryFromEvent(sessionId, event)
-      if (entry && isQuestionCall(entry) && entry.callId) {
-        questionCallIds.add(entry.callId)
-      }
-    }
-  }
 
   for (const event of events) {
     if (event.type === 'message' && event.message) {
@@ -107,16 +100,22 @@ function historyEntriesFromEvents(sessionId: string, events: NormalizedEvent[]):
       continue
     }
     if (event.type === 'thinking') {
+      const thinking = event.thinking
+      if (thinking && thinking.final !== false && thinking.text) {
+        entries.push({
+          id: nextEntryID(sessionId, event.sequence, 'thinking'),
+          kind: 'thinking',
+          role: 'assistant',
+          text: thinking.text,
+          durationMs: thinking.durationMs,
+          streaming: false,
+          timestamp: event.timestamp,
+        })
+      }
       continue
     }
     const entry = entryFromEvent(sessionId, event)
     if (entry) {
-      if (entry.kind === 'tool_call' && !isQuestionCall(entry)) {
-        continue
-      }
-      if (entry.kind === 'tool_result' && (!entry.callId || !questionCallIds.has(entry.callId))) {
-        continue
-      }
       entries.push(entry)
     }
   }
@@ -192,6 +191,12 @@ export const useSessionsStore = defineStore('sessions', {
     // Dynamic context limits per session, reported by the backend (e.g. from
     // projections or context events). Cleared with the session.
     sessionContextLimits: {} as Record<string, number>,
+    // Server-projected semantic progress for the current/latest turn per session.
+    turnProgress: {} as Record<string, TurnProgress>,
+    // Server-projected file change sets keyed by sessionId -> turnId.
+    turnChangesBySession: {} as Record<string, Record<string, TurnChangeSet>>,
+    // Latest observed turnId per session for UI association.
+    latestTurnIds: {} as Record<string, string>,
     loading: false,
     error: '',
     // The code of the last API failure, so a view can act on a specific
@@ -211,6 +216,16 @@ export const useSessionsStore = defineStore('sessions', {
   getters: {
     messagesFor: (state) => (sessionId: string) => state.messages[sessionId] ?? [],
     statusFor: (state) => (sessionId: string) => state.streamStatus[sessionId] ?? 'idle',
+    progressFor: (state) => (sessionId: string): TurnProgress | null =>
+      state.turnProgress[sessionId] ?? null,
+    latestChangesFor: (state) => (sessionId: string): TurnChangeSet | null => {
+      const turnId = state.latestTurnIds[sessionId]
+      const byTurn = state.turnChangesBySession[sessionId]
+      if (!byTurn) return null
+      if (turnId && byTurn[turnId]) return byTurn[turnId]
+      const values = Object.values(byTurn)
+      return values.length > 0 ? values[values.length - 1] : null
+    },
     runningSessionIds: (state): string[] => {
       const ids = new Set<string>()
       for (const [id, turn] of Object.entries(state.sessionTurns)) {
@@ -426,6 +441,9 @@ export const useSessionsStore = defineStore('sessions', {
       delete this.lifecycleUsage[sessionId]
       delete this.sessionContextLimits[sessionId]
       delete this.sessionTurns[sessionId]
+      delete this.turnProgress[sessionId]
+      delete this.turnChangesBySession[sessionId]
+      delete this.latestTurnIds[sessionId]
       for (const pId in this.sessionsByProject) {
         this.sessionsByProject[pId] = this.sessionsByProject[pId].filter(
           (entry) => entry.id !== sessionId,
@@ -494,6 +512,9 @@ export const useSessionsStore = defineStore('sessions', {
       delete this.historyOlderLoading[sessionId]
       delete this.historyOlderError[sessionId]
       delete this.lifecycleUsage[sessionId]
+      delete this.turnProgress[sessionId]
+      delete this.turnChangesBySession[sessionId]
+      delete this.latestTurnIds[sessionId]
       forgetResumePosition(sessionId)
     },
 
@@ -675,19 +696,15 @@ export const useSessionsStore = defineStore('sessions', {
       })
     },
 
-    // appendThinking adds reasoning to the log, merging into the thinking
-    // block that is still open (see findOpenStreaming) so the pane shows one
-    // growing block rather than a line per chunk. A final event carries the
-    // block's full snapshot and replaces the accumulated prefix, like
-    // appendMessage. An event that belongs to no open block — an empty
-    // terminator arriving after the block settled, or an empty delta —
-    // renders an empty block and is dropped.
-    appendThinking(sessionId: string, text: string, final: boolean, sequence: number) {
+    // appendThinking adds settled reasoning to the log (non-typewriter by default,
+    // merging into any still-open thinking block if legacy chunks arrive).
+    appendThinking(sessionId: string, text: string, final: boolean, sequence: number, durationMs?: number) {
       const list = this.ensureMessages(sessionId)
       const open = findOpenStreaming(list, 'thinking')
       if (open) {
         if (final) {
           if (text !== '') open.text = text
+          if (durationMs !== undefined) open.durationMs = durationMs
           open.streaming = false
           return
         }
@@ -700,6 +717,7 @@ export const useSessionsStore = defineStore('sessions', {
           kind: 'thinking',
           role: 'assistant',
           text,
+          durationMs,
           streaming: !final,
         })
       }
@@ -735,14 +753,93 @@ export const useSessionsStore = defineStore('sessions', {
     // a deferred repair re-fetches the transcript and backfills from the
     // final snapshots — the same convergence a page refresh would produce.
     applyTurn(sessionId: string, turn: TurnPayload) {
+      if (turn.id && turn.id !== 'stream-join') {
+        this.latestTurnIds[sessionId] = turn.id
+      }
       if (turn.phase === 'started') {
         this.setTurn(sessionId, 'running')
+        if (turn.id && turn.id !== 'stream-join' && this.turnProgress[sessionId]?.turnId !== turn.id) {
+          delete this.turnProgress[sessionId]
+        }
         return
       }
       const hadStreaming = (this.messages[sessionId] ?? []).some((entry) => entry.streaming)
       this.setTurn(sessionId, 'idle')
       this.settleStreaming(sessionId)
+      if (this.turnProgress[sessionId]) {
+        this.turnProgress[sessionId] = {
+          ...this.turnProgress[sessionId],
+          phase: 'ended',
+        }
+      }
       if (hadStreaming) this.scheduleStreamingRepair(sessionId)
+    },
+
+    applyTurnProgress(sessionId: string, progress: TurnProgress) {
+      if (!progress || !progress.turnId) return
+      this.latestTurnIds[sessionId] = progress.turnId
+      this.turnProgress[sessionId] = progress
+    },
+
+    applyTurnChanges(sessionId: string, changes: TurnChangeSet) {
+      if (!changes || !changes.turnId) return
+      const normalized: TurnChangeSet = {
+        ...changes,
+        files: Array.isArray(changes.files) ? changes.files : [],
+      }
+      this.latestTurnIds[sessionId] = normalized.turnId
+      if (!this.turnChangesBySession[sessionId]) {
+        this.turnChangesBySession[sessionId] = {}
+      }
+      this.turnChangesBySession[sessionId][normalized.turnId] = normalized
+      const sess = this.sessionById(sessionId)
+      if (sess?.projectId) {
+        useWorkspaceDockStore().notifyScopeChanged(sess.projectId, normalized.worktreeId ?? sess.worktreeId ?? 0)
+      }
+    },
+
+    hydrateActiveTurn(sessionId: string, activeTurn: TurnSnapshot) {
+      if (!activeTurn) return
+      if (activeTurn.turnId) {
+        this.latestTurnIds[sessionId] = activeTurn.turnId
+      }
+      if (activeTurn.progress) {
+        this.applyTurnProgress(sessionId, activeTurn.progress)
+      }
+      if (activeTurn.changes) {
+        this.applyTurnChanges(sessionId, activeTurn.changes)
+      }
+      const inFlight = activeTurn.inFlightMessage
+      if (!inFlight || inFlight.text === '') return
+
+      const list = this.ensureMessages(sessionId)
+      const open = findOpenStreaming(list, 'message', inFlight.role)
+      if (open) {
+        if (!inFlight.streaming || inFlight.text.length >= open.text.length) {
+          open.text = inFlight.text
+        }
+        open.streaming = inFlight.streaming
+        if (inFlight.model) open.model = inFlight.model
+        return
+      }
+      // Avoid duplicating if history replay already loaded the exact same final message.
+      const lastAssistant = [...list].reverse().find((e) => e.kind === 'message' && e.role === inFlight.role)
+      if (lastAssistant && lastAssistant.text === inFlight.text && !inFlight.streaming) {
+        return
+      }
+      if (lastAssistant && lastAssistant.text === inFlight.text && inFlight.streaming) {
+        lastAssistant.streaming = true
+        return
+      }
+      list.push({
+        id: nextEntryID(sessionId, inFlight.sequence, 'message'),
+        kind: 'message',
+        role: inFlight.role,
+        text: inFlight.text,
+        streaming: inFlight.streaming,
+        timestamp: new Date().toISOString(),
+        model: inFlight.model,
+      })
     },
 
     // scheduleStreamingRepair arms a one-shot delayed repair for a session

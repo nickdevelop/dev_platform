@@ -39,11 +39,15 @@ const ARGUMENT_KEYS = [
   'file_path',
   'file',
   'command',
+  'cmd',
   'pattern',
   'query',
   'url',
   'description',
   'prompt',
+  'skill',
+  'skillName',
+  'skill_name',
   'name',
 ]
 
@@ -204,20 +208,82 @@ export function blocksForDisplay(blocks: RenderBlock[], display: string): Render
 // whose call is present is already merged into that call's card (see
 // buildLogModel), so it is not listed twice.
 
-export function stepSummary(entries: ChatEntry[], resultForCall: ResultLookup, turnRunning = true): string {
-  const tools = entries.filter((entry) => entry.kind === 'tool_call')
-  const thinkings = entries.filter((entry) => entry.kind === 'thinking')
-  const parts: string[] = []
-  if (tools.length > 0) {
-    const names = [...new Set(tools.map((entry) => toolName(entry)))].slice(0, 3)
-    parts.push(`${tools.length} 个工具 · ${names.join('、')}`)
+export interface StepCategoryCount {
+  label: string
+  count: number
+}
+
+const SKILL_TOOL_NAMES = new Set([
+  'skill',
+  'load_skill',
+  'use_skill',
+  'read_skill',
+  'invoke_skill',
+  'invoked_skill',
+])
+
+export function isSkillCall(entry: ChatEntry): boolean {
+  if (entry.kind !== 'tool_call') return false
+  const name = (entry.name ?? entry.text ?? '').toLowerCase()
+  return SKILL_TOOL_NAMES.has(name) || name.includes('skill')
+}
+
+export function toolCategoryLabel(entry: ChatEntry): string {
+  if (isSkillCall(entry)) return '技能'
+  if (isQuestionCall(entry)) return '确认'
+  if (isShellCall(entry)) return 'Shell'
+  const kind = toolKind(entry)
+  if (kind === 'read') return '文件读取'
+  if (kind === 'edit') return '文件编辑'
+  if (kind === 'bash') return 'Shell'
+  if (kind === 'search') return '搜索'
+  if (kind === 'fetch') return '网页获取'
+  const name = (entry.name ?? entry.text ?? '').toLowerCase()
+  if (name.includes('task') || name.includes('agent')) return '子任务'
+  return toolName(entry) || '工具'
+}
+
+export function stepCategoryCounts(entries: ChatEntry[]): StepCategoryCount[] {
+  const counts = new Map<string, number>()
+  for (const entry of entries) {
+    if (entry.kind !== 'tool_call') continue
+    const label = toolCategoryLabel(entry)
+    counts.set(label, (counts.get(label) ?? 0) + 1)
   }
-  if (thinkings.length > 0) parts.push('思考')
+  return Array.from(counts.entries()).map(([label, count]) => ({ label, count }))
+}
+
+export function formatThinkingLabel(durationMs?: number): string {
+  if (!durationMs || durationMs <= 0) return '思考过程'
+  const seconds = Math.max(1, Math.round(durationMs / 1000))
+  return `思考 ${seconds} 秒`
+}
+
+export function formatToolStepPrefix(entry: ChatEntry): string {
+  if (isSkillCall(entry)) return '已加载技能'
+  return toolCategoryLabel(entry)
+}
+
+export function formatToolStepTarget(entry: ChatEntry): string {
+  if (isEditCall(entry)) return (editPathFor(entry) || toolArgument(entry)).trim()
+  return toolArgument(entry).trim()
+}
+
+export function stepSummary(entries: ChatEntry[], resultForCall: ResultLookup, turnRunning = true): string {
+  const counts = stepCategoryCounts(entries)
+  const thinkings = entries.filter((entry) => entry.kind === 'thinking')
+  let base = 'Agent 活动'
+  if (counts.length > 0) {
+    base = `使用了 ${counts.map((c) => `${c.count} 个 ${c.label}`).join('、')}`
+  } else if (thinkings.length > 0) {
+    const totalMs = thinkings.reduce((acc, entry) => acc + (entry.durationMs ?? 0), 0)
+    base = formatThinkingLabel(totalMs > 0 ? totalMs : undefined)
+  }
   // An unanswered call is "running" only while its turn is alive: once the
   // turn ended nothing can answer it, so the group reads as unfinished too.
   const pending = entries.some((entry) => entry.kind === 'tool_call' && !resultForCall(entry))
   const suffix = pending ? (turnRunning ? ' · 运行中' : ' · 未完成') : ''
-  return parts.length > 0 ? parts.join(' · ') + suffix : 'Agent 活动'
+  return base + suffix
 }
 
 // --- Subagent popup ---

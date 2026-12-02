@@ -422,11 +422,14 @@ func TestAdapterHistoryReader(t *testing.T) {
 		t.Fatalf("ListHistory failed: %v", err)
 	}
 
-	if len(res.Events) != 1 {
-		t.Fatalf("ListHistory returned %d events, want 1 (the user message; the ordinary tool call is dropped)", len(res.Events))
+	if len(res.Events) != 2 {
+		t.Fatalf("ListHistory returned %d events, want 2 (user message + tool call)", len(res.Events))
 	}
 	if res.Events[0].Type != agents.EventMessage || res.Events[0].Message.Text != "hello from user" {
 		t.Errorf("event 0 mismatch: %+v", res.Events[0])
+	}
+	if res.Events[1].Type != agents.EventToolCall || res.Events[1].ToolCall.Name != "read" {
+		t.Errorf("event 1 mismatch: %+v", res.Events[1])
 	}
 	if res.Events[0].Sequence != 1 {
 		t.Errorf("sequence = %d, want 1", res.Events[0].Sequence)

@@ -136,8 +136,8 @@ func TestMultipleToolCallsKeepAdjacentOrder(t *testing.T) {
 		t.Fatalf("SendMessage: %v", err)
 	}
 	events := drainUntilTurnEnd(t, h.stream)
-	if live := toolFrames(events); len(live) != 0 {
-		t.Fatalf("ordinary tool frames reached the stream: %v", live)
+	if live := toolFrames(events); len(live) != 4 {
+		t.Fatalf("live tool frames = %v, want 2 calls and 2 results", live)
 	}
 	got := storedToolFrames(t, h.adapter, h.ref.SessionID)
 	// Each announced call must be answered before the next one is announced:
@@ -175,8 +175,8 @@ func TestMultipleToolCallsKeepAdjacentOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListHistory: %v", err)
 	}
-	if replayed := toolFrames(history.Events); len(replayed) != 0 {
-		t.Fatalf("history tool frames = %v, want none", replayed)
+	if replayed := toolFrames(history.Events); len(replayed) != 4 {
+		t.Fatalf("history tool frames = %d (%v), want 4 (2 tool_call + 2 tool_result)", len(replayed), replayed)
 	}
 }
 
@@ -325,8 +325,8 @@ func TestLegacyTranscriptDuplicatesReplayCleanly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListHistory: %v", err)
 	}
-	if frames := toolFrames(history.Events); len(frames) != 0 {
-		t.Fatalf("history tool frames = %v, want none", frames)
+	if frames := toolFrames(history.Events); len(frames) != 4 {
+		t.Fatalf("history tool frames = %v, want 4 deduplicated frames", frames)
 	}
 
 	// Legacy transcripts must still rebuild a valid model context: every call
@@ -417,10 +417,10 @@ func TestStreamedTextPrecedesItsToolCalls(t *testing.T) {
 			callAt = index
 		}
 	}
-	if textAt < 0 {
-		t.Fatalf("stream lacks the assistant text chunk")
+	if textAt < 0 || callAt < 0 {
+		t.Fatalf("stream lacks assistant text (%d) or tool call (%d)", textAt, callAt)
 	}
-	if callAt >= 0 {
-		t.Fatalf("ordinary tool call reached the stream at %d", callAt)
+	if textAt > callAt {
+		t.Fatalf("text (%d) did not precede tool call (%d)", textAt, callAt)
 	}
 }

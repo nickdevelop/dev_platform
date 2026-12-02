@@ -133,8 +133,7 @@ describe('MessageView tool and thinking blocks', () => {
     // The result is not a block of its own.
     expect(wrapper.find('[data-test="tool-result"]').exists()).toBe(false)
     const summary = blocks[0].find('summary')
-    expect(summary.text()).toContain('🔧')
-    expect(summary.text()).toContain('read')
+    expect(summary.text()).toContain('文件读取')
     expect(summary.text()).toContain('/usr/docs/models.md')
     expect(summary.text()).not.toContain('点击展开')
 
@@ -193,19 +192,92 @@ describe('MessageView tool and thinking blocks', () => {
     expect(block.text()).not.toContain('第一次输出')
   })
 
-  it('shows reasoning behind a brain icon and Thinking label', async () => {
+  it('shows reasoning behind a collapsible thinking summary label', async () => {
     const entries: ChatEntry[] = [
-      { id: 't1', kind: 'thinking', role: 'assistant', text: '先分析再回答', streaming: false },
+      { id: 't1', kind: 'thinking', role: 'assistant', text: '先分析再回答', durationMs: 1200, streaming: false },
     ]
     const wrapper = mount(MessageView, {
       props: { messages: entries, capabilities: capabilities({ toolCallEvents: true }) },
     })
 
     const thinking = wrapper.find('[data-test="thinking"]')
-    expect(thinking.find('summary').text()).toContain('🧠')
-    expect(thinking.find('summary').text()).toContain('Thinking')
+    expect(thinking.find('summary').text()).toContain('思考 1 秒')
     await thinking.find('summary').trigger('click')
     expect(thinking.find('.thinking-text').text()).toContain('先分析再回答')
+  })
+
+  it('renders a single thinking entry directly without outer step-group and folds once a tool joins', async () => {
+    const t1: ChatEntry = { id: 't1', kind: 'thinking', role: 'assistant', text: '先查看路径', durationMs: 1000, streaming: false }
+    const wrapper = mount(MessageView, {
+      props: { messages: [t1], capabilities: capabilities({ toolCallEvents: true }) },
+    })
+
+    expect(wrapper.find('[data-test="step-group"]').exists()).toBe(false)
+    const singleThinking = wrapper.find('[data-test="thinking"]')
+    expect(singleThinking.exists()).toBe(true)
+    expect(singleThinking.find('summary').text()).toContain('思考 1 秒')
+
+    // Appending a tool call folds the single thinking into the statistical step-group
+    await wrapper.setProps({
+      messages: [
+        t1,
+        { id: 'c1', kind: 'tool_call', role: 'assistant', text: 'read', name: 'read', callId: 'c1', input: { path: '/a.ts' }, streaming: false },
+      ],
+    })
+
+    const group = wrapper.find('[data-test="step-group"]')
+    expect(group.exists()).toBe(true)
+    expect(group.attributes('open')).toBeUndefined()
+    expect(group.find('.step-summary').text()).toContain('使用了 1 个 文件读取')
+    expect(group.find('[data-test="thinking"]').exists()).toBe(true)
+  })
+
+  it('groups consecutive thinking and skill/shell tools behind statistical summaries and emits open-activity', async () => {
+    const entries: ChatEntry[] = [
+      { id: 't1', kind: 'thinking', role: 'assistant', text: 'checking date', durationMs: 1200, streaming: false },
+      {
+        id: 'c1',
+        kind: 'tool_call',
+        role: 'assistant',
+        text: 'skill',
+        name: 'skill',
+        callId: 'call-skill',
+        input: { skill: 'zentao-worklog' },
+        streaming: false,
+      },
+      { id: 'r1', kind: 'tool_result', role: 'tool', text: 'loaded', callId: 'call-skill', streaming: false },
+      { id: 'a1', kind: 'message', role: 'assistant', text: '直接输出助手消息', streaming: false },
+      {
+        id: 'c2',
+        kind: 'tool_call',
+        role: 'assistant',
+        text: 'powershell',
+        name: 'powershell',
+        callId: 'call-sh',
+        input: { command: 'Get-Date' },
+        streaming: false,
+      },
+      { id: 'r2', kind: 'tool_result', role: 'tool', text: 'ok', callId: 'call-sh', streaming: false },
+    ]
+    const wrapper = mount(MessageView, {
+      props: { messages: entries, capabilities: capabilities({ toolCallEvents: true }) },
+    })
+
+    const groups = wrapper.findAll('[data-test="step-group"]')
+    expect(groups).toHaveLength(2)
+    expect(groups[0].attributes('open')).toBeUndefined()
+    expect(groups[0].find('.step-summary').text()).toContain('使用了 1 个 技能')
+    expect(groups[0].find('.thinking-title').text()).toBe('思考 1 秒')
+    expect(groups[0].find('.tool-name').text()).toBe('已加载技能')
+    expect(groups[0].find('.tool-arg').text()).toBe('zentao-worklog')
+
+    expect(groups[1].attributes('open')).toBeUndefined()
+    expect(groups[1].find('.step-summary').text()).toContain('使用了 1 个 Shell')
+    expect(groups[1].find('.tool-name').text()).toBe('Shell')
+    expect(groups[1].find('.tool-arg').text()).toBe('Get-Date')
+
+    await groups[1].find('[data-test="open-tool-drawer"]').trigger('click')
+    expect(wrapper.emitted('open-activity')).toHaveLength(1)
   })
 })
 

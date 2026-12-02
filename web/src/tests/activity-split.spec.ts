@@ -500,23 +500,47 @@ describe('conversation message isolation and flat activity rendering', () => {
     return wrapper
   }
 
-  it('keeps conversation area clean without thinking and tool calls', async () => {
+  it('collapses thinking and tool calls in conversation area behind statistical summary', async () => {
     const sessionsStore = useSessionsStore()
     const wrapper = await mountPanel()
 
     // Push thinking and tool messages to sess-1
     sessionsStore.messages['sess-1'] = [
       { id: 'u1', kind: 'message', role: 'user', text: 'hi', streaming: false },
-      { id: 't1', kind: 'thinking', role: 'assistant', text: 'thinking...', streaming: false },
+      { id: 't1', kind: 'thinking', role: 'assistant', text: 'thinking...', durationMs: 1000, streaming: false },
       { id: 'c1', kind: 'tool_call', role: 'assistant', text: 'call', name: 'read', callId: '1', streaming: false },
     ]
     await flushPromises()
 
-    // The main conversation area remains clean without thinking and tool calls
+    // Conversation area groups consecutive thinking/tool calls into a collapsed step-group
     const conversationArea = wrapper.find('.conversation-area')
     expect(conversationArea.text()).toContain('hi')
-    expect(conversationArea.text()).not.toContain('thinking...')
-    expect(conversationArea.text()).not.toContain('call')
+    const stepGroup = conversationArea.find('[data-test="step-group"]')
+    expect(stepGroup.exists()).toBe(true)
+    expect(stepGroup.attributes('open')).toBeUndefined()
+    expect(stepGroup.find('.step-summary').text()).toContain('使用了 1 个 文件读取')
+  })
+
+  it('tolerates null files inside hydrated turn changes without crashing render', async () => {
+    const sessionsStore = useSessionsStore()
+    const wrapper = await mountPanel()
+
+    sessionsStore.hydrateActiveTurn('sess-1', {
+      turnId: 't-null',
+      phase: 'ended',
+      changes: {
+        sessionId: 'sess-1',
+        turnId: 't-null',
+        isGit: true,
+        files: null as unknown as [],
+        totalAdditions: 0,
+        totalDeletions: 0,
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('.conversation-area').exists()).toBe(true)
+    expect(wrapper.find('[data-test="turn-control-strip"]').exists()).toBe(false)
   })
 
   it('renders thinking and tools as flat detail blocks with full arguments', async () => {

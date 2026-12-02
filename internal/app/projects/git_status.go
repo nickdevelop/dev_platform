@@ -2,8 +2,12 @@ package projects
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"fmt"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -157,4 +161,132 @@ func (s *Service) gitCommitStatus(ctx context.Context, rootDir, commitRef string
 	}
 
 	return items, nil
+}
+
+// WorkspaceFileChange describes one changed file in a project/worktree with line statistics
+// and a lightweight state signature for turn-over-turn baseline comparison.
+type WorkspaceFileChange struct {
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+	Staged    bool   `json:"staged,omitempty"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Signature string `json:"signature,omitempty"`
+}
+
+// WorkspaceChangeSummary summarizes current working tree changes for a project or worktree.
+type WorkspaceChangeSummary struct {
+	IsGit bool                  `json:"isGit"`
+	Files []WorkspaceFileChange `json:"files"`
+}
+
+// WorkspaceChangeStats returns deduplicated working-tree changes along with line counts
+// and file signatures for turn-level delta detection.
+func (s *Service) WorkspaceChangeStats(ctx context.Context, projectID uint, worktreeID ...uint) (WorkspaceChangeSummary, error) {
+	rootDir, err := s.workspaceRoot(projectID, worktreeID...)
+	if err != nil {
+		return WorkspaceChangeSummary{}, err
+	}
+	if !s.isGitDir(ctx, rootDir) {
+		return WorkspaceChangeSummary{IsGit: false, Files: []WorkspaceFileChange{}}, nil
+	}
+
+	items, err := s.gitWorkingStatus(ctx, rootDir)
+	if err != nil {
+		return WorkspaceChangeSummary{IsGit: true, Files: []WorkspaceFileChange{}}, nil
+	}
+
+	numstats := readGitNumstat(ctx, rootDir)
+	byPath := make(map[string]int, len(items))
+	files := make([]WorkspaceFileChange, 0, len(items))
+
+	for _, item := range items {
+		if idx, exists := byPath[item.Path]; exists {
+			if !item.Staged {
+				files[idx].Status = item.Status
+			}
+			files[idx].Staged = files[idx].Staged || item.Staged
+			continue
+		}
+		stat := numstats[item.Path]
+		additions, deletions := stat[0], stat[1]
+		if item.Status == "untracked" && additions == 0 && deletions == 0 {
+			additions = countUntrackedLines(filepath.Join(rootDir, filepath.FromSlash(item.Path)))
+		}
+		sig := buildFileChangeSignature(rootDir, item.Path, item.Status, item.Staged, additions, deletions)
+		byPath[item.Path] = len(files)
+		files = append(files, WorkspaceFileChange{
+			Path:      item.Path,
+			Status:    item.Status,
+			Staged:    item.Staged,
+			Additions: additions,
+			Deletions: deletions,
+			Signature: sig,
+		})
+	}
+
+	return WorkspaceChangeSummary{
+		IsGit: true,
+		Files: files,
+	}, nil
+}
+
+func readGitNumstat(ctx context.Context, rootDir string) map[string][2]int {
+	stats := make(map[string][2]int)
+	out, err := gitOutputLimit(ctx, rootDir, 2<<20, "diff", "--numstat", "HEAD")
+	if err != nil {
+		// Fallback for repos without HEAD commit yet.
+		out1, _ := gitOutputLimit(ctx, rootDir, 1<<20, "diff", "--numstat")
+		out2, _ := gitOutputLimit(ctx, rootDir, 1<<20, "diff", "--cached", "--numstat")
+		parseNumstatInto(out1, stats)
+		parseNumstatInto(out2, stats)
+		return stats
+	}
+	parseNumstatInto(out, stats)
+	return stats
+}
+
+func parseNumstatInto(out string, stats map[string][2]int) {
+	scanner := bufio.NewScanner(strings.NewReader(out))
+	for scanner.Scan() {
+		line := scanner.Text()
+		parts := strings.Split(line, "\t")
+		if len(parts) < 3 {
+			continue
+		}
+		add, _ := strconv.Atoi(strings.TrimSpace(parts[0]))
+		del, _ := strconv.Atoi(strings.TrimSpace(parts[1]))
+		rawPath := strings.TrimSpace(parts[len(parts)-1])
+		cleanPath := filepath.ToSlash(strings.Trim(rawPath, "\""))
+		if cleanPath == "" {
+			continue
+		}
+		cur := stats[cleanPath]
+		stats[cleanPath] = [2]int{cur[0] + add, cur[1] + del}
+	}
+}
+
+func countUntrackedLines(fullPath string) int {
+	const maxInspectBytes = 256 * 1024
+	info, err := os.Stat(fullPath)
+	if err != nil || info.IsDir() || info.Size() == 0 || info.Size() > maxInspectBytes {
+		return 0
+	}
+	data, err := os.ReadFile(fullPath)
+	if err != nil || bytes.IndexByte(data, 0) >= 0 {
+		return 0
+	}
+	lines := bytes.Count(data, []byte{'\n'})
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		lines++
+	}
+	return lines
+}
+
+func buildFileChangeSignature(rootDir, relPath, status string, staged bool, additions, deletions int) string {
+	fullPath := filepath.Join(rootDir, filepath.FromSlash(relPath))
+	if info, err := os.Stat(fullPath); err == nil && !info.IsDir() {
+		return fmt.Sprintf("%s|%t|%d|%d|%d|%d", status, staged, additions, deletions, info.Size(), info.ModTime().UnixNano())
+	}
+	return fmt.Sprintf("%s|%t|%d|%d|missing", status, staged, additions, deletions)
 }

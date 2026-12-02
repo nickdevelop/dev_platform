@@ -212,4 +212,30 @@ describe('MessageView dynamic running indicator rendering', () => {
 
     expect(wrapper.find('[data-test="running-entry"]').exists()).toBe(false)
   })
+
+  it('prefers server turnProgress phaseLabel as plain truncated text without detail button', async () => {
+    const wrapper = mount(MessageView, {
+      props: {
+        messages: [createEntry({ kind: 'message', role: 'user', text: '检查测试' })],
+        running: true,
+        display: 'messages',
+        turnProgress: {
+          sessionId: 's1',
+          turnId: 't-1',
+          phase: 'started',
+          phaseLabel: '执行 go test ./...',
+          currentAction: 'command',
+          totalSteps: 3,
+          completedSteps: 2,
+          elapsedMs: 1800,
+        },
+      },
+    })
+
+    expect(wrapper.find('[data-test="running-label"]').text()).toBe('执行 go test ./...')
+    expect(wrapper.find('[data-test="running-step-count"]').text()).toBe('2/3 步')
+    expect(wrapper.find('[data-test="open-turn-activity"]').exists()).toBe(false)
+    expect(wrapper.find('.running-indicator-card').exists()).toBe(false)
+    expect(wrapper.find('.running-indicator-line').exists()).toBe(true)
+  })
 })

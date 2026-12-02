@@ -73,6 +73,9 @@ function createMockStore(): StreamStore {
     appendMessage: vi.fn(),
     appendThinking: vi.fn(),
     applyLifecycle: vi.fn(),
+    applyTurnProgress: vi.fn(),
+    applyTurnChanges: vi.fn(),
+    hydrateActiveTurn: vi.fn(),
     repairDanglingEntries: vi.fn().mockResolvedValue(undefined),
     rebuildFromHistory: vi.fn().mockResolvedValue(undefined),
   }
@@ -237,5 +240,59 @@ describe('EventBusClient', () => {
 
     source.emit('resync', JSON.stringify({ sessionId: 's1' }))
     expect(store.rebuildFromHistory).toHaveBeenCalledWith(1, 's1')
+  })
+
+  it('routes turn_progress and turn_changes frames and hydrates activeTurn snapshot', async () => {
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        const snapshot: SubscriptionSnapshot = {
+          sessionId: 's1',
+          turn: { id: 'stream-join', phase: 'started' },
+          interactions: { permissions: [], forms: [] },
+          resync: false,
+          activeTurn: {
+            turnId: 't-live',
+            phase: 'started',
+            inFlightMessage: { role: 'assistant', text: 'partial reply', streaming: true, sequence: 7 },
+          },
+        }
+        return { ok: true, status: 200, json: async () => snapshot } as Response
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as Response
+    })
+
+    await subscribeSessionOnBus(store, 1, 's1')
+    expect(store.hydrateActiveTurn).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({
+        turnId: 't-live',
+        inFlightMessage: expect.objectContaining({ text: 'partial reply' }),
+      }),
+    )
+
+    const source = MockEventSource.instances[0]
+    source.open()
+    const progress = {
+      sessionId: 's1',
+      turnId: 't-live',
+      phase: 'started',
+      phaseLabel: '读取 main.go',
+      totalSteps: 2,
+      completedSteps: 1,
+      elapsedMs: 1200,
+    }
+    source.emit('turn_progress', JSON.stringify(progress))
+    expect(store.applyTurnProgress).toHaveBeenCalledWith('s1', progress)
+
+    const changes = {
+      sessionId: 's1',
+      turnId: 't-live',
+      isGit: true,
+      files: [{ path: 'main.go', status: 'modified', additions: 4, deletions: 1, touchedInTurn: true }],
+      totalAdditions: 4,
+      totalDeletions: 1,
+    }
+    source.emit('turn_changes', JSON.stringify(changes))
+    expect(store.applyTurnChanges).toHaveBeenCalledWith('s1', changes)
   })
 })

@@ -34,6 +34,7 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	r.DELETE("/projects/:id/sessions/:sessionId", s.handleDelete)
 	r.GET("/projects/:id/sessions/:sessionId/history", s.handleHistory)
 	r.GET("/projects/:id/sessions/:sessionId/history/images/:imageId", s.handleHistoryImage)
+	r.GET("/projects/:id/sessions/:sessionId/turns/activity", s.handleTurnActivity)
 	r.GET("/projects/:id/commands", s.handleProjectCommands)
 	r.GET("/projects/:id/sessions/:sessionId/commands", s.handleCommands)
 	r.POST("/projects/:id/sessions/:sessionId/command", s.handleExecuteCommand)
@@ -620,6 +621,25 @@ func (s *Service) handleExportDebugLog(c *gin.Context) {
 	}
 	c.Status(http.StatusOK)
 	_, _ = io.Copy(c.Writer, reader)
+}
+
+func (s *Service) handleTurnActivity(c *gin.Context) {
+	id, ok := projectID(c)
+	if !ok {
+		return
+	}
+	sessionID := c.Param("sessionId")
+	if sessionID == "" {
+		respondError(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	turnID := strings.TrimSpace(c.Query("turnId"))
+	activity, err := s.TurnActivity(c.Request.Context(), id, sessionID, turnID)
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, activity)
 }
 
 // projectID parses the :id path parameter, writing a 400 on malformed input.

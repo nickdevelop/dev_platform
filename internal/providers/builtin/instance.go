@@ -95,6 +95,7 @@ func (inst *instance) publish(event agents.NormalizedEvent) {
 		inst.mu.Unlock()
 		return
 	}
+	event = agents.BoundForDelivery(event)
 	inst.seq++
 	event.Sequence = inst.seq
 	event.InstanceID = inst.id

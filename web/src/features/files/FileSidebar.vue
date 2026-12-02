@@ -19,6 +19,7 @@ import { getProjectGitInfo } from '../../api/git'
 import { useFileTreeStateStore } from '../../stores/fileTreeState'
 import { useProjectsStore } from '../../stores/projects'
 import { useProjectTerminalStore } from '../../stores/projectTerminal'
+import { useWorkspaceDockStore } from '../../stores/workspaceDock'
 import { copyToClipboard } from '../../shared/clipboard'
 import ContextMenu from '../../shared/components/ContextMenu.vue'
 import type { ContextMenuItem } from '../../shared/components/contextMenu'
@@ -68,6 +69,7 @@ const cacheKey = computed(() => {
 })
 
 const treeState = useFileTreeStateStore()
+const dockStore = useWorkspaceDockStore()
 const saved = cacheKey.value ? treeState.snapshotOf(cacheKey.value) : undefined
 const savedData = cacheKey.value ? treeState.dataOf(cacheKey.value) : undefined
 // Loaded data is reused only for the same project and worktree it was loaded for.
@@ -467,6 +469,35 @@ watch(selectedCommit, () => {
   changeDirsSeeded = false
   void loadCommitChanges()
 })
+
+async function silentRefreshChanges() {
+  if (!props.projectId || selectedCommit.value) return
+  try {
+    const [status, gitInfo] = await Promise.all([
+      getGitStatus(props.projectId, '', props.worktreeId).catch(() => null),
+      getProjectGitInfo(props.projectId, props.worktreeId).catch(() => null),
+    ])
+    if (status) {
+      gitChanges.value = status
+      updateExpandedChangeDirs()
+      persistData()
+    }
+    if (gitInfo) {
+      isNonGitRepo.value = !gitInfo.isGit
+    }
+  } catch {
+    // Best-effort silent refresh on turn changes.
+  }
+}
+
+watch(
+  () => dockStore.scopeRevision(props.projectId, props.worktreeId ?? 0),
+  (rev, prev) => {
+    if (rev > 0 && rev !== prev && !selectedCommit.value) {
+      void silentRefreshChanges()
+    }
+  },
+)
 
 watch(searchQuery, (newQuery) => {
   const q = newQuery.trim()

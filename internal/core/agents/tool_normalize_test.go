@@ -27,6 +27,8 @@ func TestClassifyTool(t *testing.T) {
 		{"websearch", ActionFetch},
 		{"question", ActionQuestion},
 		{"ask_user", ActionQuestion},
+		{"skill", ActionSkill},
+		{"load_skill", ActionSkill},
 		{"custom_tool", ActionOther},
 	}
 
@@ -95,5 +97,29 @@ func TestNormalizeQuestionToolInput(t *testing.T) {
 	}
 	if len(item.Options) != 2 || item.Options[0].Label != "Vue" || item.Options[0].Description != "Vue 3" {
 		t.Errorf("array options mismatch: %+v", item.Options)
+	}
+}
+
+func TestExtractToolTarget(t *testing.T) {
+	tests := []struct {
+		name  string
+		tool  string
+		input string
+		want  string
+	}{
+		{"read filePath", "read", `{"filePath":"src/main.go"}`, "src/main.go"},
+		{"edit file_path", "edit_file", `{"file_path":"web/App.vue"}`, "web/App.vue"},
+		{"nested string json", "bash", `"{\"command\":\"go test ./...\\nsecond line\"}"`, "go test ./..."},
+		{"search pattern", "grep", `{"pattern":"ClientBus"}`, "ClientBus"},
+		{"fetch url", "webfetch", `{"url":"https://example.com"}`, "https://example.com"},
+		{"subagent role", "subagent", `{"role":"Reviewer","prompt":"check"}`, "Reviewer"},
+		{"empty", "read", ``, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ExtractToolTarget(tt.tool, []byte(tt.input)); got != tt.want {
+				t.Errorf("ExtractToolTarget(%q) = %q, want %q", tt.tool, got, tt.want)
+			}
+		})
 	}
 }

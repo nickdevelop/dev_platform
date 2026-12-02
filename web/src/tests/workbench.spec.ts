@@ -623,7 +623,7 @@ describe('MessageView presentation', () => {
     const thinking = wrapper.find('[data-test="thinking"]')
     expect(thinking.exists()).toBe(true)
     expect(thinking.attributes('open')).toBeUndefined()
-    expect(thinking.find('summary').text()).toContain('Thinking')
+    expect(thinking.find('summary').text()).toContain('思考')
 
     await thinking.find('summary').trigger('click')
     expect(thinking.text()).toContain('推理内容')
@@ -639,7 +639,7 @@ describe('MessageView presentation', () => {
     const call = wrapper.find('[data-test="tool-call"]')
     expect(call.exists()).toBe(true)
     expect(call.attributes('open')).toBeUndefined()
-    expect(call.find('summary').text()).toContain('bash')
+    expect(call.find('summary').text()).toContain('Shell')
     expect(wrapper.find('[data-test="tool-result"]').exists()).toBe(false)
 
     await call.find('summary').trigger('click')

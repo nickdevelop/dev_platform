@@ -22,10 +22,13 @@ import type {
   MessageModel,
   MessageUsage,
   NormalizedEvent,
+  TurnChangeSet,
   TurnPayload,
+  TurnProgress,
+  TurnSnapshot,
 } from '../../../api/sessions'
 import type { ChatEntry, StreamStatus } from '../state/sessionLog'
-import { entryFromEvent, isQuestionCall } from '../state/sessionLog'
+import { entryFromEvent } from '../state/sessionLog'
 
 // The slice of the session store the execution layer drives. A structural
 // interface instead of importing the store keeps the graph acyclic: the store
@@ -55,8 +58,11 @@ export interface StreamStore {
     images?: ImageAttachment[],
     timestamp?: string,
   ) => void
-  appendThinking: (sessionId: string, text: string, final: boolean, sequence: number) => void
+  appendThinking: (sessionId: string, text: string, final: boolean, sequence: number, durationMs?: number) => void
   applyLifecycle: (sessionId: string, event: NormalizedEvent) => void
+  applyTurnProgress?: (sessionId: string, progress: TurnProgress) => void
+  applyTurnChanges?: (sessionId: string, changes: TurnChangeSet) => void
+  hydrateActiveTurn?: (sessionId: string, activeTurn: TurnSnapshot) => void
   repairDanglingEntries: (projectId: number, sessionId: string) => Promise<void>
   rebuildFromHistory: (projectId: number, sessionId: string) => Promise<void>
 }
@@ -141,6 +147,11 @@ export function consumeEventFrame(store: StreamStore, sessionId: string, data: s
     return
   }
   if (event.type === 'thinking') {
+    const thinking = event.thinking
+    if (!thinking || !thinking.final) {
+      return
+    }
+    store.appendThinking(sessionId, thinking.text ?? '', true, event.sequence, thinking.durationMs)
     return
   }
   if (event.type === 'lifecycle') {
@@ -157,14 +168,6 @@ export function consumeEventFrame(store: StreamStore, sessionId: string, data: s
   }
   const entry = entryFromEvent(sessionId, event)
   if (!entry) return
-  if (entry.kind === 'tool_call' && !isQuestionCall(entry)) return
-  if (entry.kind === 'tool_result') {
-    const msgs = store.messages[sessionId] ?? []
-    const hasQuestionCall = msgs.some(
-      (m) => m.kind === 'tool_call' && m.callId === entry.callId && isQuestionCall(m),
-    )
-    if (!hasQuestionCall) return
-  }
   store.pushEntry(sessionId, entry)
 }
 

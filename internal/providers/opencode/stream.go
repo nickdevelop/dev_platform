@@ -280,7 +280,7 @@ func (inst *instance) pump(stream *EventStream, inflight *atomic.Bool) (int, err
 			// Latch while a publish is in progress so the idle watchdog can
 			// tell downstream backpressure from a silent server.
 			inflight.Store(true)
-			inst.publish(normalized)
+			inst.publish(agents.BoundForDelivery(normalized))
 			inflight.Store(false)
 		}
 	}

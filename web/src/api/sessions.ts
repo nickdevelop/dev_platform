@@ -113,6 +113,7 @@ export interface MessagePayload {
 export interface ThinkingPayload {
   text: string
   final: boolean
+  durationMs?: number
 }
 
 export interface ToolCallPayload {
@@ -400,4 +401,102 @@ export function compactSession(
 // GET /api/projects/{id}/sessions/{sessionId}/debug-export
 export function sessionDebugExportUrl(projectId: number, sessionId: string): string {
   return `/api/projects/${projectId}/sessions/${encodeURIComponent(sessionId)}/debug-export`
+}
+
+export type ToolAction =
+  | 'read'
+  | 'edit'
+  | 'command'
+  | 'search'
+  | 'fetch'
+  | 'skill'
+  | 'question'
+  | 'subagent'
+  | 'other'
+
+export interface ProgressStepSummary {
+  id: string
+  kind: 'thinking' | 'tool'
+  action?: ToolAction
+  toolName?: string
+  target?: string
+  status: 'running' | 'done' | 'error'
+  durationMs?: number
+}
+
+export interface ProgressStep extends ProgressStepSummary {
+  callId?: string
+  inputPreview?: string
+  outputPreview?: string
+  diffs?: FileDiffInfo[]
+  startedAt?: string
+}
+
+export interface TurnProgress {
+  sessionId: string
+  turnId: string
+  phase: 'started' | 'ended'
+  phaseLabel: string
+  currentAction?: ToolAction
+  totalSteps: number
+  completedSteps: number
+  elapsedMs: number
+  recentSteps?: ProgressStepSummary[]
+}
+
+export interface TurnFileChange {
+  path: string
+  status: string
+  additions: number
+  deletions: number
+  touchedInTurn: boolean
+}
+
+export interface TurnChangeSet {
+  sessionId: string
+  turnId: string
+  worktreeId?: number
+  isGit: boolean
+  files: TurnFileChange[]
+  totalAdditions: number
+  totalDeletions: number
+}
+
+export interface InFlightMessage {
+  role: string
+  text: string
+  streaming: boolean
+  sequence: number
+  model?: MessageModel
+}
+
+export interface TurnSnapshot {
+  turnId: string
+  phase: 'started' | 'ended'
+  inFlightMessage?: InFlightMessage
+  progress?: TurnProgress
+  changes?: TurnChangeSet
+}
+
+export interface TurnActivityResponse {
+  turnId: string
+  phase: 'started' | 'ended'
+  outcome?: 'completed' | 'cancelled' | 'failed'
+  startedAt?: string
+  durationMs: number
+  steps: ProgressStep[]
+  changes?: TurnChangeSet
+  source: 'live' | 'history'
+}
+
+// GET /api/projects/{id}/sessions/{sessionId}/turns/activity
+export function getSessionTurnActivity(
+  projectId: number,
+  sessionId: string,
+  turnId?: string,
+): Promise<TurnActivityResponse> {
+  const query = turnId ? `?turnId=${encodeURIComponent(turnId)}` : ''
+  return get<TurnActivityResponse>(
+    `/projects/${projectId}/sessions/${encodeURIComponent(sessionId)}/turns/activity${query}`,
+  )
 }

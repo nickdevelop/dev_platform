@@ -16,6 +16,7 @@ type SessionEventNormalizer struct {
 	currentTurnID        string
 	currentContextWindow *int
 	currentModel         *agents.MessageModel
+	thinkingStartedAt    time.Time
 	sequence             uint64
 	gate                 *agents.DeliveryGate
 }
@@ -130,6 +131,9 @@ func (n *SessionEventNormalizer) normalizeFrame(data []byte) []agents.Normalized
 					},
 				}))
 			} else if chunkType == "reasoning-delta" && text != "" {
+				if n.thinkingStartedAt.IsZero() {
+					n.thinkingStartedAt = now
+				}
 				events = append(events, n.newEvent(now, agents.EventThinking, &agents.NormalizedEvent{
 					Thinking: &agents.ThinkingPayload{
 						Text:  text,
@@ -263,10 +267,16 @@ func (n *SessionEventNormalizer) normalizeFrame(data []byte) []agents.Normalized
 							bType, _ := bMap["type"].(string)
 							bText, _ := bMap["text"].(string)
 							if bType == "reasoning" && bText != "" {
+								var durMs int64
+								if !n.thinkingStartedAt.IsZero() && !now.Before(n.thinkingStartedAt) {
+									durMs = now.Sub(n.thinkingStartedAt).Milliseconds()
+								}
+								n.thinkingStartedAt = time.Time{}
 								events = append(events, n.newEvent(now, agents.EventThinking, &agents.NormalizedEvent{
 									Thinking: &agents.ThinkingPayload{
-										Text:  bText,
-										Final: true,
+										Text:       bText,
+										Final:      true,
+										DurationMs: durMs,
 									},
 								}))
 							} else if (bType == "text" || bType == "") && bText != "" {

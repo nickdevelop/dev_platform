@@ -64,8 +64,8 @@ func TestListHistoryMapsPiTranscript(t *testing.T) {
 
 	adapter := New(Options{Executable: "pi", SessionDir: sessionRoot})
 	events := listHistory(t, adapter, agents.ListHistoryRequest{Directory: dir, SessionID: sessionID}).Events
-	if len(events) != 2 {
-		t.Fatalf("ListHistory() returned %d events, want 2 (user, assistant text): %+v", len(events), events)
+	if len(events) != 5 {
+		t.Fatalf("ListHistory() returned %d events, want 5 (user, thinking, assistant, tool_call, tool_result): %+v", len(events), events)
 	}
 
 	user := events[0]
@@ -74,10 +74,14 @@ func TestListHistoryMapsPiTranscript(t *testing.T) {
 		t.Errorf("events[0] = %+v, want a final user message", user)
 	}
 
-	assistant := events[1]
+	if events[1].Type != agents.EventThinking || events[1].Thinking == nil || !events[1].Thinking.Final {
+		t.Errorf("events[1] = %+v, want settled thinking", events[1])
+	}
+
+	assistant := events[2]
 	if assistant.Type != agents.EventMessage || assistant.Message == nil ||
 		assistant.Message.Role != "assistant" || assistant.Message.Text != "历史里的助手回复" || !assistant.Message.Final {
-		t.Errorf("events[1] = %+v, want a final assistant message", assistant)
+		t.Errorf("events[2] = %+v, want a final assistant message", assistant)
 	}
 	if assistant.Message.Model == nil || assistant.Message.Model.ID != "acme/acme-code" || assistant.Message.Model.Provider != "acme" {
 		t.Errorf("assistant model = %+v, want acme/acme-code (acme)", assistant.Message.Model)
@@ -287,7 +291,7 @@ func TestListHistoryDropsEditToolRecords(t *testing.T) {
 
 	adapter := New(Options{Executable: "pi", SessionDir: sessionRoot})
 	events := listHistory(t, adapter, agents.ListHistoryRequest{Directory: dir, SessionID: sessionID}).Events
-	if len(events) != 0 {
-		t.Fatalf("events = %+v, want none for an ordinary edit tool", events)
+	if len(events) != 2 || events[0].Type != agents.EventToolCall || events[1].Type != agents.EventToolResult {
+		t.Fatalf("events = %+v, want [tool_call tool_result] for edit tool", events)
 	}
 }

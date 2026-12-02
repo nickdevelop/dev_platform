@@ -355,3 +355,88 @@ func TestGitCommitsAndDiff(t *testing.T) {
 		t.Fatalf("GET /git/diff status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestWorkspaceChangeStats(t *testing.T) {
+	if !gitAvailable() {
+		t.Skip("git CLI unavailable")
+	}
+	db := openTestDB(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("EvalSymlinks: %v", err)
+	}
+
+	// Non-git project degrades cleanly.
+	plainDir := filepath.Join(root, "plain")
+	if err := os.Mkdir(plainDir, 0o755); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	svc := NewService(db)
+	plainProj, err := svc.Register(plainDir)
+	if err != nil {
+		t.Fatalf("Register plain: %v", err)
+	}
+	plainSummary, err := svc.WorkspaceChangeStats(context.Background(), plainProj.ID)
+	if err != nil {
+		t.Fatalf("WorkspaceChangeStats plain: %v", err)
+	}
+	if plainSummary.IsGit || len(plainSummary.Files) != 0 {
+		t.Fatalf("expected non-git empty summary, got %+v", plainSummary)
+	}
+
+	// Git project tracks modified + untracked line stats and deduplicates staged/unstaged.
+	gitDir := filepath.Join(root, "repo")
+	if err := os.Mkdir(gitDir, 0o755); err != nil {
+		t.Fatalf("Mkdir repo: %v", err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = gitDir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	git("init", "-b", "main", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "test")
+	if err := os.WriteFile(filepath.Join(gitDir, "a.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "a.txt")
+	git("commit", "-qm", "init")
+
+	gitProj, err := svc.Register(gitDir)
+	if err != nil {
+		t.Fatalf("Register gitProj: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(gitDir, "a.txt"), []byte("one\ntwo-edited\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "a.txt")
+	if err := os.WriteFile(filepath.Join(gitDir, "a.txt"), []byte("one\ntwo-edited\nthree\nfour\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "new.txt"), []byte("alpha\nbeta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	summary, err := svc.WorkspaceChangeStats(context.Background(), gitProj.ID)
+	if err != nil {
+		t.Fatalf("WorkspaceChangeStats git: %v", err)
+	}
+	if !summary.IsGit || len(summary.Files) != 2 {
+		t.Fatalf("expected 2 deduplicated git files, got %+v", summary)
+	}
+	byPath := map[string]WorkspaceFileChange{}
+	for _, f := range summary.Files {
+		byPath[f.Path] = f
+	}
+	if a := byPath["a.txt"]; a.Status != "modified" || a.Additions != 3 || a.Deletions != 1 || !a.Staged || a.Signature == "" {
+		t.Errorf("unexpected stats for a.txt: %+v", a)
+	}
+	if n := byPath["new.txt"]; n.Status != "untracked" || n.Additions != 2 || n.Signature == "" {
+		t.Errorf("unexpected stats for new.txt: %+v", n)
+	}
+}
