@@ -65,6 +65,13 @@ func handleExecuteCommand(ctx context.Context, workDir string, argsJSON string) 
 	// Configure process group via core platform abstraction
 	osPlatform := platform.New()
 	_ = osPlatform.Process().Configure(cmd)
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return osPlatform.Process().Terminate(cmd.Process.Pid)
+	}
+	cmd.WaitDelay = 2 * time.Second
 
 	var stdoutBuf, stderrBuf limitedBuffer
 	stdoutBuf.limit = 100 * 1024 // 100 KB
@@ -86,10 +93,12 @@ func handleExecuteCommand(ctx context.Context, workDir string, argsJSON string) 
 	exitCode := 0
 	if waitErr != nil {
 		var exitErr *exec.ExitError
-		if errors.As(waitErr, &exitErr) {
-			exitCode = exitErr.ExitCode()
+		if ctx.Err() != nil {
+			return "", ctx.Err()
 		} else if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 			return fmt.Sprintf("Command timed out after %d ms:\nStdout:\n%s\nStderr:\n%s", timeoutMs, stdoutBuf.String(), stderrBuf.String()), nil
+		} else if errors.As(waitErr, &exitErr) {
+			exitCode = exitErr.ExitCode()
 		} else {
 			return "", fmt.Errorf("command execution failed: %w", waitErr)
 		}

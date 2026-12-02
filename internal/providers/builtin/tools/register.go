@@ -193,7 +193,7 @@ func (r *Registry) registerAll() {
 			Type: "function",
 			Function: FunctionSchema{
 				Name:        ToolExecuteCommand,
-				Description: "Execute a shell command within the project workspace directory and return the exit code, stdout, and stderr.",
+				Description: "Execute a non-interactive shell command within the project workspace directory and return the exit code, stdout, and stderr. Commands run without stdin; interactive commands requiring input are not supported.",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {

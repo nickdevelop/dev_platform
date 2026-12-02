@@ -2,10 +2,13 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSafeResolvePath(t *testing.T) {
@@ -131,6 +134,49 @@ func TestExecuteCommand(t *testing.T) {
 	_, err = registry.Execute(ctx, tempDir, ToolExecuteCommand, `{"command": "rm -rf /"}`)
 	if err == nil || !strings.Contains(err.Error(), "forbidden") {
 		t.Errorf("expected forbidden command error, got: %v", err)
+	}
+}
+
+func TestExecuteCommandCancelKillsProcessTree(t *testing.T) {
+	tempDir := t.TempDir()
+	registry := NewRegistry()
+
+	cmdStr := "sleep 30 & wait"
+	if runtime.GOOS == "windows" {
+		cmdStr = "ping -n 30 127.0.0.1 >nul"
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	timer := time.AfterFunc(250*time.Millisecond, cancel)
+	defer timer.Stop()
+
+	start := time.Now()
+	_, err := registry.Execute(ctx, tempDir, ToolExecuteCommand, `{"command": "`+cmdStr+`", "timeout_ms": 30000}`)
+	elapsed := time.Since(start)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got: %v", err)
+	}
+	if elapsed >= 5*time.Second {
+		t.Fatalf("execute_command took %v after cancel; process tree or pipe may still be open", elapsed)
+	}
+}
+
+func TestExecuteCommandTimeoutReported(t *testing.T) {
+	tempDir := t.TempDir()
+	registry := NewRegistry()
+
+	cmdStr := "sleep 5"
+	if runtime.GOOS == "windows" {
+		cmdStr = "ping -n 6 127.0.0.1 >nul"
+	}
+
+	res, err := registry.Execute(context.Background(), tempDir, ToolExecuteCommand, `{"command": "`+cmdStr+`", "timeout_ms": 200}`)
+	if err != nil {
+		t.Fatalf("expected timeout message rather than error, got: %v", err)
+	}
+	if !strings.Contains(res, "Command timed out after 200 ms") {
+		t.Fatalf("expected timeout message, got: %s", res)
 	}
 }
 
