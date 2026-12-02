@@ -67,11 +67,13 @@ type serviceRequest struct {
 type modelRequest struct {
 	ModelID       string `json:"modelId"`
 	Name          string `json:"name"`
+	ModelType     string `json:"modelType"`
 	SupportsText  bool   `json:"supportsText"`
 	SupportsImage bool   `json:"supportsImage"`
 	SupportsTools bool   `json:"supportsTools"`
 	ContextTokens int    `json:"contextTokens"`
 	OutputTokens  int    `json:"outputTokens"`
+	Dimensions    int    `json:"dimensions"`
 	Enabled       bool   `json:"enabled"`
 }
 
@@ -82,10 +84,12 @@ type fetchModelsRequest struct {
 }
 
 type testModelRequest struct {
-	BaseURL   string `json:"baseUrl"`
-	APIKey    string `json:"apiKey"`
-	SecretRef string `json:"secretRef"`
-	ModelID   string `json:"modelId"`
+	BaseURL    string `json:"baseUrl"`
+	APIKey     string `json:"apiKey"`
+	SecretRef  string `json:"secretRef"`
+	ModelID    string `json:"modelId"`
+	ModelType  string `json:"modelType"`
+	Dimensions int    `json:"dimensions"`
 }
 
 type serviceListResponse struct {
@@ -221,11 +225,25 @@ func (s *Service) handleTestModel(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
+	modelType, err := NormalizeModelType(request.ModelType)
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	if request.Dimensions < 0 {
+		respondServiceError(c, ErrInvalidModel)
+		return
+	}
 	key, ok := s.resolveRequestKey(c, request.APIKey, request.SecretRef)
 	if !ok {
 		return
 	}
-	result, err := modelprobe.TestModel(c.Request.Context(), request.BaseURL, key, request.ModelID)
+	var result modelprobe.TestResult
+	if modelType == ModelTypeEmbedding {
+		result, err = modelprobe.TestEmbeddingModel(c.Request.Context(), request.BaseURL, key, request.ModelID, request.Dimensions)
+	} else {
+		result, err = modelprobe.TestModel(c.Request.Context(), request.BaseURL, key, request.ModelID)
+	}
 	if err != nil {
 		respondServiceError(c, err)
 		return
@@ -265,11 +283,13 @@ func modelInput(request modelRequest) ModelInput {
 	return ModelInput{
 		ModelID:       request.ModelID,
 		Name:          request.Name,
+		ModelType:     request.ModelType,
 		SupportsText:  request.SupportsText,
 		SupportsImage: request.SupportsImage,
 		SupportsTools: request.SupportsTools,
 		ContextTokens: request.ContextTokens,
 		OutputTokens:  request.OutputTokens,
+		Dimensions:    request.Dimensions,
 		Enabled:       request.Enabled,
 	}
 }

@@ -4208,6 +4208,11 @@ paths:
                   properties:
                     modelId:
                       type: string
+                    modelType:
+                      type: string
+                      enum: [llm, embedding]
+                    dimensions:
+                      type: integer
       responses:
         '200':
           description: The test outcome.
@@ -7727,7 +7732,7 @@ components:
       additionalProperties: false
     Model:
       type: object
-      required: [id, serviceId, modelId, name, supportsText, supportsImage, supportsTools, contextTokens, outputTokens, enabled, usable]
+      required: [id, serviceId, modelId, name, modelType, supportsText, supportsImage, supportsTools, contextTokens, outputTokens, dimensions, enabled, usable]
       properties:
         id:
           type: integer
@@ -7739,6 +7744,9 @@ components:
           type: string
         name:
           type: string
+        modelType:
+          type: string
+          enum: [llm, embedding]
         supportsText:
           type: boolean
         supportsImage:
@@ -7748,6 +7756,8 @@ components:
         contextTokens:
           type: integer
         outputTokens:
+          type: integer
+        dimensions:
           type: integer
         enabled:
           type: boolean
@@ -7762,6 +7772,9 @@ components:
           type: string
         name:
           type: string
+        modelType:
+          type: string
+          enum: [llm, embedding]
         supportsText:
           type: boolean
         supportsImage:
@@ -7771,6 +7784,8 @@ components:
         contextTokens:
           type: integer
         outputTokens:
+          type: integer
+        dimensions:
           type: integer
         enabled:
           type: boolean
@@ -7858,6 +7873,8 @@ components:
         latencyMs:
           type: integer
           format: int64
+        dimensions:
+          type: integer
       additionalProperties: false
     FileContentMatch:
       type: object

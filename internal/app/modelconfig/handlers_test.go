@@ -146,3 +146,38 @@ func TestHandlerTestModel(t *testing.T) {
 		t.Errorf("result = %+v, want model m", result)
 	}
 }
+
+func TestHandlerTestEmbeddingModel(t *testing.T) {
+	router := newHandlerRouter(t)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/embeddings" {
+			t.Errorf("path = %q, want /embeddings", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"data":[{"embedding":[0.1,0.2,0.3]}]}`))
+	}))
+	defer upstream.Close()
+
+	rec := doJSON(t, router, http.MethodPost, "/api/models/test",
+		`{"baseUrl":"`+upstream.URL+`","modelId":"bge-m3","modelType":"embedding","dimensions":3}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("test embedding status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	var result struct {
+		ModelID    string `json:"modelId"`
+		LatencyMs  int64  `json:"latencyMs"`
+		Dimensions int    `json:"dimensions"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode result: %v", err)
+	}
+	if result.ModelID != "bge-m3" || result.Dimensions != 3 {
+		t.Errorf("result = %+v, want model bge-m3 and dimensions 3", result)
+	}
+
+	bad := doJSON(t, router, http.MethodPost, "/api/models/test",
+		`{"baseUrl":"`+upstream.URL+`","modelId":"bge-m3","modelType":"unknown"}`)
+	if bad.Code != http.StatusBadRequest {
+		t.Errorf("invalid modelType status = %d, want 400", bad.Code)
+	}
+}

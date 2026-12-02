@@ -330,3 +330,88 @@ func TestResolveModel(t *testing.T) {
 		t.Errorf("unknown model error = %v, want ErrModelNotFound", err)
 	}
 }
+
+func TestEmbeddingModelIsolationAndResolution(t *testing.T) {
+	svc, _ := newService(t)
+	embedSvc, err := svc.Create(ServiceInput{
+		Name: "local-embed", BaseURL: "http://127.0.0.1:8010/v1", Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("Create embed service: %v", err)
+	}
+	llmModel, err := svc.AddModel(embedSvc.ID, ModelInput{
+		ModelID: "qwen-chat", Name: "Qwen Chat", ModelType: ModelTypeLLM,
+		SupportsText: true, SupportsTools: true, Dimensions: 512, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("AddModel llm: %v", err)
+	}
+	if llmModel.ModelType != ModelTypeLLM || llmModel.Dimensions != 0 {
+		t.Fatalf("llm model = %+v, want modelType=llm and dimensions=0", llmModel)
+	}
+
+	embedModel, err := svc.AddModel(embedSvc.ID, ModelInput{
+		ModelID: "bge-m3", Name: "BGE M3", ModelType: ModelTypeEmbedding,
+		SupportsText: true, SupportsImage: true, SupportsTools: true,
+		ContextTokens: 8192, OutputTokens: 1024, Dimensions: 1024, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("AddModel embedding: %v", err)
+	}
+	if embedModel.ModelType != ModelTypeEmbedding || embedModel.Dimensions != 1024 {
+		t.Fatalf("embed model = %+v, want modelType=embedding and dimensions=1024", embedModel)
+	}
+	if embedModel.SupportsText || embedModel.SupportsImage || embedModel.SupportsTools || embedModel.OutputTokens != 0 {
+		t.Fatalf("embedding model should strip chat flags/outputTokens, got %+v", embedModel)
+	}
+
+	// Re-read from DB via List() to verify zero-value booleans persisted properly.
+	list, err := svc.List()
+	if err != nil || len(list) != 1 || len(list[0].Models) != 2 {
+		t.Fatalf("List = %+v, %v", list, err)
+	}
+	if list[0].Models[1].SupportsText {
+		t.Fatalf("persisted embedding model should have supportsText=false, got %+v", list[0].Models[1])
+	}
+
+	// LLM resolvers must reject embedding models.
+	if _, err := svc.ResolveModel(embedModel.ID); !errors.Is(err, ErrModelUnavailable) {
+		t.Errorf("ResolveModel(embed) = %v, want ErrModelUnavailable", err)
+	}
+	if _, err := svc.ResolveModelByNameOrID("bge-m3"); !errors.Is(err, ErrModelNotFound) {
+		t.Errorf("ResolveModelByNameOrID(bge-m3) = %v, want ErrModelNotFound", err)
+	}
+
+	// Embedding resolvers must reject LLM models and resolve embedding models.
+	if _, err := svc.ResolveEmbeddingModel(llmModel.ID); !errors.Is(err, ErrModelUnavailable) {
+		t.Errorf("ResolveEmbeddingModel(llm) = %v, want ErrModelUnavailable", err)
+	}
+	if _, err := svc.ResolveEmbeddingModelByNameOrID("qwen-chat"); !errors.Is(err, ErrModelNotFound) {
+		t.Errorf("ResolveEmbeddingModelByNameOrID(qwen-chat) = %v, want ErrModelNotFound", err)
+	}
+
+	resolvedByID, err := svc.ResolveEmbeddingModel(embedModel.ID)
+	if err != nil {
+		t.Fatalf("ResolveEmbeddingModel: %v", err)
+	}
+	if resolvedByID.ModelID != "bge-m3" || resolvedByID.Dimensions != 1024 || resolvedByID.APIKey != "" {
+		t.Fatalf("resolvedByID = %+v", resolvedByID)
+	}
+	resolvedByName, err := svc.ResolveEmbeddingModelByNameOrID("bge-m3")
+	if err != nil || resolvedByName.ID != embedModel.ID {
+		t.Fatalf("ResolveEmbeddingModelByNameOrID = (%+v, %v)", resolvedByName, err)
+	}
+
+	embeds, err := svc.ListEmbeddingModels()
+	if err != nil || len(embeds) != 1 || embeds[0].ID != embedModel.ID {
+		t.Fatalf("ListEmbeddingModels = (%+v, %v)", embeds, err)
+	}
+
+	// Invalid modelType or negative dimensions are rejected.
+	if _, err := svc.AddModel(embedSvc.ID, ModelInput{ModelID: "bad", Name: "Bad", ModelType: "rerank", Enabled: true}); !errors.Is(err, ErrInvalidModel) {
+		t.Errorf("invalid modelType error = %v, want ErrInvalidModel", err)
+	}
+	if _, err := svc.AddModel(embedSvc.ID, ModelInput{ModelID: "bad2", Name: "Bad2", ModelType: ModelTypeEmbedding, Dimensions: -1, Enabled: true}); !errors.Is(err, ErrInvalidModel) {
+		t.Errorf("negative dimensions error = %v, want ErrInvalidModel", err)
+	}
+}

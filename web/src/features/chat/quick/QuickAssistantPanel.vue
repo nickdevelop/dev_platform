@@ -8,6 +8,7 @@ import type { ChatEntry } from '../state/entry'
 import { useModelsStore } from '../../../stores/models'
 import { useQuickAssistantStore } from '../../../stores/quickAssistant'
 import { useBottomFollow } from '../../../shared/scrollFollow'
+import { isUsableTextModel } from '../../../shared/utils/modelOptions'
 import MessageView from '../rendering/MessageView.vue'
 import ChatComposer from '../pure/ChatComposer.vue'
 
@@ -30,7 +31,7 @@ const scroll = ref<HTMLElement | null>(null)
 const usableModels = computed(() =>
   (models.services ?? []).flatMap((service) =>
     (service.models ?? [])
-      .filter((model) => model.usable && model.supportsText)
+      .filter(isUsableTextModel)
       .map((model) => ({
         id: model.id,
         name: model.name || model.modelId,

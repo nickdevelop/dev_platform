@@ -10,10 +10,15 @@
 import type { ModelDto, ServiceDto } from '../../api/models'
 import type { SelectOption } from '../composables/useSearchableOptions'
 
-/** 参与模型下拉的模型：可用且支持文本（`usable` 已含「所属服务已启用」，见
- *  internal/app/modelconfig/service.go 的 `Usable: service.Enabled && model.Enabled`）。 */
+/** 参与 LLM 模型下拉的模型：可用、类型为 llm 且支持文本（`usable` 已含「所属服务已启用」，
+ *  见 internal/app/modelconfig/service.go 的 `Usable: service.Enabled && model.Enabled`）。 */
 export function isUsableTextModel(model: ModelDto): boolean {
-  return model.usable && model.supportsText
+  return model.usable && (model.modelType ?? 'llm') === 'llm' && model.supportsText
+}
+
+/** 参与 Embedding 模型下拉的模型：可用且类型为 embedding。 */
+export function isUsableEmbeddingModel(model: ModelDto): boolean {
+  return model.usable && model.modelType === 'embedding'
 }
 
 /**
@@ -35,11 +40,12 @@ export function modelSelectOption<V>(
 export function modelSelectOptions<V>(
   services: ServiceDto[] | undefined | null,
   pickValue: (model: ModelDto, service: ServiceDto) => V,
+  predicate: (model: ModelDto) => boolean = isUsableTextModel,
 ): SelectOption<V>[] {
   const options: SelectOption<V>[] = []
   for (const service of services ?? []) {
     for (const model of service.models ?? []) {
-      if (!isUsableTextModel(model)) continue
+      if (!predicate(model)) continue
       options.push(modelSelectOption(pickValue(model, service), model, service.name))
     }
   }
@@ -58,4 +64,18 @@ export function modelOptionsByModelId(
   services: ServiceDto[] | undefined | null,
 ): SelectOption<string>[] {
   return modelSelectOptions(services, (model) => model.modelId)
+}
+
+/** Embedding 模型按记录主键（`ModelDto.id`）取值——供后续记忆与知识库绑定。 */
+export function embeddingModelOptionsById(
+  services: ServiceDto[] | undefined | null,
+): SelectOption<number>[] {
+  return modelSelectOptions(services, (model) => model.id, isUsableEmbeddingModel)
+}
+
+/** Embedding 模型按模型 id 字符串取值。 */
+export function embeddingModelOptionsByModelId(
+  services: ServiceDto[] | undefined | null,
+): SelectOption<string>[] {
+  return modelSelectOptions(services, (model) => model.modelId, isUsableEmbeddingModel)
 }

@@ -5,6 +5,7 @@
 // has no project or backend.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useModelsStore } from '../../../stores/models'
+import { isUsableTextModel } from '../../../shared/utils/modelOptions'
 
 const props = defineProps<{
   modelValue: number | null
@@ -23,7 +24,7 @@ const searchInput = ref<HTMLInputElement | null>(null)
 const options = computed(() =>
   models.services.flatMap((service) =>
     service.models
-      .filter((model) => model.usable && model.supportsText)
+      .filter(isUsableTextModel)
       .map((model) => ({
         id: model.id,
         name: model.name || model.modelId,

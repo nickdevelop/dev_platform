@@ -3,16 +3,20 @@
 // returned (services expose hasKey and an opaque secretRef).
 import { get, mutate } from './client'
 
+export type ModelType = 'llm' | 'embedding'
+
 export interface ModelDto {
   id: number
   serviceId: number
   modelId: string
   name: string
+  modelType: ModelType
   supportsText: boolean
   supportsImage: boolean
   supportsTools: boolean
   contextTokens: number
   outputTokens: number
+  dimensions: number
   enabled: boolean
   usable: boolean
 }
@@ -41,11 +45,13 @@ export interface ServiceInput {
 export interface ModelInput {
   modelId: string
   name: string
+  modelType: ModelType
   supportsText: boolean
   supportsImage: boolean
   supportsTools: boolean
   contextTokens: number
   outputTokens: number
+  dimensions: number
   enabled: boolean
 }
 
@@ -57,6 +63,8 @@ export interface ProbeInput {
 
 export interface TestInput extends ProbeInput {
   modelId: string
+  modelType?: ModelType
+  dimensions?: number
 }
 
 export interface RemoteModel {
@@ -67,6 +75,7 @@ export interface RemoteModel {
 export interface ModelTestResult {
   modelId: string
   latencyMs: number
+  dimensions?: number
 }
 
 export function listServices(): Promise<ServiceList> {

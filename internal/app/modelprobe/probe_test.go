@@ -104,3 +104,42 @@ func TestTestModelUnreachable(t *testing.T) {
 		t.Fatalf("error = %v, want ErrUpstreamUnreachable", err)
 	}
 }
+
+func TestTestEmbeddingModelSuccess(t *testing.T) {
+	var gotAuth string
+	var gotBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		if r.URL.Path != "/v1/embeddings" {
+			t.Errorf("path = %q, want /v1/embeddings", r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		_, _ = w.Write([]byte(`{"data":[{"embedding":[0.1,0.2,0.3,0.4]}]}`))
+	}))
+	defer server.Close()
+
+	result, err := TestEmbeddingModel(context.Background(), server.URL+"/v1", "", "bge-m3", 4)
+	if err != nil {
+		t.Fatalf("TestEmbeddingModel: %v", err)
+	}
+	if gotAuth != "" {
+		t.Errorf("Authorization = %q, want none when key is empty", gotAuth)
+	}
+	if gotBody["model"] != "bge-m3" || gotBody["input"] != "ping" || gotBody["dimensions"] != float64(4) {
+		t.Errorf("request body = %+v, want model bge-m3, input ping, dimensions 4", gotBody)
+	}
+	if result.ModelID != "bge-m3" || result.Dimensions != 4 {
+		t.Errorf("result = %+v, want modelId bge-m3 and dimensions 4", result)
+	}
+}
+
+func TestTestEmbeddingModelRejectsEmptyVector(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"embedding":[]}]}`))
+	}))
+	defer server.Close()
+
+	if _, err := TestEmbeddingModel(context.Background(), server.URL, "", "bge-m3", 0); !errors.Is(err, ErrUpstreamError) {
+		t.Fatalf("error = %v, want ErrUpstreamError", err)
+	}
+}

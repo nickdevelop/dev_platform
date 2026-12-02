@@ -709,6 +709,25 @@ var migrationSteps = []migrationStep{
 		}
 		return nil
 	}},
+	{version: 45, name: "add_model_type_and_dimensions", run: func(tx *gorm.DB) error {
+		if tx.Migrator().HasTable(&ModelDef{}) {
+			for _, col := range []string{"model_type", "dimensions"} {
+				if !tx.Migrator().HasColumn(&ModelDef{}, col) {
+					if err := tx.Migrator().AddColumn(&ModelDef{}, col); err != nil {
+						return err
+					}
+				}
+			}
+			if err := tx.Exec(`
+				UPDATE model_defs
+				SET model_type = 'llm'
+				WHERE model_type IS NULL OR model_type = ''
+			`).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
 }
 
 // Migrate brings the schema to the latest version: it creates the

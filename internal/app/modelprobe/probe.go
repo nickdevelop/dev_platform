@@ -45,8 +45,9 @@ type RemoteModel struct {
 
 // TestResult is the outcome of a successful model test.
 type TestResult struct {
-	ModelID   string `json:"modelId"`
-	LatencyMs int64  `json:"latencyMs"`
+	ModelID    string `json:"modelId"`
+	LatencyMs  int64  `json:"latencyMs"`
+	Dimensions int    `json:"dimensions,omitempty"`
 }
 
 // FetchModels calls GET {baseURL}/models and returns the service's models.
@@ -90,32 +91,73 @@ func FetchModels(ctx context.Context, baseURL, apiKey string) ([]RemoteModel, er
 // TestModel sends a minimal chat completion to {baseURL}/chat/completions for
 // the given model and reports how long the service took to accept it.
 func TestModel(ctx context.Context, baseURL, apiKey, modelID string) (TestResult, error) {
-	base, err := normalizeBaseURL(baseURL)
+	payload := map[string]any{
+		"model":      modelID,
+		"messages":   []map[string]string{{"role": "user", "content": "ping"}},
+		"max_tokens": 1,
+	}
+	_, latencyMs, err := postJSON(ctx, baseURL, apiKey, "/chat/completions", payload)
+	if err != nil {
+		return TestResult{}, err
+	}
+	return TestResult{ModelID: modelID, LatencyMs: latencyMs}, nil
+}
+
+// TestEmbeddingModel sends a minimal embedding request to {baseURL}/embeddings
+// and reports latency alongside the returned embedding vector dimensions.
+func TestEmbeddingModel(ctx context.Context, baseURL, apiKey, modelID string, dimensions int) (TestResult, error) {
+	payload := map[string]any{
+		"model": modelID,
+		"input": "ping",
+	}
+	if dimensions > 0 {
+		payload["dimensions"] = dimensions
+	}
+	body, latencyMs, err := postJSON(ctx, baseURL, apiKey, "/embeddings", payload)
 	if err != nil {
 		return TestResult{}, err
 	}
 
-	payload, err := json.Marshal(map[string]any{
-		"model":      modelID,
-		"messages":   []map[string]string{{"role": "user", "content": "ping"}},
-		"max_tokens": 1,
-	})
+	var parsed struct {
+		Data []struct {
+			Embedding []float64 `json:"embedding"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil || len(parsed.Data) == 0 || len(parsed.Data[0].Embedding) == 0 {
+		return TestResult{}, fmt.Errorf("%w: parse embedding response", ErrUpstreamError)
+	}
+	return TestResult{
+		ModelID:    modelID,
+		LatencyMs:  latencyMs,
+		Dimensions: len(parsed.Data[0].Embedding),
+	}, nil
+}
+
+// postJSON sends a JSON POST request to baseURL+path and returns the body and round-trip ms.
+func postJSON(ctx context.Context, baseURL, apiKey, path string, bodyPayload any) ([]byte, int64, error) {
+	base, err := normalizeBaseURL(baseURL)
 	if err != nil {
-		return TestResult{}, fmt.Errorf("modelprobe: encode request: %w", err)
+		return nil, 0, err
 	}
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/chat/completions", bytes.NewReader(payload))
+	payload, err := json.Marshal(bodyPayload)
 	if err != nil {
-		return TestResult{}, fmt.Errorf("%w: %v", ErrInvalidBaseURL, err)
+		return nil, 0, fmt.Errorf("modelprobe: encode request: %w", err)
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(payload))
+	if err != nil {
+		return nil, 0, fmt.Errorf("%w: %v", ErrInvalidBaseURL, err)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	authorize(request, apiKey)
 
 	start := time.Now()
-	if _, err := do(request); err != nil {
-		return TestResult{}, err
+	body, err := do(request)
+	if err != nil {
+		return nil, 0, err
 	}
-	return TestResult{ModelID: modelID, LatencyMs: time.Since(start).Milliseconds()}, nil
+	return body, time.Since(start).Milliseconds(), nil
 }
 
 // normalizeBaseURL trims a trailing slash and requires an absolute http(s) URL.

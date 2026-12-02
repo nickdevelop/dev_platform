@@ -28,6 +28,13 @@ var (
 	ErrModelUnavailable = errors.New("modelconfig: model unavailable")
 )
 
+// Supported model types. ModelTypeLLM covers chat and reasoning models;
+// ModelTypeEmbedding covers vector embedding models.
+const (
+	ModelTypeLLM       = "llm"
+	ModelTypeEmbedding = "embedding"
+)
+
 // ResolvedModel is the server-side view a model consumer needs to make a
 // completion request. APIKey is never serialized or exposed by the API: it is
 // read from the platform secret store at call time and only handed to the
@@ -42,6 +49,19 @@ type ResolvedModel struct {
 	SupportsImage bool
 	ContextTokens int
 	OutputTokens  int
+}
+
+// ResolvedEmbeddingModel is the server-side view a memory or knowledge-base
+// consumer needs to call an embedding endpoint.
+type ResolvedEmbeddingModel struct {
+	ID            uint
+	ServiceID     uint
+	ModelID       string
+	Name          string
+	BaseURL       string
+	APIKey        string
+	Dimensions    int
+	ContextTokens int
 }
 
 // SecretStore is the subset of the platform secret store modelconfig needs.
@@ -71,11 +91,13 @@ type ModelDTO struct {
 	ServiceID     uint   `json:"serviceId"`
 	ModelID       string `json:"modelId"`
 	Name          string `json:"name"`
+	ModelType     string `json:"modelType"`
 	SupportsText  bool   `json:"supportsText"`
 	SupportsImage bool   `json:"supportsImage"`
 	SupportsTools bool   `json:"supportsTools"`
 	ContextTokens int    `json:"contextTokens"`
 	OutputTokens  int    `json:"outputTokens"`
+	Dimensions    int    `json:"dimensions"`
 	Enabled       bool   `json:"enabled"`
 	Usable        bool   `json:"usable"`
 }
@@ -91,14 +113,17 @@ type ServiceInput struct {
 }
 
 // ModelInput is the caller-supplied model fields. ModelID is the wire id.
+// ModelType defaults to ModelTypeLLM when empty.
 type ModelInput struct {
 	ModelID       string
 	Name          string
+	ModelType     string
 	SupportsText  bool
 	SupportsImage bool
 	SupportsTools bool
 	ContextTokens int
 	OutputTokens  int
+	Dimensions    int
 	Enabled       bool
 }
 
@@ -229,20 +254,23 @@ func (s *Service) AddModel(serviceID uint, input ModelInput) (ModelDTO, error) {
 	if err != nil {
 		return ModelDTO{}, err
 	}
-	if err := validateModelInput(input); err != nil {
+	normalized, err := normalizeModelInput(input)
+	if err != nil {
 		return ModelDTO{}, err
 	}
 
 	row := database.ModelDef{
 		ServiceID:     serviceID,
-		ModelID:       strings.TrimSpace(input.ModelID),
-		Name:          strings.TrimSpace(input.Name),
-		SupportsText:  input.SupportsText,
-		SupportsImage: input.SupportsImage,
-		SupportsTools: input.SupportsTools,
-		ContextTokens: input.ContextTokens,
-		OutputTokens:  input.OutputTokens,
-		Enabled:       input.Enabled,
+		ModelID:       normalized.ModelID,
+		Name:          normalized.Name,
+		ModelType:     normalized.ModelType,
+		SupportsText:  normalized.SupportsText,
+		SupportsImage: normalized.SupportsImage,
+		SupportsTools: normalized.SupportsTools,
+		ContextTokens: normalized.ContextTokens,
+		OutputTokens:  normalized.OutputTokens,
+		Dimensions:    normalized.Dimensions,
+		Enabled:       normalized.Enabled,
 	}
 	if err := s.repo.CreateModel(&row); err != nil {
 		return ModelDTO{}, err
@@ -252,7 +280,8 @@ func (s *Service) AddModel(serviceID uint, input ModelInput) (ModelDTO, error) {
 
 // UpdateModel replaces a model's fields, including its wire id.
 func (s *Service) UpdateModel(id uint, input ModelInput) (ModelDTO, error) {
-	if err := validateModelInput(input); err != nil {
+	normalized, err := normalizeModelInput(input)
+	if err != nil {
 		return ModelDTO{}, err
 	}
 	row, err := s.loadModel(id)
@@ -264,14 +293,16 @@ func (s *Service) UpdateModel(id uint, input ModelInput) (ModelDTO, error) {
 		return ModelDTO{}, err
 	}
 
-	row.ModelID = strings.TrimSpace(input.ModelID)
-	row.Name = strings.TrimSpace(input.Name)
-	row.SupportsText = input.SupportsText
-	row.SupportsImage = input.SupportsImage
-	row.SupportsTools = input.SupportsTools
-	row.ContextTokens = input.ContextTokens
-	row.OutputTokens = input.OutputTokens
-	row.Enabled = input.Enabled
+	row.ModelID = normalized.ModelID
+	row.Name = normalized.Name
+	row.ModelType = normalized.ModelType
+	row.SupportsText = normalized.SupportsText
+	row.SupportsImage = normalized.SupportsImage
+	row.SupportsTools = normalized.SupportsTools
+	row.ContextTokens = normalized.ContextTokens
+	row.OutputTokens = normalized.OutputTokens
+	row.Dimensions = normalized.Dimensions
+	row.Enabled = normalized.Enabled
 	if err := s.repo.UpdateModel(&row); err != nil {
 		return ModelDTO{}, err
 	}
@@ -300,38 +331,19 @@ func (s *Service) ResolveKey(serviceID uint) (string, error) {
 	return value, nil
 }
 
-// ResolveModel returns everything the server needs to call an enabled model:
-// its wire id, display name, service base URL and key. Disabled services,
-// disabled models and models without text input capability are rejected with
-// ErrModelUnavailable. The key is returned only for in-process use and must
-// never be included in an API DTO or a log line.
+// ResolveModel returns everything the server needs to call an enabled LLM
+// model: its wire id, display name, service base URL and key. Disabled
+// services, disabled models, embedding models and models without text input
+// capability are rejected with ErrModelUnavailable. The key is returned only
+// for in-process use and must never be included in an API DTO or a log line.
 func (s *Service) ResolveModel(id uint) (ResolvedModel, error) {
-	model, err := s.loadModel(id)
+	model, service, key, err := s.resolveModelBase(id, ModelTypeLLM)
 	if err != nil {
 		return ResolvedModel{}, err
 	}
-	service, err := s.loadService(model.ServiceID)
-	if err != nil {
-		return ResolvedModel{}, err
-	}
-	if !service.Enabled || !model.Enabled || !model.SupportsText {
+	if !model.SupportsText {
 		return ResolvedModel{}, fmt.Errorf("%w: model %d", ErrModelUnavailable, id)
 	}
-	if _, _, err := validateServiceInput(ServiceInput{Name: service.Name, BaseURL: service.BaseURL}); err != nil {
-		return ResolvedModel{}, fmt.Errorf("%w: service %d: %v", ErrModelUnavailable, service.ID, err)
-	}
-
-	key := ""
-	if service.SecretRef != "" {
-		if s.store == nil {
-			return ResolvedModel{}, fmt.Errorf("modelconfig: resolve key: secret store is not configured")
-		}
-		key, err = s.store.Get(context.Background(), service.SecretRef)
-		if err != nil {
-			return ResolvedModel{}, fmt.Errorf("modelconfig: resolve key: %w", err)
-		}
-	}
-
 	return ResolvedModel{
 		ID:            model.ID,
 		ServiceID:     service.ID,
@@ -345,24 +357,113 @@ func (s *Service) ResolveModel(id uint) (ResolvedModel, error) {
 	}, nil
 }
 
-// ResolveModelByNameOrID resolves a model by its uint ID string or wire model_id / name.
+// ResolveModelByNameOrID resolves an enabled LLM model by its uint ID string
+// or wire model_id / name. Embedding models are excluded.
 func (s *Service) ResolveModelByNameOrID(ref string) (ResolvedModel, error) {
+	id, err := s.findModelIDByRef(ref, ModelTypeLLM, func(m database.ModelDef) bool {
+		return m.SupportsText
+	})
+	if err != nil {
+		return ResolvedModel{}, err
+	}
+	return s.ResolveModel(id)
+}
+
+// ResolveEmbeddingModel returns everything a memory or knowledge-base consumer
+// needs to call an enabled embedding model. Non-embedding models or disabled
+// models/services are rejected with ErrModelUnavailable.
+func (s *Service) ResolveEmbeddingModel(id uint) (ResolvedEmbeddingModel, error) {
+	model, service, key, err := s.resolveModelBase(id, ModelTypeEmbedding)
+	if err != nil {
+		return ResolvedEmbeddingModel{}, err
+	}
+	return ResolvedEmbeddingModel{
+		ID:            model.ID,
+		ServiceID:     service.ID,
+		ModelID:       model.ModelID,
+		Name:          model.Name,
+		BaseURL:       service.BaseURL,
+		APIKey:        key,
+		Dimensions:    model.Dimensions,
+		ContextTokens: model.ContextTokens,
+	}, nil
+}
+
+// ResolveEmbeddingModelByNameOrID resolves an enabled embedding model by its
+// uint ID string or wire model_id / name.
+func (s *Service) ResolveEmbeddingModelByNameOrID(ref string) (ResolvedEmbeddingModel, error) {
+	id, err := s.findModelIDByRef(ref, ModelTypeEmbedding, nil)
+	if err != nil {
+		return ResolvedEmbeddingModel{}, err
+	}
+	return s.ResolveEmbeddingModel(id)
+}
+
+// ListEmbeddingModels returns every usable embedding model across all enabled
+// services, in creation order.
+func (s *Service) ListEmbeddingModels() ([]ModelDTO, error) {
+	services, err := s.List()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ModelDTO, 0)
+	for _, svc := range services {
+		for _, m := range svc.Models {
+			if m.Usable && m.ModelType == ModelTypeEmbedding {
+				out = append(out, m)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) resolveModelBase(id uint, expectedType string) (database.ModelDef, database.ModelService, string, error) {
+	model, err := s.loadModel(id)
+	if err != nil {
+		return database.ModelDef{}, database.ModelService{}, "", err
+	}
+	service, err := s.loadService(model.ServiceID)
+	if err != nil {
+		return database.ModelDef{}, database.ModelService{}, "", err
+	}
+	if !service.Enabled || !model.Enabled || effectiveModelType(model.ModelType) != expectedType {
+		return database.ModelDef{}, database.ModelService{}, "", fmt.Errorf("%w: model %d", ErrModelUnavailable, id)
+	}
+	if _, _, err := validateServiceInput(ServiceInput{Name: service.Name, BaseURL: service.BaseURL}); err != nil {
+		return database.ModelDef{}, database.ModelService{}, "", fmt.Errorf("%w: service %d: %v", ErrModelUnavailable, service.ID, err)
+	}
+
+	key := ""
+	if service.SecretRef != "" {
+		if s.store == nil {
+			return database.ModelDef{}, database.ModelService{}, "", fmt.Errorf("modelconfig: resolve key: secret store is not configured")
+		}
+		key, err = s.store.Get(context.Background(), service.SecretRef)
+		if err != nil {
+			return database.ModelDef{}, database.ModelService{}, "", fmt.Errorf("modelconfig: resolve key: %w", err)
+		}
+	}
+	return model, service, key, nil
+}
+
+func (s *Service) findModelIDByRef(ref string, expectedType string, extraCheck func(database.ModelDef) bool) (uint, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return ResolvedModel{}, ErrInvalidModel
+		return 0, ErrInvalidModel
 	}
-	// Try parsing as numeric ID first
 	if id, err := strconv.ParseUint(ref, 10, 64); err == nil && id > 0 {
-		resolved, err := s.ResolveModel(uint(id))
-		if err == nil {
-			return resolved, nil
+		model, err := s.loadModel(uint(id))
+		if err == nil && model.Enabled && effectiveModelType(model.ModelType) == expectedType &&
+			(extraCheck == nil || extraCheck(model)) {
+			if svc, svcErr := s.loadService(model.ServiceID); svcErr == nil && svc.Enabled {
+				return model.ID, nil
+			}
 		}
 	}
 
-	// Search among all enabled services and models
 	services, err := s.repo.ListServices()
 	if err != nil {
-		return ResolvedModel{}, err
+		return 0, err
 	}
 	for _, svc := range services {
 		if !svc.Enabled {
@@ -373,15 +474,18 @@ func (s *Service) ResolveModelByNameOrID(ref string) (ResolvedModel, error) {
 			continue
 		}
 		for _, m := range models {
-			if !m.Enabled || !m.SupportsText {
+			if !m.Enabled || effectiveModelType(m.ModelType) != expectedType {
+				continue
+			}
+			if extraCheck != nil && !extraCheck(m) {
 				continue
 			}
 			if strings.EqualFold(m.ModelID, ref) || strings.EqualFold(m.Name, ref) {
-				return s.ResolveModel(m.ID)
+				return m.ID, nil
 			}
 		}
 	}
-	return ResolvedModel{}, fmt.Errorf("%w: %s", ErrModelNotFound, ref)
+	return 0, fmt.Errorf("%w: %s", ErrModelNotFound, ref)
 }
 
 // storeKey generates a reference and stores the value.
@@ -422,18 +526,66 @@ func validateServiceInput(input ServiceInput) (string, string, error) {
 	return name, baseURL, nil
 }
 
-// validateModelInput validates the model id, name and token bounds.
-func validateModelInput(input ModelInput) error {
-	if strings.TrimSpace(input.ModelID) == "" {
-		return fmt.Errorf("%w: model id is empty", ErrInvalidModel)
+// NormalizeModelType trims and validates a model type, defaulting empty to ModelTypeLLM.
+func NormalizeModelType(raw string) (string, error) {
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	switch trimmed {
+	case "", ModelTypeLLM:
+		return ModelTypeLLM, nil
+	case ModelTypeEmbedding:
+		return ModelTypeEmbedding, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported model type %q", ErrInvalidModel, raw)
 	}
-	if strings.TrimSpace(input.Name) == "" {
-		return fmt.Errorf("%w: name is empty", ErrInvalidModel)
+}
+
+func effectiveModelType(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), ModelTypeEmbedding) {
+		return ModelTypeEmbedding
 	}
-	if input.ContextTokens < 0 || input.OutputTokens < 0 {
-		return fmt.Errorf("%w: token counts must not be negative", ErrInvalidModel)
+	return ModelTypeLLM
+}
+
+// normalizeModelInput trims, validates, and enforces per-type capability invariants.
+func normalizeModelInput(input ModelInput) (ModelInput, error) {
+	modelID := strings.TrimSpace(input.ModelID)
+	if modelID == "" {
+		return ModelInput{}, fmt.Errorf("%w: model id is empty", ErrInvalidModel)
 	}
-	return nil
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		return ModelInput{}, fmt.Errorf("%w: name is empty", ErrInvalidModel)
+	}
+	modelType, err := NormalizeModelType(input.ModelType)
+	if err != nil {
+		return ModelInput{}, err
+	}
+	if input.ContextTokens < 0 || input.OutputTokens < 0 || input.Dimensions < 0 {
+		return ModelInput{}, fmt.Errorf("%w: token and dimension counts must not be negative", ErrInvalidModel)
+	}
+
+	out := ModelInput{
+		ModelID:       modelID,
+		Name:          name,
+		ModelType:     modelType,
+		SupportsText:  input.SupportsText,
+		SupportsImage: input.SupportsImage,
+		SupportsTools: input.SupportsTools,
+		ContextTokens: input.ContextTokens,
+		OutputTokens:  input.OutputTokens,
+		Dimensions:    input.Dimensions,
+		Enabled:       input.Enabled,
+	}
+	if modelType == ModelTypeEmbedding {
+		// Embedding endpoints do not perform chat completions, image inputs, or tool calls.
+		out.SupportsText = false
+		out.SupportsImage = false
+		out.SupportsTools = false
+		out.OutputTokens = 0
+	} else {
+		out.Dimensions = 0
+	}
+	return out, nil
 }
 
 func serviceDTO(row database.ModelService, models []database.ModelDef) ServiceDTO {
@@ -458,11 +610,13 @@ func modelDTO(service database.ModelService, model database.ModelDef) ModelDTO {
 		ServiceID:     model.ServiceID,
 		ModelID:       model.ModelID,
 		Name:          model.Name,
+		ModelType:     effectiveModelType(model.ModelType),
 		SupportsText:  model.SupportsText,
 		SupportsImage: model.SupportsImage,
 		SupportsTools: model.SupportsTools,
 		ContextTokens: model.ContextTokens,
 		OutputTokens:  model.OutputTokens,
+		Dimensions:    model.Dimensions,
 		Enabled:       model.Enabled,
 		Usable:        service.Enabled && model.Enabled,
 	}

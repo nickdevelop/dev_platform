@@ -51,7 +51,7 @@ func (r builtinModelResolver) entries() ([]catalogEntry, error) {
 	entries := make([]catalogEntry, 0)
 	for _, service := range services {
 		for _, model := range service.Models {
-			if !model.Usable || !model.SupportsText {
+			if !model.Usable || !model.SupportsText || model.ModelType == modelconfig.ModelTypeEmbedding {
 				continue
 			}
 			entries = append(entries, catalogEntry{service: service, model: model, id: model.ModelID})

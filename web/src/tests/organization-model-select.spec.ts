@@ -16,6 +16,7 @@ import { useModelsStore } from '../stores/models'
 import { usePromptsStore } from '../stores/prompts'
 import { useRolesStore } from '../stores/roles'
 import { useAgentsStore } from '../stores/agents'
+import { embeddingModelOptionsById, embeddingModelOptionsByModelId } from '../shared/utils/modelOptions'
 import { installTestCSRF } from './csrf-fixture'
 import { optionHtml, optionLabels, pickOption, selectedValue, typeQuery } from './helpers/elSelect'
 
@@ -28,11 +29,11 @@ const SERVICES = [
     secretRef: 'sec-10',
     enabled: true,
     models: [
-      { id: 1, serviceId: 10, modelId: 'gpt-4o', name: 'GPT-4o', supportsText: true, supportsImage: true, supportsTools: true, contextTokens: 128000, outputTokens: 8192, enabled: true, usable: true },
+      { id: 1, serviceId: 10, modelId: 'gpt-4o', name: 'GPT-4o', modelType: 'llm', supportsText: true, supportsImage: true, supportsTools: true, contextTokens: 128000, outputTokens: 8192, dimensions: 0, enabled: true, usable: true },
       // 没有展示名：主标题该退回模型 id
-      { id: 2, serviceId: 10, modelId: 'gpt-4o-mini', name: '', supportsText: true, supportsImage: false, supportsTools: true, contextTokens: 128000, outputTokens: 8192, enabled: true, usable: true },
-      // 不支持文本：不该出现在对话模型下拉里
-      { id: 3, serviceId: 10, modelId: 'text-embedding-3', name: 'Embedding', supportsText: false, supportsImage: false, supportsTools: false, contextTokens: 8192, outputTokens: 0, enabled: true, usable: true },
+      { id: 2, serviceId: 10, modelId: 'gpt-4o-mini', name: '', modelType: 'llm', supportsText: true, supportsImage: false, supportsTools: true, contextTokens: 128000, outputTokens: 8192, dimensions: 0, enabled: true, usable: true },
+      // Embedding 模型：即使 supportsText 误标为 true 也不该出现在 LLM 下拉里
+      { id: 3, serviceId: 10, modelId: 'text-embedding-3', name: 'Embedding', modelType: 'embedding', supportsText: true, supportsImage: false, supportsTools: false, contextTokens: 8192, outputTokens: 0, dimensions: 1536, enabled: true, usable: true },
     ],
   },
   {
@@ -43,7 +44,7 @@ const SERVICES = [
     secretRef: 'sec-11',
     enabled: true,
     models: [
-      { id: 4, serviceId: 11, modelId: 'deepseek-chat', name: 'DeepSeek Chat', supportsText: true, supportsImage: false, supportsTools: true, contextTokens: 64000, outputTokens: 8192, enabled: true, usable: true },
+      { id: 4, serviceId: 11, modelId: 'deepseek-chat', name: 'DeepSeek Chat', modelType: 'llm', supportsText: true, supportsImage: false, supportsTools: true, contextTokens: 64000, outputTokens: 8192, dimensions: 0, enabled: true, usable: true },
     ],
   },
 ]
@@ -124,5 +125,14 @@ describe('组织中心的模型下拉共用一份目录', () => {
     await pickOption(wrapper, 'select-orchestrator-model', 'deepseek-chat')
     expect(selectedValue(wrapper, 'select-orchestrator-model')).toBe('deepseek-chat')
     expect(await optionLabels(wrapper, 'select-orchestrator-model')).toContain('DeepSeek Chat')
+  })
+
+  it('Embedding 目录只返回 embedding 模型，不混入 LLM', () => {
+    expect(embeddingModelOptionsById(SERVICES as never)).toEqual([
+      { value: 3, label: 'Embedding', sublabel: 'OpenAI 兼容站' },
+    ])
+    expect(embeddingModelOptionsByModelId(SERVICES as never)).toEqual([
+      { value: 'text-embedding-3', label: 'Embedding', sublabel: 'OpenAI 兼容站' },
+    ])
   })
 })

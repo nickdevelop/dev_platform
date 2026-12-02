@@ -151,3 +151,22 @@ func TestBuiltinModelResolverSkipsUnusable(t *testing.T) {
 		t.Fatalf("ListModels = %+v, want no entries", models)
 	}
 }
+
+func TestBuiltinModelResolverExcludesEmbeddingModels(t *testing.T) {
+	service, _ := openModelConfig(t,
+		modelconfig.ModelInput{ModelID: "chat-model", Name: "Chat", ModelType: modelconfig.ModelTypeLLM, SupportsText: true, Enabled: true},
+		modelconfig.ModelInput{ModelID: "bge-m3", Name: "BGE M3", ModelType: modelconfig.ModelTypeEmbedding, SupportsText: true, Dimensions: 1024, Enabled: true},
+	)
+	resolver := newBuiltinModelResolver(service)
+
+	models, err := resolver.ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListModels: %v", err)
+	}
+	if len(models) != 1 || models[0].ID != "chat-model" {
+		t.Fatalf("ListModels = %+v, want only chat-model", models)
+	}
+	if _, err := resolver.ResolveModel(context.Background(), "bge-m3"); err == nil {
+		t.Fatal("ResolveModel must refuse embedding model")
+	}
+}

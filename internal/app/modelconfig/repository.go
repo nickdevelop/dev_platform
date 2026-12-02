@@ -105,7 +105,31 @@ func (r *gormRepository) GetModel(id uint) (database.ModelDef, error) {
 }
 
 func (r *gormRepository) CreateModel(row *database.ModelDef) error {
-	if err := r.db.Create(row).Error; err != nil {
+	// GORM skips zero-value booleans on fields tagged with `default:true` during
+	// Create and rewrites them to true, so preserve explicit false flags within
+	// the same transaction.
+	wantSupportsText := row.SupportsText
+	wantEnabled := row.Enabled
+
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(row).Error; err != nil {
+			return err
+		}
+		if !wantSupportsText || !wantEnabled {
+			if err := tx.Model(&database.ModelDef{}).
+				Where("id = ?", row.ID).
+				Updates(map[string]any{
+					"supports_text": wantSupportsText,
+					"enabled":       wantEnabled,
+				}).Error; err != nil {
+				return err
+			}
+			row.SupportsText = wantSupportsText
+			row.Enabled = wantEnabled
+		}
+		return nil
+	})
+	if err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return fmt.Errorf("%w: %q", ErrModelConflict, row.ModelID)
 		}

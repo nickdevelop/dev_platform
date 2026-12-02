@@ -18,7 +18,7 @@ import { storeToRefs } from 'pinia'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Box, Edit, Plus, Search, Delete } from '@element-plus/icons-vue'
 import { useModelsStore } from '../../stores/models'
-import type { ModelDto, ModelInput, RemoteModel, ServiceDto } from '../../api/models'
+import type { ModelDto, ModelInput, ModelType, RemoteModel, ServiceDto } from '../../api/models'
 import EntityFormDialog from '../../shared/components/EntityFormDialog.vue'
 import ListEmptyState from '../../shared/components/ListEmptyState.vue'
 import { formatTokens } from '../../shared/format'
@@ -104,9 +104,37 @@ async function removeService(service: ServiceDto) {
   if (ok) ElMessage.success(`已删除服务「${service.name}」`)
 }
 
+// ------------------------------------------------- type filtering -------------
+type ModelTypeFilter = 'all' | ModelType
+const typeFilter = ref<ModelTypeFilter>('all')
+const TYPE_FILTER_OPTIONS: Array<{ label: string; value: ModelTypeFilter }> = [
+  { label: '全部', value: 'all' },
+  { label: 'LLM', value: 'llm' },
+  { label: 'Embedding', value: 'embedding' },
+]
+
+function effectiveModelType(model: Pick<ModelDto, 'modelType'>): ModelType {
+  return model.modelType === 'embedding' ? 'embedding' : 'llm'
+}
+
+function filteredModels(service: ServiceDto): ModelDto[] {
+  const list = service.models ?? []
+  if (typeFilter.value === 'all') return list
+  return list.filter((model) => effectiveModelType(model) === typeFilter.value)
+}
+
+function guessModelType(modelId: string): ModelType {
+  return /(?:^|[-_/:])(embed|embedding|bge|e5|gte|m3e|bce-embedding|jina-embeddings|nomic-embed|text-embedding)/i.test(
+    modelId,
+  )
+    ? 'embedding'
+    : 'llm'
+}
+
 // ------------------------------------------------- remote candidate picking --
 const candidates = reactive<Record<number, RemoteModel[]>>({})
 const selected = reactive<Record<number, string[]>>({})
+const candidateTypes = reactive<Record<number, Record<string, ModelType>>>({})
 // One service's 获取模型 may be in flight while another's add is running, so the
 // busy flags are keyed by service id rather than a single boolean.
 const fetching = reactive<Record<number, boolean>>({})
@@ -116,15 +144,39 @@ async function fetchCandidates(service: ServiceDto) {
   if (fetching[service.id]) return
   fetching[service.id] = true
   try {
-    candidates[service.id] = await models.fetchRemote({
+    const list = await models.fetchRemote({
       baseUrl: service.baseUrl,
       secretRef: service.hasKey ? service.secretRef : undefined,
     })
+    candidates[service.id] = list
     selected[service.id] = []
-    if (candidates[service.id].length === 0) ElMessage.info('该服务没有返回可添加的模型')
+    const nextTypes: Record<string, ModelType> = {}
+    for (const candidate of list) {
+      nextTypes[candidate.id] = guessModelType(candidate.id)
+    }
+    candidateTypes[service.id] = nextTypes
+    if (list.length === 0) ElMessage.info('该服务没有返回可添加的模型')
   } finally {
     fetching[service.id] = false
   }
+}
+
+function candidateTypeFor(serviceId: number, modelId: string): ModelType {
+  return candidateTypes[serviceId]?.[modelId] ?? guessModelType(modelId)
+}
+
+function toggleCandidateType(serviceId: number, modelId: string) {
+  if (!candidateTypes[serviceId]) candidateTypes[serviceId] = {}
+  const current = candidateTypeFor(serviceId, modelId)
+  candidateTypes[serviceId][modelId] = current === 'llm' ? 'embedding' : 'llm'
+}
+
+function setAllCandidateTypes(serviceId: number, nextType: ModelType) {
+  const nextTypes: Record<string, ModelType> = {}
+  for (const candidate of candidates[serviceId] ?? []) {
+    nextTypes[candidate.id] = nextType
+  }
+  candidateTypes[serviceId] = nextTypes
 }
 
 async function addSelected(service: ServiceDto) {
@@ -137,14 +189,17 @@ async function addSelected(service: ServiceDto) {
   let added = 0
   for (const candidate of picks) {
     if (!candidate) continue
+    const modelType = candidateTypeFor(service.id, candidate.id)
     const ok = await models.addModelTo(service.id, {
       modelId: candidate.id,
       name: candidate.name && candidate.name !== '' ? candidate.name : candidate.id,
-      supportsText: true,
+      modelType,
+      supportsText: modelType === 'llm',
       supportsImage: false,
       supportsTools: false,
       contextTokens: 0,
       outputTokens: 0,
+      dimensions: 0,
       enabled: true,
     })
     if (ok) added += 1
@@ -152,6 +207,7 @@ async function addSelected(service: ServiceDto) {
   adding[service.id] = false
   candidates[service.id] = []
   selected[service.id] = []
+  candidateTypes[service.id] = {}
   if (added > 0) ElMessage.success(`已添加 ${added} 个模型`)
 }
 
@@ -159,17 +215,26 @@ async function addSelected(service: ServiceDto) {
 const modelVisible = ref(false)
 const modelFormRef = ref<FormInstance>()
 const savingModel = ref(false)
+const addingServiceId = ref<number | null>(null)
 const editingModelId = ref<number | null>(null)
+const modelIsEditing = computed(() => editingModelId.value !== null)
 const modelForm = reactive<ModelInput & { modelId: string }>({
   modelId: '',
   name: '',
+  modelType: 'llm',
   supportsText: true,
   supportsImage: false,
   supportsTools: false,
   contextTokens: 0,
   outputTokens: 0,
+  dimensions: 0,
   enabled: true,
 })
+
+const MODEL_TYPE_OPTIONS: Array<{ label: string; value: ModelType }> = [
+  { label: 'LLM 对话模型', value: 'llm' },
+  { label: 'Embedding 向量模型', value: 'embedding' },
+]
 
 const modelRules: FormRules = {
   modelId: [{ required: true, message: '请输入模型 ID', trigger: 'blur' }],
@@ -196,33 +261,78 @@ const CAPABILITIES = [
   { key: 'supportsTools', label: '工具调用（Function Call）' },
 ] as const
 
+function openModelCreate(service: ServiceDto) {
+  addingServiceId.value = service.id
+  editingModelId.value = null
+  const defaultType: ModelType = typeFilter.value === 'embedding' ? 'embedding' : 'llm'
+  Object.assign(modelForm, {
+    modelId: '',
+    name: '',
+    modelType: defaultType,
+    supportsText: defaultType === 'llm',
+    supportsImage: false,
+    supportsTools: false,
+    contextTokens: 0,
+    outputTokens: 0,
+    dimensions: 0,
+    enabled: true,
+  })
+  modelVisible.value = true
+}
+
 function openModelEdit(model: ModelDto) {
+  addingServiceId.value = null
   editingModelId.value = model.id
+  const modelType = effectiveModelType(model)
   Object.assign(modelForm, {
     modelId: model.modelId,
     name: model.name,
+    modelType,
     supportsText: model.supportsText,
     supportsImage: model.supportsImage,
     supportsTools: model.supportsTools,
     contextTokens: model.contextTokens,
     outputTokens: model.outputTokens,
+    dimensions: model.dimensions ?? 0,
     enabled: model.enabled,
   })
   modelVisible.value = true
 }
 
 async function submitModel() {
-  if (editingModelId.value === null || savingModel.value) return
+  if (savingModel.value) return
+  if (addingServiceId.value === null && editingModelId.value === null) return
   const valid = await modelFormRef.value?.validate().catch(() => false)
   if (!valid) return
 
+  const isEmbedding = modelForm.modelType === 'embedding'
+  const payload: ModelInput = {
+    modelId: modelForm.modelId,
+    name: modelForm.name,
+    modelType: modelForm.modelType,
+    supportsText: isEmbedding ? false : modelForm.supportsText,
+    supportsImage: isEmbedding ? false : modelForm.supportsImage,
+    supportsTools: isEmbedding ? false : modelForm.supportsTools,
+    contextTokens: modelForm.contextTokens ?? 0,
+    outputTokens: isEmbedding ? 0 : (modelForm.outputTokens ?? 0),
+    dimensions: isEmbedding ? (modelForm.dimensions ?? 0) : 0,
+    enabled: modelForm.enabled,
+  }
+
   savingModel.value = true
-  const ok = await models.saveModel(editingModelId.value, { ...modelForm })
+  let ok = false
+  if (addingServiceId.value !== null) {
+    ok = await models.addModelTo(addingServiceId.value, payload)
+  } else if (editingModelId.value !== null) {
+    ok = await models.saveModel(editingModelId.value, payload)
+  }
   savingModel.value = false
   if (ok) {
+    const isCreate = addingServiceId.value !== null
     modelVisible.value = false
+    addingServiceId.value = null
     editingModelId.value = null
-    ElMessage.success(`已保存模型「${modelForm.name}」`)
+    ElMessage.success(isCreate ? `已添加模型「${payload.name}」` : `已保存模型「${payload.name}」`)
   }
 }
 
@@ -242,14 +352,23 @@ async function runTest(service: ServiceDto, model: ModelDto) {
   if (testing[model.id]) return
   testing[model.id] = true
   try {
+    const modelType = effectiveModelType(model)
     const result = await models.test({
       baseUrl: service.baseUrl,
       secretRef: service.hasKey ? service.secretRef : undefined,
       modelId: model.modelId,
+      modelType,
+      dimensions: modelType === 'embedding' && model.dimensions > 0 ? model.dimensions : undefined,
     })
-    lastTest[service.id] = result
-      ? { ok: true, text: `${model.name}：调用正常（${result.latencyMs}ms）` }
-      : { ok: false, text: `${model.name}：${modelsError.value || '测试失败'}` }
+    if (result) {
+      const dimSuffix = result.dimensions && result.dimensions > 0 ? `，${result.dimensions} 维` : ''
+      lastTest[service.id] = {
+        ok: true,
+        text: `${model.name}：调用正常（${result.latencyMs}ms${dimSuffix}）`,
+      }
+    } else {
+      lastTest[service.id] = { ok: false, text: `${model.name}：${modelsError.value || '测试失败'}` }
+    }
   } finally {
     testing[model.id] = false
   }
@@ -270,14 +389,17 @@ onMounted(() => {
       <div>
         <h1 class="settings-page-title">模型</h1>
         <p class="settings-page-desc">
-          配置 OpenAI 兼容端点服务，按服务发现与管理供平台 Chat 与 Agent 调用的模型
+          配置 OpenAI 兼容服务端点，按模型区分 LLM（对话与 Agent）与 Embedding（记忆与知识库向量）
         </p>
       </div>
       <!-- 页面级动作只画在页头右侧：模型页是多分区卡，没有一张工具条能兼带所有服务，
            而它又必须一直看得见——空列表不能把入口吃掉。 -->
-      <el-button type="primary" :icon="Plus" data-test="btn-create-service" @click="openCreate">
-        新增服务
-      </el-button>
+      <div class="flex items-center gap-2 shrink-0">
+        <el-segmented v-model="typeFilter" :options="TYPE_FILTER_OPTIONS" data-test="model-type-filter" />
+        <el-button type="primary" :icon="Plus" data-test="btn-create-service" @click="openCreate">
+          新增服务
+        </el-button>
+      </div>
     </header>
 
     <!-- No service yet: the canvas has no table to hang an #empty slot on, so the
@@ -306,7 +428,10 @@ onMounted(() => {
           </div>
           <p class="settings-panel-desc">
             <code class="path-code">{{ service.baseUrl }}</code>
-            <span class="ml-2 tabular-nums">{{ modelCount(service) }} 个模型</span>
+            <span class="ml-2 tabular-nums">
+              <template v-if="typeFilter === 'all'">{{ modelCount(service) }} 个模型</template>
+              <template v-else>显示 {{ filteredModels(service).length }} / {{ modelCount(service) }} 个模型</template>
+            </span>
           </p>
         </div>
         <div class="flex items-center gap-2 shrink-0">
@@ -317,6 +442,13 @@ onMounted(() => {
             @click="fetchCandidates(service)"
           >
             获取模型
+          </el-button>
+          <el-button
+            :icon="Plus"
+            :data-test="`btn-add-model-${service.id}`"
+            @click="openModelCreate(service)"
+          >
+            手动添加
           </el-button>
           <el-button :icon="Edit" :data-test="`btn-edit-service-${service.id}`" @click="openEdit(service)">
             编辑
@@ -337,21 +469,46 @@ onMounted(() => {
            the picks land next to the service they belong to. -->
       <div v-if="candidates[service.id]?.length" class="candidates" data-test="candidate-panel">
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <span class="candidates-title">勾选要添加至本服务的模型</span>
-          <span class="tabular-nums text-platform-text-muted">
-            {{ candidates[service.id].length }} 个远端模型 · 已选 {{ (selected[service.id] ?? []).length }}
-          </span>
+          <span class="candidates-title">勾选要添加至本服务的模型（点击右侧标签可切换 LLM / Embedding）</span>
+          <div class="flex items-center gap-2">
+            <el-button link size="small" @click="setAllCandidateTypes(service.id, 'llm')">全设为 LLM</el-button>
+            <el-button link size="small" @click="setAllCandidateTypes(service.id, 'embedding')">
+              全设为 Embedding
+            </el-button>
+            <span class="tabular-nums text-platform-text-muted">
+              {{ candidates[service.id].length }} 个远端模型 · 已选 {{ (selected[service.id] ?? []).length }}
+            </span>
+          </div>
         </div>
         <el-checkbox-group v-model="selected[service.id]" class="candidate-grid">
-          <el-checkbox
+          <div
             v-for="candidate in candidates[service.id]"
             :key="candidate.id"
-            :value="candidate.id"
-            class="candidate-card"
-            :data-candidate="candidate.id"
+            class="candidate-card inline-flex items-center gap-1"
           >
-            <code class="path-code truncate max-w-[220px]">{{ candidate.name || candidate.id }}</code>
-          </el-checkbox>
+            <el-checkbox :value="candidate.id" :data-candidate="candidate.id">
+              <code class="path-code truncate max-w-[200px]">{{ candidate.name || candidate.id }}</code>
+            </el-checkbox>
+            <el-button
+              link
+              size="small"
+              :data-candidate-type="candidate.id"
+              @click="toggleCandidateType(service.id, candidate.id)"
+            >
+              <el-tag
+                :class="[
+                  'entity-chip',
+                  candidateTypeFor(service.id, candidate.id) === 'embedding'
+                    ? 'entity-chip--model-embedding'
+                    : 'entity-chip--model-llm',
+                ]"
+                size="small"
+                disable-transitions
+              >
+                {{ candidateTypeFor(service.id, candidate.id) === 'embedding' ? 'Embedding' : 'LLM' }}
+              </el-tag>
+            </el-button>
+          </div>
         </el-checkbox-group>
         <div class="flex justify-end">
           <el-button
@@ -365,22 +522,44 @@ onMounted(() => {
         </div>
       </div>
 
-      <el-table :data="service.models" row-key="id" data-test="model-table">
-        <el-table-column label="模型 ID" min-width="150" show-overflow-tooltip>
+      <el-table :data="filteredModels(service)" row-key="id" data-test="model-table">
+        <el-table-column label="模型 ID" min-width="136" show-overflow-tooltip>
           <template #default="{ row }">
             <code class="path-code">{{ row.modelId }}</code>
           </template>
         </el-table-column>
 
-        <el-table-column label="名称" min-width="130" show-overflow-tooltip>
+        <el-table-column label="名称" min-width="116" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="font-medium">{{ row.name }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="能力" min-width="140">
+        <el-table-column label="类型" width="88">
           <template #default="{ row }">
-            <div class="inline-flex items-center gap-1 flex-wrap">
+            <el-tag
+              :class="[
+                'entity-chip',
+                effectiveModelType(row as ModelDto) === 'embedding'
+                  ? 'entity-chip--model-embedding'
+                  : 'entity-chip--model-llm',
+              ]"
+              size="small"
+              disable-transitions
+            >
+              {{ effectiveModelType(row as ModelDto) === 'embedding' ? 'Embedding' : 'LLM' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="能力 / 规格" min-width="130">
+          <template #default="{ row }">
+            <template v-if="effectiveModelType(row as ModelDto) === 'embedding'">
+              <span class="font-mono text-platform-text-muted">
+                {{ row.dimensions > 0 ? `${row.dimensions} 维` : '默认维度' }}
+              </span>
+            </template>
+            <div v-else class="inline-flex items-center gap-1 flex-wrap">
               <el-tag
                 v-if="row.supportsText"
                 class="entity-chip entity-chip--cap-text"
@@ -412,19 +591,27 @@ onMounted(() => {
           </template>
         </el-table-column>
 
-        <el-table-column label="上下文" width="92" align="right">
+        <el-table-column label="上下文" width="78" align="right">
           <template #default="{ row }">
             <span class="font-mono">{{ row.contextTokens ? formatTokens(row.contextTokens) : '-' }}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="输出" width="92" align="right">
+        <el-table-column label="输出" width="78" align="right">
           <template #default="{ row }">
-            <span class="font-mono">{{ row.outputTokens ? formatTokens(row.outputTokens) : '-' }}</span>
+            <span class="font-mono">
+              {{
+                effectiveModelType(row as ModelDto) === 'embedding'
+                  ? '-'
+                  : row.outputTokens
+                    ? formatTokens(row.outputTokens)
+                    : '-'
+              }}
+            </span>
           </template>
         </el-table-column>
 
-        <el-table-column label="状态" width="88">
+        <el-table-column label="状态" width="78">
           <template #default="{ row }">
             <el-tag :type="row.usable ? 'success' : 'info'" size="small" disable-transitions>
               {{ row.usable ? '可用' : '不可用' }}
@@ -445,7 +632,15 @@ onMounted(() => {
               >
                 测试
               </el-button>
-              <el-button link type="primary" size="small" @click="openModelEdit(row as ModelDto)">编辑</el-button>
+              <el-button
+                link
+                type="primary"
+                size="small"
+                :data-test="`btn-edit-model-${row.id}`"
+                @click="openModelEdit(row as ModelDto)"
+              >
+                编辑
+              </el-button>
               <el-button
                 link
                 type="danger"
@@ -461,10 +656,19 @@ onMounted(() => {
 
         <template #empty>
           <ListEmptyState
+            v-if="typeFilter !== 'all' && modelCount(service) > 0"
+            state="filtered"
+            :icon="Box"
+            :title="`该服务下没有 ${typeFilter === 'embedding' ? 'Embedding' : 'LLM'} 模型`"
+            reset-label="显示全部模型"
+            @reset="typeFilter = 'all'"
+          />
+          <ListEmptyState
+            v-else
             state="empty"
             :icon="Box"
             title="该服务下还没有模型"
-            hint="点击「获取模型」从端点拉取模型清单，勾选后添加。"
+            hint="点击「获取模型」从端点拉取模型清单，或点击「手动添加」直接录入。"
           />
         </template>
       </el-table>
@@ -545,12 +749,12 @@ onMounted(() => {
       </el-form>
     </EntityFormDialog>
 
-    <!-- Model edit -->
+    <!-- Model create / edit -->
     <EntityFormDialog
       v-if="modelVisible"
-      title="编辑模型参数"
-      subtitle="调整模型标识、友好名称与输入输出 Token 限制"
-      :identifier="editingModelId"
+      :title="modelIsEditing ? '编辑模型参数' : '添加模型'"
+      subtitle="区分 LLM 对话模型与 Embedding 向量模型，并设置上下文与维度参数"
+      :identifier="modelIsEditing ? editingModelId : null"
       :saving="savingModel"
       :width="680"
       save-test="btn-save-model"
@@ -566,6 +770,19 @@ onMounted(() => {
         @submit.prevent="submitModel"
       >
         <section class="entity-form-section">
+          <el-form-item label="模型类型">
+            <div class="w-full space-y-1">
+              <el-segmented
+                v-model="modelForm.modelType"
+                :options="MODEL_TYPE_OPTIONS"
+                data-test="segment-model-type"
+              />
+              <p class="entity-field-hint">
+                Embedding 模型仅用于后续记忆与知识库向量化，不会出现在对话或 Agent 的模型选择清单中。
+              </p>
+            </div>
+          </el-form-item>
+
           <div class="entity-grid-2">
             <el-form-item label="模型 ID" prop="modelId">
               <el-input
@@ -585,7 +802,7 @@ onMounted(() => {
             </el-form-item>
           </div>
 
-          <el-form-item label="模型能力支持">
+          <el-form-item v-if="modelForm.modelType === 'llm'" label="模型能力支持">
             <el-checkbox-group v-model="capabilityValues" data-test="check-model-capabilities">
               <el-checkbox v-for="cap in CAPABILITIES" :key="cap.key" :value="cap.key">
                 {{ cap.label }}
@@ -593,7 +810,7 @@ onMounted(() => {
             </el-checkbox-group>
           </el-form-item>
 
-          <div class="entity-grid-2">
+          <div v-if="modelForm.modelType === 'llm'" class="entity-grid-2">
             <el-form-item label="上下文 Token 限制">
               <el-input-number
                 v-model="modelForm.contextTokens"
@@ -613,6 +830,32 @@ onMounted(() => {
                 class="w-full"
                 data-test="input-model-output-tokens"
               />
+            </el-form-item>
+          </div>
+
+          <div v-else class="entity-grid-2">
+            <el-form-item label="最大输入 Token 限制">
+              <el-input-number
+                v-model="modelForm.contextTokens"
+                :min="0"
+                :step="512"
+                :controls-position="'right'"
+                class="w-full"
+                data-test="input-model-context-tokens"
+              />
+            </el-form-item>
+            <el-form-item label="向量维度（可选）">
+              <div class="w-full space-y-1">
+                <el-input-number
+                  v-model="modelForm.dimensions"
+                  :min="0"
+                  :step="128"
+                  :controls-position="'right'"
+                  class="w-full"
+                  data-test="input-model-dimensions"
+                />
+                <p class="entity-field-hint">填 0 表示使用模型默认维度；保存后点击「测试」可自动探测实际维度。</p>
+              </div>
             </el-form-item>
           </div>
 

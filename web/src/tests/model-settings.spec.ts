@@ -24,11 +24,28 @@ const services = {
           serviceId: 1,
           modelId: 'llama3',
           name: 'Llama 3',
+          modelType: 'llm',
           supportsText: true,
           supportsImage: false,
           supportsTools: true,
           contextTokens: 8192,
           outputTokens: 2048,
+          dimensions: 0,
+          enabled: true,
+          usable: true,
+        },
+        {
+          id: 11,
+          serviceId: 1,
+          modelId: 'bge-m3',
+          name: 'BGE M3',
+          modelType: 'embedding',
+          supportsText: false,
+          supportsImage: false,
+          supportsTools: false,
+          contextTokens: 8192,
+          outputTokens: 0,
+          dimensions: 1024,
           enabled: true,
           usable: true,
         },
@@ -111,6 +128,79 @@ describe('ModelSettings', () => {
     expect(probe).toBeDefined()
     expect(probe?.headers['X-CSRF-Token']).toBe(testCSRFToken)
     expect(wrapper.text()).toContain('正常')
+  })
+
+  it('tests an embedding model and reports dimensions', async () => {
+    const calls = stubFetch({ 'POST /models/test': { modelId: 'bge-m3', latencyMs: 7, dimensions: 1024 } })
+    const wrapper = await mountView()
+
+    await wrapper.find('[data-test-model="11"]').trigger('click')
+    await flushPromises()
+    const probe = calls.find((c) => c.method === 'POST' && c.path === '/models/test')
+    expect(probe?.body).toMatchObject({ modelId: 'bge-m3', modelType: 'embedding', dimensions: 1024 })
+    expect(wrapper.text()).toContain('1024 维')
+  })
+
+  it('manually adds an embedding model and filters by model type', async () => {
+    const calls = stubFetch()
+    const wrapper = await mountView()
+
+    await wrapper.find('[data-test="btn-add-model-1"]').trigger('click')
+    await flushPromises()
+    const embedOption = wrapper
+      .findAll('[data-test="segment-model-type"] .el-segmented__item')
+      .find((el) => el.text().includes('Embedding'))
+    expect(embedOption).toBeDefined()
+    await embedOption!.find('input').setValue(true)
+    await flushPromises()
+    await wrapper.find('[data-test="input-model-id"]').setValue('text-embedding-local')
+    await wrapper.find('[data-test="input-model-name"]').setValue('Local Embed')
+    const dimInput = wrapper.find('[data-test="input-model-dimensions"] input')
+    await dimInput.setValue('768')
+    await dimInput.trigger('change')
+
+    await wrapper.find('[data-test="btn-save-model"]').trigger('click')
+    await flushPromises()
+
+    const add = calls.find((c) => c.method === 'POST' && c.path === '/model-services/1/models')
+    expect(add?.body).toMatchObject({
+      modelId: 'text-embedding-local',
+      name: 'Local Embed',
+      modelType: 'embedding',
+      supportsText: false,
+      dimensions: 768,
+    })
+
+    const embedFilter = wrapper
+      .findAll('[data-test="model-type-filter"] .el-segmented__item')
+      .find((el) => el.text().trim() === 'Embedding')
+    expect(embedFilter).toBeDefined()
+    await embedFilter!.find('input').setValue(true)
+    await flushPromises()
+    expect(wrapper.find('[data-test="model-table"]').text()).toContain('BGE M3')
+    expect(wrapper.find('[data-test="model-table"]').text()).not.toContain('Llama 3')
+  })
+
+  it('auto-detects embedding candidates and preserves type on add', async () => {
+    const calls = stubFetch({
+      'POST /model-services/fetch-models': { models: [{ id: 'bge-large-zh' }] },
+    })
+    const wrapper = await mountView()
+
+    await wrapper.find('[data-fetch-models="1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-candidate-type="bge-large-zh"]').text()).toContain('Embedding')
+
+    await wrapper.find('[data-candidate="bge-large-zh"] input').setValue(true)
+    await wrapper.find('[data-add-selected="1"]').trigger('click')
+    await flushPromises()
+
+    const add = calls.find((c) => c.method === 'POST' && c.path === '/model-services/1/models')
+    expect(add?.body).toMatchObject({
+      modelId: 'bge-large-zh',
+      modelType: 'embedding',
+      supportsText: false,
+    })
   })
 
   it('deletes a service only after confirming in the shared dialog', async () => {

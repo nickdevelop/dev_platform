@@ -675,3 +675,48 @@ func TestMigrateBackfillsAgentSessionKind(t *testing.T) {
 		t.Fatalf("agent row kind = %q, want \"agent\"", migratedAgent.Kind)
 	}
 }
+
+func TestMigrateAddsModelTypeAndDimensions(t *testing.T) {
+	db := mustOpen(t, filepath.Join(t.TempDir(), "data"))
+	mustMigrate(t, db)
+
+	if !db.Migrator().HasColumn(&ModelDef{}, "model_type") {
+		t.Fatal("model_defs model_type column is missing")
+	}
+	if !db.Migrator().HasColumn(&ModelDef{}, "dimensions") {
+		t.Fatal("model_defs dimensions column is missing")
+	}
+
+	svc := ModelService{Name: "svc", BaseURL: "http://127.0.0.1:8010/v1", Enabled: true}
+	if err := db.Create(&svc).Error; err != nil {
+		t.Fatalf("create service: %v", err)
+	}
+	if err := db.Exec(`
+		INSERT INTO model_defs (service_id, model_id, name, model_type, supports_text, supports_image, supports_tools, context_tokens, output_tokens, dimensions, enabled)
+		VALUES (?, 'legacy-llm', 'Legacy LLM', '', 1, 0, 0, 8192, 2048, 0, 1)
+	`, svc.ID).Error; err != nil {
+		t.Fatalf("seed legacy model_def: %v", err)
+	}
+
+	var step *migrationStep
+	for i := range migrationSteps {
+		if migrationSteps[i].version == 45 {
+			step = &migrationSteps[i]
+			break
+		}
+	}
+	if step == nil {
+		t.Fatal("migration 45 is not registered")
+	}
+	if err := step.run(db); err != nil {
+		t.Fatalf("migration 45: %v", err)
+	}
+
+	var row ModelDef
+	if err := db.First(&row, "model_id = ?", "legacy-llm").Error; err != nil {
+		t.Fatalf("load migrated model_def: %v", err)
+	}
+	if row.ModelType != "llm" {
+		t.Fatalf("model_type = %q, want \"llm\"", row.ModelType)
+	}
+}
