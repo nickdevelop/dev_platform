@@ -7,7 +7,7 @@
 // reported once through `ElMessage` instead of an inline alert banner. The
 // quota bars stay ours — they are display surfaces, painted with the semantic
 // tokens rather than the raw Tailwind palette.
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { describeApiError } from '../../api/client'
 import { getAgentUsage, type AgentUsageReport } from '../../api/agents'
@@ -52,10 +52,6 @@ function tagType(fraction: number): 'success' | 'warning' | 'danger' {
   if (fraction >= 0.2) return 'warning'
   return 'danger'
 }
-
-onMounted(() => {
-  void load()
-})
 </script>
 
 <template>
@@ -79,6 +75,7 @@ onMounted(() => {
 
       <div class="flex items-center gap-2">
         <el-button
+          v-if="report"
           size="small"
           :disabled="loading"
           :loading="loading"
@@ -90,8 +87,26 @@ onMounted(() => {
       </div>
     </div>
 
+    <!-- Nothing is queried until the operator asks: a usage read costs a real
+         backend round-trip, and the page must never spend it unprompted. -->
+    <div
+      v-if="!report && !loading"
+      class="py-6 text-center space-y-3"
+      data-test="usage-not-queried"
+    >
+      <p class="text-xs text-platform-text-muted">尚未查询使用量，点击下方按钮向后端读取一次实时配额。</p>
+      <el-button
+        type="primary"
+        size="small"
+        data-test="usage-query-btn"
+        @click="load"
+      >
+        查询使用量
+      </el-button>
+    </div>
+
     <!-- Initial loading skeleton -->
-    <div v-if="loading && !report" class="py-6 text-center text-xs text-platform-text-muted">
+    <div v-else-if="loading && !report" class="py-6 text-center text-xs text-platform-text-muted">
       正在查询 {{ props.backend }} 最新使用量信息…
     </div>
 

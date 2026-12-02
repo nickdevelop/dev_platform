@@ -177,7 +177,7 @@ describe('AgentSettings', () => {
 })
 
 describe('AgentSettings diagnostics and models', () => {
-  it('shows backend diagnostics on the agent page and not elsewhere', async () => {
+  it('leaves diagnostics alone until the operator asks, then shows the report', async () => {
     const report = {
       backend: 'opencode-v2',
       status: 'warning',
@@ -192,7 +192,15 @@ describe('AgentSettings diagnostics and models', () => {
     const calls = stubFetch({ 'GET /agent-backends/diagnostics': { diagnostics: [report] } })
     const wrapper = await mountView()
 
-    expect(calls.some((c) => c.method === 'GET' && c.path === '/agent-backends/diagnostics')).toBe(true)
+    // Entering the page must never touch the backends: no startup diagnostics
+    // are collected without an explicit request.
+    expect(calls.some((c) => c.path === '/agent-backends/diagnostics')).toBe(false)
+    expect(wrapper.findAll('[data-test="diagnostics-pending"]').length).toBeGreaterThan(0)
+
+    await wrapper.find('[data-test="agent-diagnostics-refresh"]').trigger('click')
+    await flushPromises()
+
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/agent-backends/diagnostics')).toHaveLength(1)
     const collapse = wrapper.find('[data-test="agent-diagnostics-opencode-v2"]')
     expect(collapse.exists()).toBe(true)
     expect(collapse.text()).toContain('警告')
@@ -389,10 +397,28 @@ function serviceStatus(overrides: Record<string, unknown> = {}) {
   return { status: { ...runningStatus, ...overrides } }
 }
 
+// The page never probes a service on its own, so every service-block test
+// mounts first and then presses 「检测状态」 — the one path that may look.
+async function mountAndDetect(stub: Record<string, unknown> = {}) {
+  const calls = stubFetch(stub)
+  const wrapper = await mountView()
+  await wrapper.find('[data-test="service-detect"]').trigger('click')
+  await flushPromises()
+  return { calls, wrapper }
+}
+
 describe('AgentSettings service block', () => {
-  it('detects the service-backed backend once on load and never asks a backend without a service', async () => {
+  it('never looks at a service on load', async () => {
     const calls = stubFetch({ 'GET /agent-services/opencode-v2': serviceStatus() })
-    await mountView()
+    const wrapper = await mountView()
+
+    expect(calls.some((c) => c.path.startsWith('/agent-services/'))).toBe(false)
+    // And it says so instead of guessing a state for a process it never saw.
+    expect(wrapper.find('[data-test="service-state-opencode-v2"]').text()).toContain('未检测')
+  })
+
+  it('asks only the backend that declares a service', async () => {
+    const { calls } = await mountAndDetect({ 'GET /agent-services/opencode-v2': serviceStatus() })
 
     expect(calls.filter((c) => c.path === '/agent-services/opencode-v2')).toHaveLength(1)
     // pi has no machine-level service: asking would be noise and would render a
@@ -401,8 +427,7 @@ describe('AgentSettings service block', () => {
   })
 
   it('offers start only when the service is not running, and stop only when it is', async () => {
-    stubFetch({ 'GET /agent-services/opencode-v2': serviceStatus() })
-    const wrapper = await mountView()
+    const { wrapper } = await mountAndDetect({ 'GET /agent-services/opencode-v2': serviceStatus() })
 
     expect(wrapper.find('[data-test="service-state-opencode-v2"]').text()).toContain('运行中')
     expect(wrapper.find('[data-test="service-start"]').attributes('disabled')).toBeDefined()
@@ -413,10 +438,9 @@ describe('AgentSettings service block', () => {
   })
 
   it('refuses to offer stop when nothing is running', async () => {
-    stubFetch({
+    const { wrapper } = await mountAndDetect({
       'GET /agent-services/opencode-v2': serviceStatus({ state: 'stopped', endpoint: '', pid: 0 }),
     })
-    const wrapper = await mountView()
 
     expect(wrapper.find('[data-test="service-state-opencode-v2"]').text()).toContain('未启动')
     expect(wrapper.find('[data-test="service-stop"]').attributes('disabled')).toBeDefined()
@@ -424,21 +448,19 @@ describe('AgentSettings service block', () => {
   })
 
   it('shows why an existing service is unusable', async () => {
-    stubFetch({
+    const { wrapper } = await mountAndDetect({
       'GET /agent-services/opencode-v2': serviceStatus({
         state: 'unreachable',
         detail: 'connection refused',
       }),
     })
-    const wrapper = await mountView()
 
     expect(wrapper.find('[data-test="service-state-opencode-v2"]').text()).toContain('无法连接')
     expect(wrapper.find('[data-test="service-detail"]').text()).toContain('connection refused')
   })
 
   it('asks for confirmation before stopping, because other clients lose their server', async () => {
-    const calls = stubFetch({ 'GET /agent-services/opencode-v2': serviceStatus() })
-    const wrapper = await mountView()
+    const { calls, wrapper } = await mountAndDetect({ 'GET /agent-services/opencode-v2': serviceStatus() })
 
     await wrapper.find('[data-test="service-stop"]').trigger('click')
     await flushPromises()
@@ -452,9 +474,8 @@ describe('AgentSettings service block', () => {
   })
 
   it('leaves the service alone when the operator cancels', async () => {
-    const calls = stubFetch({ 'GET /agent-services/opencode-v2': serviceStatus() })
     confirmMock.mockRejectedValueOnce(new Error('cancel'))
-    const wrapper = await mountView()
+    const { calls, wrapper } = await mountAndDetect({ 'GET /agent-services/opencode-v2': serviceStatus() })
 
     await wrapper.find('[data-test="service-stop"]').trigger('click')
     await flushPromises()
@@ -464,8 +485,7 @@ describe('AgentSettings service block', () => {
   })
 
   it('detects again only when the operator asks', async () => {
-    const calls = stubFetch({ 'GET /agent-services/opencode-v2': serviceStatus() })
-    const wrapper = await mountView()
+    const { calls, wrapper } = await mountAndDetect({ 'GET /agent-services/opencode-v2': serviceStatus() })
 
     await wrapper.find('[data-test="service-detect"]').trigger('click')
     await flushPromises()
@@ -595,7 +615,7 @@ describe('AgentSettings service block', () => {
     expect(stepsBlock.exists()).toBe(false)
   })
 
-  it('renders usage panel and refreshes usage when supportsUsage is true', async () => {
+  it('queries the usage report only when the operator asks', async () => {
     const usageReport = {
       backend: 'pi',
       description: 'Quota is consumed proportionally.',
@@ -645,16 +665,24 @@ describe('AgentSettings service block', () => {
     const panel = wrapper.find('[data-test="agent-usage-panel-pi"]')
     expect(panel.exists()).toBe(true)
     expect(panel.text()).toContain('使用量与配额查询')
+
+    // 首屏不查使用量：一次配额读取都要走后端，得由运维自己按。
+    expect(calls.some((c) => c.path === '/agent-backends/pi/usage')).toBe(false)
+    expect(panel.find('[data-test="usage-not-queried"]').exists()).toBe(true)
+
+    // 点「查询使用量」才拉一次，拉完才有「刷新使用量」。
+    await panel.find('[data-test="usage-query-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/agent-backends/pi/usage')).toHaveLength(1)
     expect(panel.text()).toContain('Gemini Models')
     expect(panel.text()).toContain('剩余 81%')
 
-    // Click refresh button
     const refreshBtn = panel.find('[data-test="refresh-usage-btn"]')
     expect(refreshBtn.exists()).toBe(true)
     await refreshBtn.trigger('click')
     await flushPromises()
 
-    const usageCalls = calls.filter((c) => c.method === 'GET' && c.path === '/agent-backends/pi/usage')
-    expect(usageCalls.length).toBeGreaterThanOrEqual(1)
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/agent-backends/pi/usage')).toHaveLength(2)
   })
 })

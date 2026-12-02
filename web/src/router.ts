@@ -33,7 +33,6 @@ import TasksView from './features/tasks/TasksView.vue'
 import ProxySettings from './features/settings/ProxySettings.vue'
 import ConnectionSettings from './features/settings/ConnectionSettings.vue'
 import TerminalSettingsView from './features/settings/TerminalSettingsView.vue'
-import DebugSettings from './features/settings/DebugSettings.vue'
 
 export function createAppRouter() {
   const router = createRouter({
@@ -143,7 +142,6 @@ export function createAppRouter() {
               { path: 'proxies', name: 'settings-proxies', component: ProxySettings },
               { path: 'connections', name: 'settings-connections', component: ConnectionSettings },
               { path: 'terminal', name: 'settings-terminal', component: TerminalSettingsView },
-              { path: 'debug', name: 'settings-debug', component: DebugSettings },
             ],
           },
           {

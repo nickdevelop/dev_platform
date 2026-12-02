@@ -100,10 +100,6 @@ export const useAgentsStore = defineStore('agents', {
     // Backends in the catalog's presentation order.
     orderedBackends: (state) =>
       [...state.backends].sort((a, b) => a.order - b.order),
-    // Backends whose machine-level service the operator can start and stop.
-    serviceBackends(): AgentBackend[] {
-      return this.orderedBackends.filter((entry) => entry.serviceSupported)
-    },
     runningInstances: (state) => state.instances.filter((entry) => entry.status === 'running'),
     // Whether a backend is enabled platform-wide. The platform setting is the
     // only enable/disable; an unknown backend defaults to enabled, matching the

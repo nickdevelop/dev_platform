@@ -138,22 +138,6 @@ function supportsIdleTimeout(backend: string): boolean {
   return backend === 'deepseek' || settings.agents.find((a) => a.backend === backend)?.idleTimeoutMinutes !== undefined
 }
 
-const debugModeSaving = reactive<Record<string, boolean>>({})
-
-function supportsDebugMode(backend: string): boolean {
-  return backend === 'builtin'
-}
-
-async function toggleDebugMode(backend: string, enabled: boolean) {
-  debugModeSaving[backend] = true
-  const ok = await settings.setAgentDebugMode(backend, enabled)
-  // 失败已经进了 agentsError，由 watcher 统一报一次。
-  if (ok) {
-    ElMessage.success(enabled ? '调试日志落盘已开启' : '调试日志落盘已关闭')
-  }
-  debugModeSaving[backend] = false
-}
-
 function setIdleTimeoutPreset(backend: string, minutes: number) {
   idleTimeoutInputs[backend] = minutes
 }
@@ -171,15 +155,14 @@ async function saveIdleTimeout(backend: string) {
 }
 
 onMounted(async () => {
+  // 进入页面只读配置（平台 Agent 配置 / 全局提示词 / 后端目录 / 已存模型快照）。
+  // 任何“对后端动手”的动作——启动诊断、服务状态探测、使用量查询——
+  // 都由运维在分区里点按钮触发，页面从不自动发起（见各分区「检测」按钮）。
   void settings.loadAgents()
   void settings.loadAgentGeneral().then(() => {
     generalPromptInput.value = settings.agentGeneral?.systemPrompt || ''
   })
   await agents.loadBackends()
-  void agents.loadDiagnostics()
-  for (const entry of agents.serviceBackends) {
-    void agents.detectService(entry.backend)
-  }
   for (const entry of agents.orderedBackends) {
     if (entry.capabilities?.modelSelection) void loadModels(entry.backend, false)
   }
@@ -238,7 +221,11 @@ function showsService(backend: string): boolean {
 }
 
 function stateLabel(backend: string): string {
-  switch (serviceFor(backend)?.state) {
+  const status = serviceFor(backend)
+  // The platform never guesses about a third-party process: an operator who
+  // has not pressed 「检测状态」 yet sees exactly that.
+  if (!status) return '未检测'
+  switch (status.state) {
     case 'running':
       return '运行中'
     case 'unreachable':
@@ -411,6 +398,13 @@ function checkedAt(backend: string): string {
 
 function detectService(backend: string) {
   void agents.detectService(backend)
+}
+
+// runDiagnostics starts the startup diagnostics for the whole catalog. The
+// report is collected per backend by one endpoint, so a single manual action
+// refreshes every tab's accordion — the page never runs it by itself.
+function runDiagnostics() {
+  void agents.loadDiagnostics()
 }
 
 function startService(backend: string) {
@@ -634,35 +628,6 @@ async function askStop(backend: string) {
               </el-select>
             </label>
             <span class="text-platform-text-muted text-2xs">自下一轮对话开始生效</span>
-          </div>
-
-          <!-- Debug Mode Settings (specifically for builtin agent) -->
-          <div
-            v-if="supportsDebugMode(agent.backend)"
-            class="debug-mode-block p-4 rounded-md bg-platform-bg/60 border border-platform-border/70 space-y-3"
-            :data-test="`agent-debug-mode-${agent.backend}`"
-          >
-            <div class="flex items-center justify-between pb-2 border-b border-platform-border/40">
-              <div>
-                <strong class="text-xs font-semibold text-platform-text block">交互调试记录落盘</strong>
-                <span class="text-2xs text-platform-text-muted">开启后将内置 Agent 的所有 LLM 请求/响应及工具执行详情落盘保存至 dataDir，可随时在会话头部导出调试日志文件。</span>
-              </div>
-              <span class="tabular-nums text-2xs text-platform-text-muted">
-                当前状态：{{ agent.debugMode ? '已开启' : '已关闭' }}
-              </span>
-            </div>
-
-            <div class="flex items-center gap-3 text-xs">
-              <el-checkbox
-                :model-value="agent.debugMode ?? false"
-                :disabled="debugModeSaving[agent.backend]"
-                :data-test="`debug-mode-checkbox-${agent.backend}`"
-                @change="(checked: string | number | boolean) => toggleDebugMode(agent.backend, Boolean(checked))"
-              >
-                <span class="text-platform-text font-medium">开启调试日志落盘</span>
-              </el-checkbox>
-              <span v-if="debugModeSaving[agent.backend]" class="text-platform-text-muted text-2xs">保存中...</span>
-            </div>
           </div>
 
           <!-- Idle Timeout Settings (specifically for dsh / deepseek or backends with idle reclamation) -->
@@ -962,10 +927,30 @@ async function askStop(backend: string) {
                   <el-tag size="small" :type="diagnosticsTagType(agent.backend)">
                     {{ diagnosticsStatusLabel(agent.backend) }}
                   </el-tag>
+                  <el-button
+                    size="small"
+                    link
+                    :loading="agents.diagnosticsLoading"
+                    data-test="agent-diagnostics-refresh"
+                    @click.stop="runDiagnostics"
+                  >
+                    重新检测
+                  </el-button>
                 </div>
               </template>
               <div class="pt-1">
-                <BackendDiagnostics :diagnostics="diagnosticsFor(agent.backend)" compact />
+                <BackendDiagnostics
+                  v-if="diagnosticsFor(agent.backend).length"
+                  :diagnostics="diagnosticsFor(agent.backend)"
+                  compact
+                />
+                <p
+                  v-else-if="!agents.diagnosticsLoading"
+                  class="text-platform-text-muted py-1"
+                  data-test="diagnostics-pending"
+                >
+                  尚未检测，点击「重新检测」读取该 Agent 的启动诊断。
+                </p>
               </div>
             </el-collapse-item>
           </el-collapse>

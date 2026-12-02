@@ -65,7 +65,6 @@ describe('Column 2 (Sidebar) Design Consistency across menus', () => {
         { path: '/settings/proxies', component: { template: '<div />' } },
         { path: '/settings/connections', component: { template: '<div />' } },
         { path: '/settings/terminal', component: { template: '<div />' } },
-        { path: '/settings/debug', component: { template: '<div />' } },
       ],
     })
     await router.push('/settings/terminal')
@@ -78,20 +77,20 @@ describe('Column 2 (Sidebar) Design Consistency across menus', () => {
     expect(wrapper.find('[data-test="settings-nav"]').exists()).toBe(true)
 
     const items = wrapper.findAll('.el-menu-item')
-    expect(items).toHaveLength(6)
+    expect(items).toHaveLength(5)
     // Menu order is part of the product contract: appearance, models,
-    // proxies, connections, terminal, debug (Role and Prompt moved to Organization).
+    // proxies, connections, terminal (Role and Prompt moved to Organization,
+    // and the debug panel entry is gone with the panel itself).
     expect(wrapper.findAll('.link-label').map((label) => label.text())).toEqual([
       '外观',
       '模型',
       '服务代理',
       '服务连接',
       '终端服务器',
-      '调试面板',
     ])
     // Every entry still carries its second line: the menu replaced the list
     // markup, not the information it showed.
-    expect(wrapper.findAll('.link-desc')).toHaveLength(6)
+    expect(wrapper.findAll('.link-desc')).toHaveLength(5)
 
     const active = wrapper.findAll('.el-menu-item.is-active')
     expect(active).toHaveLength(1)

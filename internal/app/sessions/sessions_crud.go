@@ -169,16 +169,6 @@ func (s *Service) Delete(projectID uint, sessionID string) error {
 	if isCollabRow(row) {
 		return nil
 	}
-	if adapter, err := s.adapter(agents.BackendID(row.Backend)); err == nil {
-		if exporter, ok := adapter.(agents.DebugLogExporter); ok {
-			_ = exporter.PurgeDebugLog(context.Background(), agents.SessionRef{
-				InstanceID: row.InstanceID,
-				Backend:    agents.BackendID(row.Backend),
-				SessionID:  row.NativeSessionID,
-				Title:      row.Title,
-			})
-		}
-	}
 	// The turn tracker is keyed by native session; drop the entry so a later
 	// re-index of the same native session starts from a clean state.
 	s.turnTracker.Forget(agents.BackendID(row.Backend), row.NativeSessionID)

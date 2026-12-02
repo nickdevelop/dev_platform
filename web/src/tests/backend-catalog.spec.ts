@@ -42,12 +42,6 @@ describe('agents store backend facts', () => {
     expect(agents.backendColor('opencode-v2')).toBe('')
   })
 
-  it('lists only the backends whose service the operator can start and stop', () => {
-    const agents = useAgentsStore()
-    agents.backends = backendFixtures()
-    expect(agents.serviceBackends.map((entry) => entry.backend)).toEqual(['opencode-v2'])
-  })
-
   it('treats a malformed backend list as empty instead of failing', async () => {
     vi.stubGlobal(
       'fetch',

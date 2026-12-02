@@ -3,7 +3,6 @@ package sessions
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -211,27 +210,4 @@ func (s *Service) CompactSession(ctx context.Context, projectID uint, sessionID 
 	}
 
 	return compactor.CompactSession(ctx, ref, instructions)
-}
-
-// OpenDebugLog opens the session's debug interaction log for reading.
-func (s *Service) OpenDebugLog(ctx context.Context, projectID uint, sessionID string) (io.ReadCloser, int64, error) {
-	row, err := s.loadScoped(projectID, sessionID)
-	if err != nil {
-		return nil, 0, err
-	}
-	adapter, err := s.adapter(agents.BackendID(row.Backend))
-	if err != nil {
-		return nil, 0, err
-	}
-	exporter, ok := adapter.(agents.DebugLogExporter)
-	if !ok {
-		return nil, 0, fmt.Errorf("%w: debug export", ErrUnsupportedCapability)
-	}
-	ref := agents.SessionRef{
-		InstanceID: row.InstanceID,
-		Backend:    agents.BackendID(row.Backend),
-		SessionID:  row.NativeSessionID,
-		Title:      row.Title,
-	}
-	return exporter.OpenDebugLog(ctx, ref)
 }

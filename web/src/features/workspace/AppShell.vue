@@ -37,9 +37,6 @@ import { useProjectTerminalStore } from '../../stores/projectTerminal'
 import SettingsNav from '../settings/SettingsNav.vue'
 import EnginesSidebar from '../engines/EnginesSidebar.vue'
 import QuickAssistantLauncher from '../chat/quick/QuickAssistantLauncher.vue'
-import DebugLauncher from '../debug/DebugLauncher.vue'
-import DebugPanel from '../debug/DebugPanel.vue'
-import { useDebugPanelStore } from '../../stores/debugPanel'
 
 type DialogKind = 'register' | 'create'
 
@@ -54,7 +51,6 @@ const fileTreeState = useFileTreeStateStore()
 const settings = useSettingsStore()
 const tasksStore = useTasksStore()
 const drafts = useDraftsStore()
-const debug = useDebugPanelStore()
 const projectTerminal = useProjectTerminalStore()
 const workspaceDock = useWorkspaceDockStore()
 
@@ -933,10 +929,6 @@ watch(
 
     <QuickAssistantLauncher />
     <ProjectTerminalModal />
-    <template v-if="debug.enabled">
-      <DebugLauncher />
-      <DebugPanel v-if="debug.open" />
-    </template>
   </div>
 </template>
 
