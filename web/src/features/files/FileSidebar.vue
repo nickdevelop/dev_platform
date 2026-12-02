@@ -26,8 +26,9 @@ import type { ContextMenuItem } from '../../shared/components/contextMenu'
 import SearchableSelect from '../../shared/components/SearchableSelect.vue'
 import type { SelectOption } from '../../shared/composables/useSearchableOptions'
 import { UiButton, UiDialog, UiProgress } from '../../shared/ui'
+import ChangeGroupList from './ChangeGroupList.vue'
 import ChangeTree from './ChangeTree.vue'
-import { buildChangeTree } from './changeTreeUtil'
+import { buildChangeGroups, buildChangeTree, formatCommitDate } from './changeTreeUtil'
 import FileTree from './FileTree.vue'
 import GitCommitBar from './GitCommitBar.vue'
 import GitCommitDetailBar from './GitCommitDetailBar.vue'
@@ -105,6 +106,7 @@ const activeTab = ref<'changes' | 'all'>(
       ? 'all'
       : (saved?.activeTab ?? 'all'),
 )
+const changeViewMode = ref<'group' | 'tree'>(saved?.changeViewMode ?? 'group')
 const isNonGitRepo = ref(false)
 const loading = ref(false)
 const error = ref('')
@@ -159,17 +161,20 @@ const discarding = ref(false)
 
 const isHistoryCommit = computed(() => Boolean(selectedCommit.value))
 
-/* 提交选择器（SearchableSelect）：第一行 commit id、第二行提交信息（单行省略，
+/* 提交选择器（SearchableSelect）：第一行 commit shortHash + date、第二行提交信息（单行省略，
    超长自然截断，完整信息在选中后的 GitCommitDetailBar 里）。
  * 空串仍是「工作区未提交变更」的既有语义（它就是 `selectedCommit` 的默认值），
  * el-select 对空值只渲染 placeholder，所以 placeholder 与这一项的文案写成一字不差。 */
 const commitOptions = computed<SelectOption<string>[]>(() => [
   { value: '', label: '当前工作区变更（未提交）' },
-  ...commits.value.map((c) => ({
-    value: c.hash,
-    label: c.shortHash,
-    sublabel: c.message,
-  })),
+  ...commits.value.map((c) => {
+    const dateText = formatCommitDate(c.date, c.timestamp)
+    return {
+      value: c.hash,
+      label: dateText ? `${c.shortHash} · ${dateText}` : c.shortHash,
+      sublabel: c.message,
+    }
+  }),
 ])
 
 const gitChangesMap = computed(() => {
@@ -218,6 +223,18 @@ const unstagedTreeResult = computed(() => {
 
 const historyTreeResult = computed(() => {
   return buildChangeTree(displayChanges.value)
+})
+
+const stagedGroupResult = computed(() => {
+  return buildChangeGroups(stagedItems.value)
+})
+
+const unstagedGroupResult = computed(() => {
+  return buildChangeGroups(unstagedItems.value)
+})
+
+const historyGroupResult = computed(() => {
+  return buildChangeGroups(displayChanges.value)
 })
 
 // Keeps the loaded data for the next open of this session's tree.
@@ -295,7 +312,8 @@ function updateExpandedChangeDirs() {
   if (changeDirsSeeded) return
   changeDirsSeeded = true
   const { allDirPaths } = buildChangeTree(gitChanges.value)
-  expandedChangeDirs.value = new Set(allDirPaths)
+  const { allGroupPaths } = buildChangeGroups(gitChanges.value)
+  expandedChangeDirs.value = new Set([...allDirPaths, ...allGroupPaths])
 }
 
 function toggleTreePath(path: string) {
@@ -329,14 +347,23 @@ function toggleChangeDir(dirPath: string) {
 }
 
 function toggleAllChangeDirs() {
-  const allDirs = isHistoryCommit.value
-    ? historyTreeResult.value.allDirPaths
-    : [...stagedTreeResult.value.allDirPaths, ...unstagedTreeResult.value.allDirPaths]
-  if (expandedChangeDirs.value.size >= allDirs.length && allDirs.length > 0) {
+  const allDirs =
+    changeViewMode.value === 'group'
+      ? isHistoryCommit.value
+        ? historyGroupResult.value.allGroupPaths
+        : [...stagedGroupResult.value.allGroupPaths, ...unstagedGroupResult.value.allGroupPaths]
+      : isHistoryCommit.value
+        ? historyTreeResult.value.allDirPaths
+        : [...stagedTreeResult.value.allDirPaths, ...unstagedTreeResult.value.allDirPaths]
+  if (allDirs.length > 0 && allDirs.every((d) => expandedChangeDirs.value.has(d))) {
     expandedChangeDirs.value = new Set()
   } else {
     expandedChangeDirs.value = new Set(allDirs)
   }
+}
+
+function toggleChangeViewMode() {
+  changeViewMode.value = changeViewMode.value === 'group' ? 'tree' : 'group'
 }
 
 async function onLoadChildren(node: FileTreeNode) {
@@ -453,6 +480,7 @@ watch(
 watch(
   () => ({
     activeTab: activeTab.value,
+    changeViewMode: changeViewMode.value,
     selectedCommit: selectedCommit.value,
     searchQuery: searchQuery.value,
     isStagedGroupExpanded: isStagedGroupExpanded.value,
@@ -752,14 +780,6 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
       @change="onFilesSelected"
     />
 
-    <!-- Non-Git project in changes-only mode renders empty -->
-    <div
-      v-if="props.viewMode === 'changes-only' && isNonGitRepo"
-      class="non-git-empty flex-1"
-      data-test="non-git-empty"
-    ></div>
-
-    <template v-else>
     <!-- Top header: Tabs + Path & Branch + Upload + Refresh -->
     <div class="sidebar-header flex items-center justify-between p-2 border-b border-platform-border bg-platform-surface-muted shrink-0 gap-1.5 min-w-0">
       <div class="sidebar-tabs flex items-center gap-1.5 min-w-0 flex-1">
@@ -873,7 +893,7 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
         </span>
       </div>
 
-      <div class="flex items-center gap-1 shrink-0">
+      <div v-if="!(props.viewMode === 'changes-only' && isNonGitRepo)" class="flex items-center gap-1 shrink-0">
 
         <!-- Upload file button in all tab or general -->
         <button
@@ -919,6 +939,16 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
       </div>
     </div>
 
+    <!-- Non-Git project in changes-only mode: keep header path visible, show empty state in body -->
+    <div
+      v-if="props.viewMode === 'changes-only' && isNonGitRepo"
+      class="non-git-empty flex-1 flex items-center justify-center text-xs text-platform-text-muted px-4 text-center"
+      data-test="non-git-empty"
+    >
+      当前目录非 Git 仓库
+    </div>
+
+    <template v-else>
     <!-- Changes Tab: Commit Selector -->
     <div v-if="activeTab === 'changes'" class="commit-selector-box px-2 py-1.5 border-b border-platform-border bg-platform-surface-muted shrink-0">
       <div class="flex items-center gap-1.5 w-full">
@@ -933,6 +963,15 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
           mono-label
           :options="commitOptions"
         />
+        <button
+          type="button"
+          class="view-mode-toggle-btn text-2xs px-1.5 py-1 text-platform-text-muted hover:text-platform-text hover:bg-platform-surface rounded shrink-0 font-mono transition-colors cursor-pointer"
+          data-test="change-view-mode-btn"
+          :title="changeViewMode === 'group' ? '当前：按文件夹分组，点击切换为树形展示' : '当前：树形展示，点击切换为按文件夹分组'"
+          @click="toggleChangeViewMode"
+        >
+          {{ changeViewMode === 'group' ? '分组' : '树形' }}
+        </button>
         <button
           type="button"
           class="collapse-toggle-btn text-2xs px-1.5 py-1 text-platform-text-muted hover:text-platform-text hover:bg-platform-surface-muted rounded shrink-0 font-mono transition-colors"
@@ -1069,9 +1108,21 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
           {{ searchQuery ? '未找到匹配的变更文件' : selectedCommit ? '该提交无文件变更' : '工作区当前无变更' }}
         </div>
 
-        <!-- History Commit Mode: single tree -->
+        <!-- History Commit Mode -->
         <div v-else-if="isHistoryCommit" class="change-tree-container">
+          <ChangeGroupList
+            v-if="changeViewMode === 'group'"
+            :groups="historyGroupResult.groups"
+            :active-path="props.activePath"
+            :expanded-paths="expandedChangeDirs"
+            :is-staged="false"
+            :show-actions="false"
+            @select="onSelectChangeFile"
+            @toggle="toggleChangeDir"
+            @dragstart="onDragStart"
+          />
           <ChangeTree
+            v-else
             :nodes="historyTreeResult.tree"
             :active-path="props.activePath"
             :expanded-paths="expandedChangeDirs"
@@ -1116,7 +1167,20 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
             </div>
 
             <div v-if="isStagedGroupExpanded" class="staged-tree-body mt-1">
+              <ChangeGroupList
+                v-if="changeViewMode === 'group'"
+                :groups="stagedGroupResult.groups"
+                :active-path="props.activePath"
+                :expanded-paths="expandedChangeDirs"
+                :is-staged="true"
+                :show-actions="true"
+                @select="onSelectChangeFile"
+                @toggle="toggleChangeDir"
+                @dragstart="onDragStart"
+                @unstage="onUnstageFile"
+              />
               <ChangeTree
+                v-else
                 :nodes="stagedTreeResult.tree"
                 :active-path="props.activePath"
                 :expanded-paths="expandedChangeDirs"
@@ -1162,7 +1226,21 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
             </div>
 
             <div v-if="isUnstagedGroupExpanded" class="unstaged-tree-body mt-1">
+              <ChangeGroupList
+                v-if="changeViewMode === 'group'"
+                :groups="unstagedGroupResult.groups"
+                :active-path="props.activePath"
+                :expanded-paths="expandedChangeDirs"
+                :is-staged="false"
+                :show-actions="true"
+                @select="onSelectChangeFile"
+                @toggle="toggleChangeDir"
+                @dragstart="onDragStart"
+                @stage="onStageFile"
+                @discard="onDiscardFile"
+              />
               <ChangeTree
+                v-else
                 :nodes="unstagedTreeResult.tree"
                 :active-path="props.activePath"
                 :expanded-paths="expandedChangeDirs"

@@ -1,4 +1,4 @@
-import type { ChangeTreeNode, GitFileChangeStatus, GitStatusItem } from './types'
+import type { ChangeFolderGroup, ChangeTreeNode, GitFileChangeStatus, GitStatusItem } from './types'
 
 export function buildChangeTree(items: GitStatusItem[]): {
   tree: ChangeTreeNode[]
@@ -92,6 +92,92 @@ export function buildChangeTree(items: GitStatusItem[]): {
     tree: convert(root),
     allDirPaths: Array.from(allDirPathsSet),
   }
+}
+
+export function buildChangeGroups(items: GitStatusItem[]): {
+  groups: ChangeFolderGroup[]
+  allGroupPaths: string[]
+} {
+  const groupMap = new Map<string, ChangeFolderGroup>()
+
+  for (const item of items) {
+    const cleanPath = item.path.replace(/\\/g, '/').replace(/^\/+/, '')
+    if (!cleanPath) continue
+
+    const lastSlash = cleanPath.lastIndexOf('/')
+    const dirPath = lastSlash === -1 ? '.' : cleanPath.slice(0, lastSlash)
+    const dirName = lastSlash === -1 ? '根目录' : dirPath
+    const fileName = lastSlash === -1 ? cleanPath : cleanPath.slice(lastSlash + 1)
+
+    let group = groupMap.get(dirPath)
+    if (!group) {
+      group = {
+        dirPath,
+        dirName,
+        files: [],
+      }
+      groupMap.set(dirPath, group)
+    }
+
+    group.files.push({
+      name: fileName,
+      path: cleanPath,
+      status: item.status,
+    })
+  }
+
+  const groups = Array.from(groupMap.values())
+  for (const group of groups) {
+    group.files.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+  }
+
+  groups.sort((a, b) => {
+    if (a.dirPath === '.' && b.dirPath !== '.') return -1
+    if (a.dirPath !== '.' && b.dirPath === '.') return 1
+    return a.dirPath.localeCompare(b.dirPath, undefined, { sensitivity: 'base' })
+  })
+
+  return {
+    groups,
+    allGroupPaths: groups.map((g) => g.dirPath),
+  }
+}
+
+export function formatCommitDate(date?: string, timestamp?: number): string {
+  if (date) {
+    const plainMatch = date.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/)
+    if (plainMatch) {
+      return `${plainMatch[1]} ${plainMatch[2]}`
+    }
+    const parsed = new Date(date)
+    if (!Number.isNaN(parsed.getTime())) {
+      return formatDateParts(parsed)
+    }
+  }
+  if (timestamp && timestamp > 0) {
+    const parsed = new Date(timestamp * 1000)
+    if (!Number.isNaN(parsed.getTime())) {
+      return formatDateParts(parsed)
+    }
+  }
+  return date || ''
+}
+
+function formatDateParts(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+export type ChangeFileKind = 'folder' | 'markdown' | 'image' | 'code' | 'config' | 'file'
+
+export function getChangeFileKind(name: string, isDir = false): ChangeFileKind {
+  if (isDir) return 'folder'
+  const ext = name.split('.').pop()?.toLowerCase() || ''
+  if (ext === 'md' || ext === 'markdown') return 'markdown'
+  if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(ext)) return 'image'
+  if (['ts', 'js', 'vue', 'go', 'rs', 'py', 'java', 'c', 'cpp', 'sh'].includes(ext)) return 'code'
+  if (['json', 'yaml', 'yml', 'toml'].includes(ext)) return 'config'
+  return 'file'
 }
 
 export function getChangeStatusLabel(status?: GitFileChangeStatus | string): { text: string; label: string; class: string } {

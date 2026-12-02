@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ChangeTreeNode } from './types'
-import { getChangeStatusLabel } from './changeTreeUtil'
+import { getChangeFileKind as getFileKind, getChangeStatusLabel } from './changeTreeUtil'
 
 const props = withDefaults(
   defineProps<{
@@ -46,18 +46,6 @@ function onDragStart(event: DragEvent, path: string) {
     event.dataTransfer.effectAllowed = 'copy'
   }
   emit('dragstart', event, path)
-}
-
-export type FileKind = 'folder' | 'markdown' | 'image' | 'code' | 'config' | 'file'
-
-function getFileKind(name: string, isDir: boolean): FileKind {
-  if (isDir) return 'folder'
-  const ext = name.split('.').pop()?.toLowerCase() || ''
-  if (ext === 'md' || ext === 'markdown') return 'markdown'
-  if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(ext)) return 'image'
-  if (['ts', 'js', 'vue', 'go', 'rs', 'py', 'java', 'c', 'cpp', 'sh'].includes(ext)) return 'code'
-  if (['json', 'yaml', 'yml', 'toml'].includes(ext)) return 'config'
-  return 'file'
 }
 </script>
 

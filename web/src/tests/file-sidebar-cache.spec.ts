@@ -185,11 +185,11 @@ describe('file sidebar data memory', () => {
     const wrapper = mountSidebar('s-commit-lines')
     await flushPromises()
 
-    // 第一行只有 commit id（空值项「工作区未提交」仍排第一），提交信息在第二行
+    // 第一行是 commit shortHash + date（空值项「工作区未提交」仍排第一），提交信息在第二行
     expect(optionLabels(wrapper, 'commit-select')).toEqual([
       '当前工作区变更（未提交）',
-      'c123456',
-      'a987654',
+      'c123456 · 2026-11-19 12:00',
+      'a987654 · 2026-11-18 09:00',
     ])
     expect(optionHtml(wrapper, 'commit-select', 1)).toContain(
       'fix: resolve race condition in worker pool',
@@ -197,11 +197,11 @@ describe('file sidebar data memory', () => {
 
     // 提交信息也参与检索（库的默认过滤只比对第一行，接不上 commit message）
     await typeQuery(wrapper, 'commit-select', 'bump')
-    expect(optionLabels(wrapper, 'commit-select')).toEqual(['a987654'])
+    expect(optionLabels(wrapper, 'commit-select')).toEqual(['a987654 · 2026-11-18 09:00'])
 
     // 按 commit id 也命中
     await typeQuery(wrapper, 'commit-select', 'c123')
-    expect(optionLabels(wrapper, 'commit-select')).toEqual(['c123456'])
+    expect(optionLabels(wrapper, 'commit-select')).toEqual(['c123456 · 2026-11-19 12:00'])
   })
 
   it('isolates cache keys between changes-only and files-only instances of the same session', async () => {

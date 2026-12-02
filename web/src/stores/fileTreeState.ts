@@ -12,6 +12,7 @@ import type { FileTreeNode, GitCommitItem, GitStatusItem } from '../features/fil
 
 export interface FileTreeSnapshot {
   activeTab: 'changes' | 'all'
+  changeViewMode?: 'group' | 'tree'
   searchQuery: string
   selectedCommit: string
   expandedTreePaths: string[]

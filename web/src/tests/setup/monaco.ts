@@ -168,6 +168,59 @@ vi.mock('monaco-editor', () => {
       createDiffEditor(container: HTMLElement, options: Record<string, any> = {}) {
         const currentOptions = { ...options }
         let currentModels: { original: MockModel; modified: MockModel } | null = null
+        let diffListeners: Array<() => void> = []
+        let lineChanges: Array<{
+          originalStartLineNumber: number
+          originalEndLineNumber: number
+          modifiedStartLineNumber: number
+          modifiedEndLineNumber: number
+        }> = []
+
+        const modifiedEditorMock = {
+          _focusedLine: null as number | null,
+          revealLineInCenter: vi.fn((line: number) => {
+            modifiedEditorMock._focusedLine = line
+            container.dataset.focusedLine = String(line)
+          }),
+          setPosition: vi.fn(),
+          getPosition: vi.fn(() =>
+            modifiedEditorMock._focusedLine ? { lineNumber: modifiedEditorMock._focusedLine, column: 1 } : null,
+          ),
+        }
+
+        const computeSimpleLineChanges = (orig: string, mod: string) => {
+          const origLines = orig.split('\n')
+          const modLines = mod.split('\n')
+          const maxLen = Math.max(origLines.length, modLines.length)
+          const changes: typeof lineChanges = []
+          let inDiff = false
+          let start = 1
+          for (let i = 0; i < maxLen; i++) {
+            if (origLines[i] !== modLines[i]) {
+              if (!inDiff) {
+                inDiff = true
+                start = i + 1
+              }
+            } else if (inDiff) {
+              changes.push({
+                originalStartLineNumber: start,
+                originalEndLineNumber: i,
+                modifiedStartLineNumber: start,
+                modifiedEndLineNumber: i,
+              })
+              inDiff = false
+            }
+          }
+          if (inDiff) {
+            changes.push({
+              originalStartLineNumber: start,
+              originalEndLineNumber: maxLen,
+              modifiedStartLineNumber: start,
+              modifiedEndLineNumber: maxLen,
+            })
+          }
+          return changes
+        }
 
         const syncDom = () => {
           container.dataset.sideBySide = String(Boolean(currentOptions.renderSideBySide))
@@ -181,15 +234,29 @@ vi.mock('monaco-editor', () => {
 
         const instance = {
           _options: currentOptions,
+          _modifiedEditor: modifiedEditorMock,
           setModel(models: { original: MockModel; modified: MockModel }) {
             currentModels = models
+            lineChanges = computeSimpleLineChanges(models.original.getValue(), models.modified.getValue())
             syncDom()
+            diffListeners.forEach((fn) => fn())
           },
           updateOptions(next: Record<string, any>) {
             Object.assign(currentOptions, next)
             syncDom()
           },
+          getLineChanges: () => lineChanges,
+          getModifiedEditor: () => modifiedEditorMock,
+          onDidUpdateDiff(fn: () => void) {
+            diffListeners.push(fn)
+            return {
+              dispose: () => {
+                diffListeners = diffListeners.filter((item) => item !== fn)
+              },
+            }
+          },
           dispose() {
+            diffListeners = []
             container.textContent = ''
           },
         }

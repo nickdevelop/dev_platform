@@ -802,14 +802,42 @@ describe('FileSidebar.vue', () => {
     vi.spyOn(filesApi, 'getGitCommits').mockResolvedValue([])
 
     const wrapper = mount(FileSidebar, {
-      props: { projectId: 1, viewMode: 'changes-only' },
+      props: { projectId: 1, directory: '/tmp/non-git-proj', viewMode: 'changes-only' },
     })
     await flushPromises()
 
+    expect(wrapper.find('[data-test="workdir-path"]').text()).toBe('/tmp/non-git-proj')
+    expect(wrapper.find('[data-test="open-terminal-btn"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="non-git-empty"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="commit-select"]').exists()).toBe(false)
     expect(wrapper.find('.changes-list').exists()).toBe(false)
     expect(wrapper.find('.tree-container').exists()).toBe(false)
+  })
+
+  it('defaults to folder grouping for changes and toggles between group and tree modes', async () => {
+    const gitApi = await import('../api/git')
+    vi.spyOn(gitApi, 'getProjectGitInfo').mockResolvedValue({ isGit: true, branch: 'main' })
+    vi.spyOn(filesApi, 'getGitStatus').mockResolvedValue([
+      { path: 'src/a/one.ts', status: 'modified', staged: false },
+      { path: 'src/a/two.ts', status: 'added', staged: false },
+      { path: 'README.md', status: 'modified', staged: false },
+    ])
+    vi.spyOn(filesApi, 'getGitCommits').mockResolvedValue([])
+
+    const wrapper = mount(FileSidebar, {
+      props: { projectId: 1, viewMode: 'changes-only' },
+    })
+    await flushPromises()
+
+    const modeBtn = wrapper.find('[data-test="change-view-mode-btn"]')
+    expect(modeBtn.exists()).toBe(true)
+    expect(modeBtn.text()).toBe('分组')
+    expect(wrapper.find('[data-test="change-group-list"]').exists()).toBe(true)
+
+    await modeBtn.trigger('click')
+    expect(modeBtn.text()).toBe('树形')
+    expect(wrapper.find('[data-test="change-group-list"]').exists()).toBe(false)
+    expect(wrapper.find('.change-tree-list').exists()).toBe(true)
   })
 
   it('renders only file tree without sub-tab switcher when viewMode is files-only', async () => {

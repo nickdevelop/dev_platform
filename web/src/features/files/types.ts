@@ -79,6 +79,18 @@ export interface ChangeTreeNode {
   changeCount?: number
 }
 
+export interface ChangeFileItem {
+  name: string
+  path: string
+  status: GitFileChangeStatus
+}
+
+export interface ChangeFolderGroup {
+  dirPath: string
+  dirName: string
+  files: ChangeFileItem[]
+}
+
 export interface CodeCommentCard {
   id: string
   filePath: string

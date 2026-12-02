@@ -202,6 +202,9 @@ onMounted(() => {
       verticalScrollbarSize: 8,
       horizontalScrollbarSize: 8,
     },
+    unicodeHighlight: {
+      ambiguousCharacters: false,
+    },
   })
 
   editorInstance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {

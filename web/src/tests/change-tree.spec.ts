@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ChangeTree from '../features/files/ChangeTree.vue'
-import { buildChangeTree, getChangeStatusLabel } from '../features/files/changeTreeUtil'
+import ChangeGroupList from '../features/files/ChangeGroupList.vue'
+import { buildChangeGroups, buildChangeTree, getChangeStatusLabel } from '../features/files/changeTreeUtil'
 import type { GitStatusItem } from '../features/files/types'
 
 describe('changeTreeUtil', () => {
@@ -91,5 +92,29 @@ describe('ChangeTree.vue', () => {
 
     expect(wrapper.emitted('toggle')).toBeTruthy()
     expect(wrapper.emitted('toggle')?.[0]).toEqual(['src'])
+  })
+
+  it('builds flat folder groups and renders ChangeGroupList', async () => {
+    const items = [
+      { path: 'src/a/one.ts', status: 'modified' as const },
+      { path: 'src/a/two.ts', status: 'added' as const },
+      { path: 'README.md', status: 'modified' as const },
+    ]
+    const { groups, allGroupPaths } = buildChangeGroups(items)
+    expect(allGroupPaths).toEqual(['.', 'src/a'])
+    expect(groups[0].dirName).toBe('根目录')
+    expect(groups[0].files.map((f) => f.name)).toEqual(['README.md'])
+    expect(groups[1].dirName).toBe('src/a')
+    expect(groups[1].files.map((f) => f.name)).toEqual(['one.ts', 'two.ts'])
+
+    const wrapper = mount(ChangeGroupList, {
+      props: {
+        groups,
+        expandedPaths: new Set(allGroupPaths),
+      },
+    })
+    expect(wrapper.findAll('[data-test="change-group-header"]')).toHaveLength(2)
+    expect(wrapper.text()).toContain('one.ts')
+    expect(wrapper.text()).toContain('README.md')
   })
 })

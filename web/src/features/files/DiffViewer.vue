@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import * as monaco from 'monaco-editor'
-import { getGitFileDiff } from '../../api/files'
+import { ElMessage } from 'element-plus'
+import { getFileContent, getGitFileDiff } from '../../api/files'
 import { useSettingsStore } from '../../stores/settings'
 import type { GitFileDiffResponse } from './types'
 import { getChangeStatusLabel } from './changeTreeUtil'
@@ -16,8 +17,9 @@ const props = defineProps<{
   worktreeId?: number
 }>()
 
-defineEmits<{
-  close?: []
+const emit = defineEmits<{
+  close: []
+  edit: [line?: number]
 }>()
 
 let settings: ReturnType<typeof useSettingsStore> | null = null
@@ -30,13 +32,15 @@ try {
 const loading = ref(false)
 const error = ref('')
 const diffData = ref<GitFileDiffResponse | null>(null)
-const copied = ref(false)
-const sideBySide = ref(false)
+const switchingToEdit = ref(false)
+const lineChanges = ref<monaco.editor.ILineChange[]>([])
+const currentChangeIdx = ref(-1)
 const diffContainerRef = ref<HTMLElement | null>(null)
 
 let diffEditor: monaco.editor.IStandaloneDiffEditor | null = null
 let originalModel: monaco.editor.ITextModel | null = null
 let modifiedModel: monaco.editor.ITextModel | null = null
+let diffUpdateDisposable: monaco.IDisposable | null = null
 
 const hasTextDiff = computed(() => {
   if (!diffData.value || diffData.value.isBinary) return false
@@ -46,13 +50,23 @@ const hasTextDiff = computed(() => {
   return hasPatch || hasContents
 })
 
+function syncLineChanges() {
+  const changes = diffEditor?.getLineChanges() ?? []
+  lineChanges.value = changes
+  currentChangeIdx.value = changes.length > 0 ? 0 : -1
+}
+
 function disposeDiffEditor() {
+  diffUpdateDisposable?.dispose()
+  diffUpdateDisposable = null
   diffEditor?.dispose()
   diffEditor = null
   originalModel?.dispose()
   originalModel = null
   modifiedModel?.dispose()
   modifiedModel = null
+  lineChanges.value = []
+  currentChangeIdx.value = -1
 }
 
 function renderDiffEditor() {
@@ -75,13 +89,19 @@ function renderDiffEditor() {
       theme: themeName,
       readOnly: true,
       automaticLayout: true,
-      renderSideBySide: sideBySide.value,
+      renderSideBySide: false,
       scrollBeyondLastLine: false,
       fontFamily: getMonacoFontFamily(),
       fontSize,
       minimap: { enabled: false },
       enableSplitViewResizing: true,
       renderOverviewRuler: false,
+      unicodeHighlight: {
+        ambiguousCharacters: false,
+      },
+    })
+    diffUpdateDisposable = diffEditor.onDidUpdateDiff(() => {
+      syncLineChanges()
     })
   }
 
@@ -97,6 +117,7 @@ function renderDiffEditor() {
   modifiedModel?.dispose()
   originalModel = nextOrig
   modifiedModel = nextMod
+  syncLineChanges()
 }
 
 async function fetchDiff() {
@@ -122,9 +143,47 @@ async function fetchDiff() {
   }
 }
 
-function toggleSideBySide() {
-  sideBySide.value = !sideBySide.value
-  diffEditor?.updateOptions({ renderSideBySide: sideBySide.value })
+function navigateDiff(direction: -1 | 1) {
+  const changes = lineChanges.value
+  if (changes.length === 0 || !diffEditor) return
+
+  const len = changes.length
+  const nextIdx =
+    currentChangeIdx.value < 0
+      ? direction > 0
+        ? 0
+        : len - 1
+      : (currentChangeIdx.value + direction + len) % len
+
+  currentChangeIdx.value = nextIdx
+  const change = changes[nextIdx]
+  const targetLine =
+    change.modifiedStartLineNumber > 0
+      ? change.modifiedStartLineNumber
+      : Math.max(1, change.modifiedEndLineNumber)
+
+  const modEditor = diffEditor.getModifiedEditor()
+  modEditor?.revealLineInCenter(targetLine)
+  modEditor?.setPosition({ lineNumber: targetLine, column: 1 })
+}
+
+async function switchToEdit() {
+  if (!props.projectId || !props.filePath || switchingToEdit.value) return
+  if (diffData.value?.status === 'deleted') {
+    ElMessage.warning('文件已从工作区删除，无法切换到编辑模式')
+    return
+  }
+
+  switchingToEdit.value = true
+  try {
+    await getFileContent(props.projectId, props.filePath, props.worktreeId)
+    const currentLine = diffEditor?.getModifiedEditor()?.getPosition()?.lineNumber
+    emit('edit', currentLine)
+  } catch {
+    ElMessage.warning('文件不存在，无法切换到编辑模式')
+  } finally {
+    switchingToEdit.value = false
+  }
 }
 
 watch(
@@ -152,19 +211,6 @@ watch(
 onUnmounted(() => {
   disposeDiffEditor()
 })
-
-async function copyPatch() {
-  if (!diffData.value?.patch) return
-  try {
-    await navigator.clipboard.writeText(diffData.value.patch)
-    copied.value = true
-    setTimeout(() => {
-      copied.value = false
-    }, 2000)
-  } catch {
-    // fallback
-  }
-}
 </script>
 
 <template>
@@ -216,34 +262,51 @@ async function copyPatch() {
 
       <!-- Action buttons -->
       <div class="flex items-center gap-1.5 shrink-0 ml-2">
+        <template v-if="hasTextDiff && lineChanges.length > 0">
+          <span
+            class="diff-nav-count text-platform-text-muted font-mono tabular-nums mr-0.5"
+            data-test="diff-nav-count"
+          >
+            {{ (currentChangeIdx >= 0 ? currentChangeIdx + 1 : 0) }}/{{ lineChanges.length }}
+          </span>
+          <button
+            type="button"
+            class="diff-btn inline-flex items-center justify-center w-6 h-6 rounded transition-colors cursor-pointer"
+            title="上一处差异"
+            aria-label="上一处差异"
+            data-test="diff-prev-btn"
+            @click="navigateDiff(-1)"
+          >
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 10 8 6 12 10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="diff-btn inline-flex items-center justify-center w-6 h-6 rounded transition-colors cursor-pointer"
+            title="下一处差异"
+            aria-label="下一处差异"
+            data-test="diff-next-btn"
+            @click="navigateDiff(1)"
+          >
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 6 8 10 12 6" />
+            </svg>
+          </button>
+        </template>
         <button
-          v-if="hasTextDiff"
+          v-if="!diffData?.isBinary"
           type="button"
-          class="diff-btn px-2 py-1 text-xs rounded transition-colors"
-          :class="{ 'is-active': sideBySide }"
-          title="切换内联 / 并排对比"
-          data-test="diff-toggle-mode-btn"
-          @click="toggleSideBySide"
+          class="diff-btn inline-flex items-center gap-1 px-2 py-1 text-xs rounded transition-colors cursor-pointer"
+          title="在工作区中编辑该文件"
+          :disabled="switchingToEdit"
+          data-test="diff-edit-btn"
+          @click="switchToEdit"
         >
-          {{ sideBySide ? '内联' : '并排' }}
-        </button>
-        <button
-          v-if="diffData?.patch"
-          type="button"
-          class="diff-btn px-2 py-1 text-xs rounded transition-colors"
-          :title="copied ? '已复制 Patch' : '复制 Patch'"
-          @click="copyPatch"
-        >
-          {{ copied ? '已复制' : '复制' }}
-        </button>
-        <button
-          type="button"
-          class="diff-btn px-2 py-1 text-xs rounded transition-colors"
-          title="刷新 Diff"
-          :disabled="loading"
-          @click="fetchDiff"
-        >
-          刷新
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11.5 2.5a1.5 1.5 0 0 1 2.12 2.12L5.5 12.74l-3 .76.76-3 8.24-8z" />
+          </svg>
+          <span>编辑</span>
         </button>
       </div>
     </div>
@@ -305,7 +368,8 @@ async function copyPatch() {
 }
 
 .status-badge,
-.commit-badge {
+.commit-badge,
+.diff-nav-count {
   font-size: var(--text-size-11);
 }
 

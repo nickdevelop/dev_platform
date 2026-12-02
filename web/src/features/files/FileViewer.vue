@@ -28,7 +28,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  select: [path: string, options?: { mode?: 'view' | 'diff'; commitRef?: string; commitMessage?: string }]
+  select: [path: string, options?: { mode?: 'view' | 'diff'; commitRef?: string; commitMessage?: string; initialLine?: number }]
   close: [path: string]
   'add-comment': [card: CodeCommentCard]
   'dirty-change': [path: string, dirty: boolean]
@@ -48,7 +48,7 @@ function getFileName(filePath: string): string {
   return parts[parts.length - 1] || filePath
 }
 
-function openTab(path: string, options?: { mode?: 'view' | 'diff'; commitRef?: string; commitMessage?: string }) {
+function openTab(path: string, options?: { mode?: 'view' | 'diff'; commitRef?: string; commitMessage?: string; initialLine?: number }) {
   if (!path) return
   const cleanPath = normalizeWorkspacePath(path)
   const reqMode = options?.mode ?? props.mode ?? 'view'
@@ -68,7 +68,7 @@ function openTab(path: string, options?: { mode?: 'view' | 'diff'; commitRef?: s
     existing.commitRef = reqCommit
   }
   activeTabPath.value = cleanPath
-  emit('select', cleanPath, { mode: reqMode, commitRef: reqCommit, commitMessage: reqMsg })
+  emit('select', cleanPath, { mode: reqMode, commitRef: reqCommit, commitMessage: reqMsg, initialLine: options?.initialLine })
 }
 
 function closeTab(path: string, event?: MouseEvent) {
@@ -269,6 +269,7 @@ const currentFileType = computed<'markdown' | 'html' | 'image' | 'plantuml' | 'b
           :file-path="activeTabPath"
           :commit-ref="activeCommitRef"
           :commit-message="props.commitMessage"
+          @edit="(line) => openTab(activeTabPath, { mode: 'view', initialLine: line })"
         />
       </template>
 

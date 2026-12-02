@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { GitCommitItem } from './types'
+import { formatCommitDate } from './changeTreeUtil'
 
 const props = defineProps<{
   commit?: GitCommitItem
@@ -9,6 +10,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   reset: []
 }>()
+
+const formattedDate = computed(() =>
+  props.commit ? formatCommitDate(props.commit.date, props.commit.timestamp) : '',
+)
 
 const copied = ref(false)
 let copyTimer: ReturnType<typeof setTimeout> | undefined
@@ -34,7 +39,7 @@ async function copyHash() {
     data-test="git-commit-detail-bar"
   >
     <div v-if="props.commit" class="relative flex flex-col gap-1.5">
-      <!-- Top header bar: commit badge, hash copy, and reset button -->
+      <!-- Top header bar: commit badge, date, and reset button -->
       <div class="flex items-center justify-between gap-1.5">
         <div class="flex items-center gap-1.5 min-w-0">
           <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-2xs font-medium bg-surface-muted text-foreground border border-border shrink-0">
@@ -45,18 +50,9 @@ async function copyHash() {
             </svg>
             <span>提交</span>
           </span>
-          <button
-            type="button"
-            class="commit-hash-btn inline-flex items-center gap-1 text-2xs font-mono text-slate-600 dark:text-slate-300 hover:text-accent cursor-pointer truncate transition-colors"
-            :title="props.commit.hash"
-            data-test="copy-commit-hash-btn"
-            @click="copyHash"
-          >
-            <span>{{ props.commit.shortHash || props.commit.hash.slice(0, 7) }}</span>
-            <span class="text-2xs text-slate-400">
-              {{ copied ? '已复制' : '复制' }}
-            </span>
-          </button>
+          <span v-if="formattedDate" class="commit-date text-2xs text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+            {{ formattedDate }}
+          </span>
         </div>
 
         <button
@@ -67,6 +63,22 @@ async function copyHash() {
           @click="emit('reset')"
         >
           返回未提交
+        </button>
+      </div>
+
+      <!-- Full commit hash + copy -->
+      <div class="flex items-start justify-between gap-1.5">
+        <button
+          type="button"
+          class="commit-hash-btn inline-flex items-center gap-1.5 text-2xs font-mono text-slate-600 dark:text-slate-300 hover:text-accent cursor-pointer text-left break-all transition-colors"
+          :title="props.commit.hash"
+          data-test="copy-commit-hash-btn"
+          @click="copyHash"
+        >
+          <span class="break-all">{{ props.commit.hash }}</span>
+          <span class="text-2xs text-slate-400 shrink-0">
+            {{ copied ? '已复制' : '复制' }}
+          </span>
         </button>
       </div>
 
@@ -83,8 +95,8 @@ async function copyHash() {
         <span class="author-name truncate" :title="props.commit.author">
           {{ props.commit.author }}
         </span>
-        <span class="commit-date shrink-0">
-          {{ props.commit.date }}
+        <span class="shrink-0">
+          {{ formattedDate || props.commit.date }}
         </span>
       </div>
     </div>
