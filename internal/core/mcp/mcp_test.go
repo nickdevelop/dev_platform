@@ -24,6 +24,21 @@ func (p *stubProvider) CallTool(ctx context.Context, name string, args json.RawM
 	return p.call(ctx, name, args, meta)
 }
 
+func TestInitializeParamsMarshal(t *testing.T) {
+	raw, err := json.Marshal(InitializeParams{
+		ProtocolVersion: ProtocolVersion,
+		Capabilities:    map[string]any{},
+		ClientInfo:      Implementation{Name: "dev_platform", Version: "test"},
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	// 回归：omitempty 会吃掉空 capabilities map，严格校验的 MCP 服务端会拒绝请求。
+	if !strings.Contains(string(raw), `"capabilities":{}`) {
+		t.Fatalf("marshaled initialize params must keep empty capabilities, got %s", raw)
+	}
+}
+
 func TestServerAndHTTPClientRoundTrip(t *testing.T) {
 	provider := &stubProvider{
 		tools: []Tool{

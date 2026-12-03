@@ -68,9 +68,12 @@ type Implementation struct {
 }
 
 // InitializeParams carries the client's initialize payload.
+// Capabilities 不加 omitempty：Go 会省略长度为 0 的 map，导致严格校验的服务端
+// （MCP 规范里 initialize.params.capabilities 为必填 object）报
+// "expected object, received undefined"。
 type InitializeParams struct {
 	ProtocolVersion string         `json:"protocolVersion"`
-	Capabilities    map[string]any `json:"capabilities,omitempty"`
+	Capabilities    map[string]any `json:"capabilities"`
 	ClientInfo      Implementation `json:"clientInfo"`
 }
 
