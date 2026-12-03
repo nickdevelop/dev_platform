@@ -184,6 +184,8 @@ async function toggleFloat(group: ChatGroup) {
       systemPrompt: group.systemPrompt,
       enablePlatformTools: group.enablePlatformTools,
       maxToolSteps: group.maxToolSteps,
+      enableMcp: group.enableMcp,
+      enabledMcpServers: group.enabledMcpServers,
       showInFloat: !group.showInFloat,
     }
     await chatsStore.updateGroup(group.id, input)

@@ -40,6 +40,7 @@ export interface McpServer {
 }
 
 export interface McpServerInput {
+  serverId?: number
   slug: string
   name: string
   description?: string

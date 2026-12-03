@@ -127,6 +127,7 @@ const mockApi = vi.hoisted(() => ({
   deleteMemory: vi.fn(),
   syncAgent: vi.fn(),
   saveGateway: vi.fn(),
+  testServer: vi.fn(),
 }))
 
 vi.mock('../api/mcp', () => ({
@@ -150,7 +151,10 @@ vi.mock('../api/mcp', () => ({
   listMcpServers: vi.fn(async () => ({ servers: structuredClone(mockApi.overview.servers) })),
   createMcpServer: vi.fn(),
   updateMcpServer: vi.fn(),
-  testMcpServer: vi.fn(async () => ({ ok: true, tools: [] })),
+  testMcpServer: vi.fn(async (input: any) => {
+    mockApi.testServer(input)
+    return { ok: true, tools: [] }
+  }),
   reconnectMcpServer: vi.fn(),
   deleteMcpServer: vi.fn(),
 }))
@@ -222,6 +226,17 @@ describe('MCP Management & Agent Memory Views', () => {
     await wrapper.find('[data-test="btn-sync-agent-opencode-v2"]').trigger('click')
     await flushPromises()
     expect(mockApi.syncAgent).toHaveBeenCalledWith('opencode-v2')
+
+    const testBtn = wrapper.findAll('button').find((b) => b.text().trim() === '测试')
+    expect(testBtn).toBeTruthy()
+    await testBtn!.trigger('click')
+    await flushPromises()
+    expect(mockApi.testServer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serverId: 1,
+        slug: 'github',
+      }),
+    )
   })
 
   it('renders MemoryListView rows and interacts cleanly with stores', async () => {

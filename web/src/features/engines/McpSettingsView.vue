@@ -144,6 +144,7 @@ async function handleTestExisting(server: McpServer) {
   testingId.value = server.id
   try {
     const res = await mcpStore.testServer({
+      serverId: server.id,
       slug: server.slug,
       name: server.name,
       description: server.description,

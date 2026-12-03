@@ -407,10 +407,23 @@ func (s *Service) DeleteServer(ctx context.Context, id uint) error {
 }
 
 // TestServer validates a candidate MCP server config transiently without saving it.
+// When ServerID is provided, stored env/header secrets are loaded and merged with any overrides.
 func (s *Service) TestServer(ctx context.Context, input ServerInput) ([]ToolSummary, error) {
-	row, envMap, headersMap, err := s.validateExternalInput(input, nil)
+	var existing *database.MCPServer
+	if input.ServerID > 0 {
+		found, err := s.repo.GetServer(input.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		existing = &found
+	}
+	row, envMap, headersMap, err := s.validateExternalInput(input, existing)
 	if err != nil {
 		return nil, err
+	}
+	if existing != nil {
+		envMap = mergeSecretMaps(s.repo.loadSecretMap(ctx, existing.EnvSecretRef), envMap)
+		headersMap = mergeSecretMaps(s.repo.loadSecretMap(ctx, existing.HeadersSecretRef), headersMap)
 	}
 	spec := buildSpec(row, envMap, headersMap)
 	client, err := coremcp.Connect(ctx, spec)
@@ -428,6 +441,20 @@ func (s *Service) TestServer(ctx context.Context, input ServerInput) ([]ToolSumm
 		out = append(out, toToolSummary(row.Slug, KindExternal, externalToolName(row.Slug, t.Name), t))
 	}
 	return out, nil
+}
+
+func mergeSecretMaps(stored, overrides map[string]string) map[string]string {
+	if len(stored) == 0 && len(overrides) == 0 {
+		return nil
+	}
+	merged := make(map[string]string, len(stored)+len(overrides))
+	for k, v := range stored {
+		merged[k] = v
+	}
+	for k, v := range overrides {
+		merged[k] = v
+	}
+	return merged
 }
 
 // ReconnectServer closes any stale client for id, connects fresh, and caches its tools.

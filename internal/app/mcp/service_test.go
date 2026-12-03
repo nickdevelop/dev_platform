@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -149,5 +150,78 @@ func TestUnifiedMCPAggregationFilteringAndGatewayAuth(t *testing.T) {
 	res, err := client.CallTool(context.Background(), "memory_search", json.RawMessage(`{}`))
 	if err != nil || res.IsError || !strings.Contains(res.ExtractText(), "builtin:memory_search:external_mcp") {
 		t.Fatalf("gateway CallTool failed: res=%+v err=%v", res, err)
+	}
+}
+
+func TestTestServerReusesStoredSecrets(t *testing.T) {
+	dataDir := t.TempDir()
+	db, err := database.Open(filepath.Join(dataDir, "mcp-test-secrets.db"))
+	if err != nil {
+		t.Fatalf("database.Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	if err := database.Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	store, err := secrets.NewStore(dataDir)
+	if err != nil {
+		t.Fatalf("secrets.NewStore: %v", err)
+	}
+
+	remoteSrv := coremcp.NewServer(coremcp.ServerOptions{
+		Name:     "auth-remote",
+		Provider: &fakeRemoteProvider{},
+	})
+	remoteHandler := remoteSrv.HTTPHandler(coremcp.HTTPOptions{})
+	authHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret-token-123" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		remoteHandler.ServeHTTP(w, r)
+	}))
+	defer authHTTP.Close()
+
+	svc := NewService(db, store)
+	defer svc.Close()
+
+	created, err := svc.CreateServer(context.Background(), ServerInput{
+		Slug:      "auth-demo",
+		Name:      "Auth Demo",
+		Transport: coremcp.TransportHTTP,
+		URL:       authHTTP.URL,
+		Headers:   map[string]string{"Authorization": "Bearer secret-token-123"},
+	})
+	if err != nil {
+		t.Fatalf("CreateServer: %v", err)
+	}
+
+	// Without ServerID and without Headers, TestServer must fail with 401.
+	if _, err := svc.TestServer(context.Background(), ServerInput{
+		Slug:      created.Slug,
+		Name:      created.Name,
+		Transport: coremcp.TransportHTTP,
+		URL:       authHTTP.URL,
+	}); err == nil {
+		t.Fatal("expected TestServer without ServerID/Headers to fail 401")
+	}
+
+	// With ServerID and omitted Headers, TestServer reuses stored secret headers.
+	tools, err := svc.TestServer(context.Background(), ServerInput{
+		ServerID:  created.ID,
+		Slug:      created.Slug,
+		Name:      created.Name,
+		Transport: coremcp.TransportHTTP,
+		URL:       authHTTP.URL,
+	})
+	if err != nil {
+		t.Fatalf("TestServer with ServerID failed: %v", err)
+	}
+	if len(tools) != 1 || tools[0].Name != "auth-demo__query" {
+		t.Fatalf("unexpected tools from TestServer: %+v", tools)
 	}
 }

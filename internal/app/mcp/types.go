@@ -76,8 +76,9 @@ type ServerDTO struct {
 	UpdatedAt        *time.Time    `json:"updatedAt,omitempty"`
 }
 
-// ServerInput creates or updates an external MCP server.
+// ServerInput creates, updates, or tests an external MCP server.
 type ServerInput struct {
+	ServerID       uint              `json:"serverId,omitempty"`
 	Slug           string            `json:"slug"`
 	Name           string            `json:"name"`
 	Description    string            `json:"description"`

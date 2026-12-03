@@ -192,7 +192,11 @@ async function handleTest() {
   testTools.value = null
   testError.value = ''
   try {
-    const res = await mcpStore.testServer(buildPayload())
+    const payload = buildPayload()
+    if (isEdit.value && props.server) {
+      payload.serverId = props.server.id
+    }
+    const res = await mcpStore.testServer(payload)
     testTools.value = res.tools ?? []
     ElMessage.success(`连接成功，发现 ${testTools.value.length} 个工具`)
   } catch (err: any) {

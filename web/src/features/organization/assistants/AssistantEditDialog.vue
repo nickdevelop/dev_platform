@@ -156,6 +156,10 @@ async function handleSubmit() {
   if (submitting.value) return
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
+  if (form.enableMcp && form.enabledMcpServers.length === 0) {
+    ElMessage.warning('已开启 MCP 工具能力，请至少勾选一个 MCP 服务（如记忆系统）')
+    return
+  }
 
   submitting.value = true
   const payload: ChatGroupInput = {
