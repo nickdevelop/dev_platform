@@ -1057,9 +1057,9 @@ async function createSession() {
           {{ sessions.error }}
           <RouterLink
             v-if="sessions.errorCode === 'service_not_running'"
-            :to="{ name: 'engines-agents' }"
+            :to="{ name: 'agents' }"
             data-test="new-session-service-link"
-            >前往引擎中心 → Agent配置</RouterLink
+            >前往 Agent 配置</RouterLink
           >
         </p>
       </form>

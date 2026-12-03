@@ -9,7 +9,7 @@
 // content with our own classes.
 import { computed, type Component } from 'vue'
 import { useRoute } from 'vue-router'
-import { ChatDotRound, Connection, Cpu, Monitor, Share } from '@element-plus/icons-vue'
+import { ChatDotRound, Monitor, Share } from '@element-plus/icons-vue'
 
 interface EngineLink {
   // Route name, kept for tests and for future programmatic navigation.
@@ -42,20 +42,6 @@ const links: EngineLink[] = [
     label: '协同引擎',
     desc: '多 Agent 流程拆解与分派',
     icon: Share,
-  },
-  {
-    name: 'engines-agents',
-    path: '/engines/agents',
-    label: 'Agent配置',
-    desc: '异构 Agent 后端与服务管理',
-    icon: Cpu,
-  },
-  {
-    name: 'engines-mcp',
-    path: '/engines/mcp',
-    label: 'MCP 管理',
-    desc: '外部 MCP 接入、统一网关与自动同步',
-    icon: Connection,
   },
 ]
 

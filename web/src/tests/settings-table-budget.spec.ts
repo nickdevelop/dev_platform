@@ -24,7 +24,6 @@ const TABLES: Array<{ file: string; label: string }> = [
   { file: 'features/settings/ProxySettings.vue', label: '服务代理' },
   { file: 'features/settings/TerminalSettingsView.vue', label: '远程 SSH 服务器' },
   { file: 'features/settings/ConnectionSettings.vue', label: '服务连接' },
-  { file: 'features/settings/ModelSettings.vue', label: '模型列表' },
 ]
 
 // One `el-table-column` opening tag, its attributes only.

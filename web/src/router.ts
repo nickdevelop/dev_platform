@@ -21,10 +21,13 @@ import AssistantEngineView from './features/engines/AssistantEngineView.vue'
 import CoderEngineView from './features/engines/CoderEngineView.vue'
 import OrchestratorEngineView from './features/engines/OrchestratorEngineView.vue'
 import AgentSettingsView from './features/engines/AgentSettingsView.vue'
+import AgentsView from './features/engines/AgentsView.vue'
 import McpSettingsView from './features/engines/McpSettingsView.vue'
+import McpView from './features/engines/McpView.vue'
+import ModelsView from './features/models/ModelsView.vue'
+import ModelServiceView from './features/models/ModelServiceView.vue'
 import AppearanceSettings from './features/settings/AppearanceSettings.vue'
 import OrgPromptsView from './features/organization/prompts/OrgPromptsView.vue'
-import ModelSettings from './features/settings/ModelSettings.vue'
 import OrganizationView from './features/organization/OrganizationView.vue'
 import AssistantListView from './features/organization/assistants/AssistantListView.vue'
 import EmployeeListView from './features/organization/employees/EmployeeListView.vue'
@@ -125,6 +128,36 @@ export function createAppRouter() {
             ],
           },
           {
+            path: 'models',
+            component: ModelsView,
+            meta: { models: true, fullHeight: true },
+            children: [
+              { path: '', name: 'models', component: ModelServiceView },
+              { path: ':serviceId', name: 'models-service', component: ModelServiceView },
+            ],
+          },
+          {
+            path: 'mcp',
+            component: McpView,
+            meta: { mcp: true },
+            children: [
+              { path: '', name: 'mcp', redirect: { name: 'mcp-gateway' } },
+              { path: 'gateway', name: 'mcp-gateway', component: McpSettingsView, props: { section: 'gateway' } },
+              { path: 'agent-sync', name: 'mcp-agent-sync', component: McpSettingsView, props: { section: 'agent-sync' } },
+              { path: 'builtin', name: 'mcp-builtin', component: McpSettingsView, props: { section: 'builtin' } },
+              { path: 'external', name: 'mcp-external', component: McpSettingsView, props: { section: 'external' } },
+            ],
+          },
+          {
+            path: 'agents',
+            component: AgentsView,
+            meta: { agents: true },
+            children: [
+              { path: '', name: 'agents', redirect: { name: 'agents-section', params: { section: 'general' } } },
+              { path: ':section', name: 'agents-section', component: AgentSettingsView },
+            ],
+          },
+          {
             path: 'engines',
             component: EnginesView,
             meta: { engines: true },
@@ -135,8 +168,8 @@ export function createAppRouter() {
               { path: 'coder', name: 'engines-coder', component: CoderEngineView },
               { path: 'orchestrator', name: 'engines-orchestrator', component: OrchestratorEngineView },
               { path: 'bot', redirect: { name: 'org-channels' } },
-              { path: 'agents', name: 'engines-agents', component: AgentSettingsView },
-              { path: 'mcp', name: 'engines-mcp', component: McpSettingsView },
+              { path: 'agents', name: 'engines-agents', redirect: { name: 'agents' } },
+              { path: 'mcp', name: 'engines-mcp', redirect: { name: 'mcp' } },
               { path: 'core', redirect: { name: 'engines-assistant' } },
             ],
           },
@@ -149,8 +182,8 @@ export function createAppRouter() {
               { path: 'appearance', name: 'settings-appearance', component: AppearanceSettings },
               { path: 'roles', redirect: { name: 'org-employees' } },
               { path: 'prompts', name: 'settings-prompts', redirect: { name: 'org-prompts' } },
-              { path: 'models', name: 'settings-models', component: ModelSettings },
-              { path: 'agents', redirect: { name: 'engines-agents' } },
+              { path: 'models', name: 'settings-models', redirect: { name: 'models' } },
+              { path: 'agents', redirect: { name: 'agents' } },
               { path: 'proxies', name: 'settings-proxies', component: ProxySettings },
               { path: 'connections', name: 'settings-connections', component: ConnectionSettings },
               { path: 'terminal', name: 'settings-terminal', component: TerminalSettingsView },

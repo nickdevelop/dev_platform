@@ -6,6 +6,9 @@ import ProjectSidebar from '../features/projects/ProjectSidebar.vue'
 import TasksSidebar from '../features/tasks/TasksSidebar.vue'
 import SettingsNav from '../features/settings/SettingsNav.vue'
 import EnginesSidebar from '../features/engines/EnginesSidebar.vue'
+import AgentsSidebar from '../features/engines/AgentsSidebar.vue'
+import McpSidebar from '../features/engines/McpSidebar.vue'
+import ModelsSidebar from '../features/models/ModelsSidebar.vue'
 import OrgSidebar from '../features/organization/OrgSidebar.vue'
 
 describe('Column 2 (Sidebar) Design Consistency across menus', () => {
@@ -61,7 +64,6 @@ describe('Column 2 (Sidebar) Design Consistency across menus', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/settings/appearance', component: { template: '<div />' } },
-        { path: '/settings/models', component: { template: '<div />' } },
         { path: '/settings/proxies', component: { template: '<div />' } },
         { path: '/settings/connections', component: { template: '<div />' } },
         { path: '/settings/terminal', component: { template: '<div />' } },
@@ -77,20 +79,14 @@ describe('Column 2 (Sidebar) Design Consistency across menus', () => {
     expect(wrapper.find('[data-test="settings-nav"]').exists()).toBe(true)
 
     const items = wrapper.findAll('.el-menu-item')
-    expect(items).toHaveLength(5)
-    // Menu order is part of the product contract: appearance, models,
-    // proxies, connections, terminal (Role and Prompt moved to Organization,
-    // and the debug panel entry is gone with the panel itself).
+    expect(items).toHaveLength(4)
     expect(wrapper.findAll('.link-label').map((label) => label.text())).toEqual([
       '外观',
-      '模型',
       '服务代理',
       '服务连接',
       '终端服务器',
     ])
-    // Every entry still carries its second line: the menu replaced the list
-    // markup, not the information it showed.
-    expect(wrapper.findAll('.link-desc')).toHaveLength(5)
+    expect(wrapper.findAll('.link-desc')).toHaveLength(4)
 
     const active = wrapper.findAll('.el-menu-item.is-active')
     expect(active).toHaveLength(1)
@@ -98,42 +94,80 @@ describe('Column 2 (Sidebar) Design Consistency across menus', () => {
   })
 
   it('EnginesSidebar renders the engines navigation as a router-driven el-menu', async () => {
-    // Same contract as the org sidebar: a real router (memory history),
-    // because the menu navigates by index in router mode and marks the
-    // current path — both need it.
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
         { path: '/engines/assistant', component: { template: '<div />' } },
         { path: '/engines/coder', component: { template: '<div />' } },
         { path: '/engines/orchestrator', component: { template: '<div />' } },
-        { path: '/engines/agents', component: { template: '<div />' } },
-        { path: '/engines/mcp', component: { template: '<div />' } },
       ],
     })
-    await router.push('/engines/agents')
+    await router.push('/engines/coder')
     await router.isReady()
 
     const wrapper = mount(EnginesSidebar, { global: { plugins: [router] } })
 
     expect(wrapper.find('[data-test="engines-nav"]').exists()).toBe(true)
     const items = wrapper.findAll('.el-menu-item')
-    expect(items).toHaveLength(5)
-    // Menu order is part of the product contract.
+    expect(items).toHaveLength(3)
     expect(wrapper.findAll('.link-label').map((label) => label.text())).toEqual([
       '助手引擎',
       '会话引擎',
       '协同引擎',
-      'Agent配置',
-      'MCP 管理',
     ])
-    // Every entry still carries its second line: the menu replaced the list
-    // markup, not the information it showed.
-    expect(wrapper.findAll('.link-desc')).toHaveLength(5)
+    expect(wrapper.findAll('.link-desc')).toHaveLength(3)
 
     const active = wrapper.findAll('.el-menu-item.is-active')
     expect(active).toHaveLength(1)
-    expect(active[0].text()).toContain('Agent配置')
+    expect(active[0].text()).toContain('会话引擎')
+  })
+
+  it('McpSidebar renders the 4 MCP sections as a router-driven el-menu', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/mcp/gateway', component: { template: '<div />' } },
+        { path: '/mcp/agent-sync', component: { template: '<div />' } },
+        { path: '/mcp/builtin', component: { template: '<div />' } },
+        { path: '/mcp/external', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/mcp/external')
+    await router.isReady()
+
+    const wrapper = mount(McpSidebar, { global: { plugins: [router] } })
+    expect(wrapper.find('[data-test="mcp-nav"]').exists()).toBe(true)
+    expect(wrapper.findAll('.el-menu-item')).toHaveLength(4)
+    expect(wrapper.findAll('.link-label').map((l) => l.text())).toEqual([
+      '统一网关',
+      'Agent 同步',
+      '内置能力',
+      '外部服务',
+    ])
+    const active = wrapper.findAll('.el-menu-item.is-active')
+    expect(active).toHaveLength(1)
+    expect(active[0].text()).toContain('外部服务')
+  })
+
+  it('AgentsSidebar renders general + agent backends and ModelsSidebar renders create button', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/agents/general', component: { template: '<div />' } },
+        { path: '/models', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/agents/general')
+    await router.isReady()
+
+    const agentsWrapper = mount(AgentsSidebar, { global: { plugins: [router] } })
+    expect(agentsWrapper.find('[data-test="agents-nav"]').exists()).toBe(true)
+    expect(agentsWrapper.find('[data-test="agents-link-general"]').exists()).toBe(true)
+
+    await router.push('/models')
+    const modelsWrapper = mount(ModelsSidebar, { global: { plugins: [router] } })
+    expect(modelsWrapper.find('[data-test="models-nav"]').exists()).toBe(true)
+    expect(modelsWrapper.find('[data-test="btn-create-service"]').exists()).toBe(true)
   })
 
   it('OrgSidebar renders the org navigation as a router-driven el-menu', async () => {

@@ -30,16 +30,25 @@ const draftsStore = useDraftsStore()
 
 // The org routes declare `meta.org` or start with /org.
 // The tasks routes declare `meta.tasks` or start with /tasks.
+// The models routes declare `meta.models` or start with /models.
+// The mcp routes declare `meta.mcp` or start with /mcp.
+// The agents routes declare `meta.agents` or start with /agents.
 // The engines routes declare `meta.engines` or start with /engines.
 // The settings routes declare `meta.settings`.
 const orgActive = computed(() => route.meta.org === true || route.path.startsWith('/org'))
 const tasksActive = computed(() => route.meta.tasks === true || route.path.startsWith('/tasks'))
+const modelsActive = computed(() => route.meta.models === true || route.path.startsWith('/models'))
+const mcpActive = computed(() => route.meta.mcp === true || route.path.startsWith('/mcp'))
+const agentsActive = computed(() => route.meta.agents === true || route.path.startsWith('/agents'))
 const enginesActive = computed(() => route.meta.engines === true || route.path.startsWith('/engines'))
 const settingsActive = computed(() => route.meta.settings === true)
 const projectActive = computed(
   () =>
     !settingsActive.value &&
     !enginesActive.value &&
+    !agentsActive.value &&
+    !mcpActive.value &&
+    !modelsActive.value &&
     !orgActive.value &&
     !tasksActive.value,
 )
@@ -111,29 +120,6 @@ function onCategoryClick(
           <span>项目</span>
         </a>
       </RouterLink>
-      <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'org-prompts' }">
-        <a
-          class="category"
-          :class="{ active: orgActive }"
-          title="组织"
-          :aria-current="orgActive ? 'page' : undefined"
-          :href="href"
-          @click="onCategoryClick(orgActive, navigate, $event)"
-        >
-          <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="9" y="3" width="6" height="4" rx="1" />
-            <path d="M12 7v4" />
-            <path d="M5 11h14" />
-            <path d="M5 11v3" />
-            <path d="M19 11v3" />
-            <rect x="2" y="14" width="6" height="4" rx="1" />
-            <rect x="16" y="14" width="6" height="4" rx="1" />
-            <path d="M12 11v3" />
-            <rect x="9" y="14" width="6" height="4" rx="1" />
-          </svg>
-          <span>组织</span>
-        </a>
-      </RouterLink>
       <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'tasks' }">
         <a
           class="category"
@@ -154,9 +140,60 @@ function onCategoryClick(
 
     <div class="rail-bottom">
       <div class="rail-divider" aria-hidden="true"></div>
+      <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'models' }">
+        <a
+          class="footer-btn models"
+          :class="{ active: modelsActive }"
+          title="模型"
+          :aria-current="modelsActive ? 'page' : undefined"
+          :href="href"
+          @click="onCategoryClick(modelsActive, navigate, $event)"
+        >
+          <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+            <line x1="12" y1="22.08" x2="12" y2="12" />
+          </svg>
+          <span>模型</span>
+        </a>
+      </RouterLink>
+      <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'mcp' }">
+        <a
+          class="footer-btn mcp"
+          :class="{ active: mcpActive }"
+          title="MCP 管理"
+          :aria-current="mcpActive ? 'page' : undefined"
+          :href="href"
+          @click="onCategoryClick(mcpActive, navigate, $event)"
+        >
+          <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+          <span>MCP</span>
+        </a>
+      </RouterLink>
+      <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'agents' }">
+        <a
+          class="footer-btn agents"
+          :class="{ active: agentsActive }"
+          title="Agent 配置"
+          :aria-current="agentsActive ? 'page' : undefined"
+          :href="href"
+          @click="onCategoryClick(agentsActive, navigate, $event)"
+        >
+          <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2" />
+            <rect x="9" y="9" width="6" height="6" />
+            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+          </svg>
+          <span>Agent</span>
+        </a>
+      </RouterLink>
       <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'engines-assistant' }">
         <a
           class="footer-btn engines"
+          :class="{ active: enginesActive }"
           title="引擎"
           :aria-current="enginesActive ? 'page' : undefined"
           :href="href"
@@ -171,9 +208,33 @@ function onCategoryClick(
           <span>引擎</span>
         </a>
       </RouterLink>
+      <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'org-prompts' }">
+        <a
+          class="footer-btn org"
+          :class="{ active: orgActive }"
+          title="组织"
+          :aria-current="orgActive ? 'page' : undefined"
+          :href="href"
+          @click="onCategoryClick(orgActive, navigate, $event)"
+        >
+          <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="3" width="6" height="4" rx="1" />
+            <path d="M12 7v4" />
+            <path d="M5 11h14" />
+            <path d="M5 11v3" />
+            <path d="M19 11v3" />
+            <rect x="2" y="14" width="6" height="4" rx="1" />
+            <rect x="16" y="14" width="6" height="4" rx="1" />
+            <path d="M12 11v3" />
+            <rect x="9" y="14" width="6" height="4" rx="1" />
+          </svg>
+          <span>组织</span>
+        </a>
+      </RouterLink>
       <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'settings-appearance' }">
         <a
           class="footer-btn settings"
+          :class="{ active: settingsActive }"
           title="设置"
           :aria-current="settingsActive ? 'page' : undefined"
           :href="href"
@@ -274,12 +335,14 @@ function onCategoryClick(
   color: #fff;
 }
 
-.category.active {
+.category.active,
+.footer-btn.active {
   background: var(--rail-active);
   color: #ffffff;
 }
 
-.category.active::before {
+.category.active::before,
+.footer-btn.active::before {
   content: '';
   position: absolute;
   left: 0;

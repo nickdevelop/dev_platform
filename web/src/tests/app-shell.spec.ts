@@ -256,13 +256,16 @@ describe('three-pane app shell', () => {
     // 项目 / 组织 / 任务 / 引擎 / 设置 / 退出 each carry one inline SVG icon.
     // AI 提示词、AI 助手、AI 员工与 AI 团队在组织中心统一管理。
     const rail = wrapper.find('nav.category-rail')
-    expect(rail.findAll('svg.rail-icon')).toHaveLength(6)
+    expect(rail.findAll('svg.rail-icon')).toHaveLength(9)
     // The icons are decorative: the labels stay as the entries' readable text.
     expect(rail.findAll('a, button').map((entry) => entry.text())).toEqual([
       '项目',
-      '组织',
       '任务',
+      '模型',
+      'MCP',
+      'Agent',
       '引擎',
+      '组织',
       '设置',
       '退出',
     ])
@@ -429,7 +432,15 @@ describe('three-pane app shell', () => {
 
     await router.push('/settings/models')
     await flushPromises()
-    expect(title()).toBe('设置')
+    expect(title()).toBe('模型')
+
+    await router.push('/mcp')
+    await flushPromises()
+    expect(title()).toBe('MCP 管理')
+
+    await router.push('/agents')
+    await flushPromises()
+    expect(title()).toBe('Agent 配置')
 
     await router.push('/org/prompts')
     await flushPromises()

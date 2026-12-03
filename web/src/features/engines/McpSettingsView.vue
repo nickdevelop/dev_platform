@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Connection, CopyDocument, Plus, Refresh, RefreshRight, View } from '@element-plus/icons-vue'
 import ListEmptyState from '../../shared/components/ListEmptyState.vue'
@@ -9,8 +9,39 @@ import McpToolList from './McpToolList.vue'
 import { useMcpStore } from '../../stores/mcp'
 import type { McpServer } from '../../api/mcp'
 
+const props = defineProps<{
+  section?: string
+}>()
+
+const route = useRoute()
 const router = useRouter()
 const mcpStore = useMcpStore()
+
+type McpSection = 'gateway' | 'agent-sync' | 'builtin' | 'external'
+const activeSection = computed<McpSection>(() => {
+  const raw = props.section ?? route?.params?.section
+  if (raw === 'agent-sync' || raw === 'builtin' || raw === 'external') return raw
+  return 'gateway'
+})
+
+const SECTION_META: Record<McpSection, { title: string; desc: string }> = {
+  gateway: {
+    title: '统一对外 MCP 网关',
+    desc: '平台将内置 MCP 能力与已启用的外部 MCP 聚合为单个 Streamable HTTP 网关与 Stdio 桥接入口。',
+  },
+  'agent-sync': {
+    title: '外部编码 Agent 自动配置状态',
+    desc: '所有已启用的编码 Agent 会自动挂载平台统一网关（dev_platform）；无原生 MCP 配置文件的后端如实标记为不支持。',
+  },
+  builtin: {
+    title: '平台内置 MCP 能力',
+    desc: '平台原生提供的 MCP 工具，默认暴露于内置 Agent 与统一网关，并可在 AI 助手与消息渠道中按需勾选。',
+  },
+  external: {
+    title: '外部 MCP 服务',
+    desc: '管理通过 Stdio 或 Streamable HTTP 接入的第三方 MCP 服务；工具名将自动以 Slug 命名空间隔离。',
+  },
+}
 
 const gatewayEnabled = ref(true)
 const autoSyncAgents = ref(true)
@@ -235,23 +266,29 @@ function statusLabel(status: string): string {
   <div class="mcp-settings-view" data-test="mcp-settings-view">
     <header class="settings-page-head settings-page-head-split">
       <div>
-        <h1 class="settings-page-title">MCP 管理与统一网关</h1>
+        <h1 class="settings-page-title">{{ SECTION_META[activeSection].title }}</h1>
         <p class="settings-page-desc">
-          配置外部 Stdio / Streamable HTTP MCP 服务，汇总平台内置记忆等能力，并对外提供统一 MCP 网关与外部 Agent 自动配置同步。
+          {{ SECTION_META[activeSection].desc }}
         </p>
       </div>
       <div class="head-actions">
         <el-button :icon="Refresh" :loading="mcpStore.loading" @click="mcpStore.loadOverview()">
           刷新状态
         </el-button>
-        <el-button type="primary" :icon="Plus" data-test="btn-add-mcp-server" @click="openCreate">
+        <el-button
+          v-if="activeSection === 'external'"
+          type="primary"
+          :icon="Plus"
+          data-test="btn-add-mcp-server"
+          @click="openCreate"
+        >
           新增外部 MCP
         </el-button>
       </div>
     </header>
 
     <!-- 1. 统一 MCP 网关 -->
-    <section class="settings-panel" data-test="mcp-gateway-panel">
+    <section v-if="activeSection === 'gateway'" class="settings-panel" data-test="mcp-gateway-panel">
       <div class="settings-panel-head settings-panel-head-split">
         <div>
           <h2 class="settings-panel-title">统一对外 MCP 网关</h2>
@@ -330,7 +367,7 @@ function statusLabel(status: string): string {
     </section>
 
     <!-- 2. 外部 Agent 自动挂载同步 -->
-    <section class="settings-panel" data-test="mcp-agent-sync-panel">
+    <section v-if="activeSection === 'agent-sync'" class="settings-panel" data-test="mcp-agent-sync-panel">
       <div class="settings-panel-head">
         <h2 class="settings-panel-title">外部编码 Agent 自动配置状态</h2>
         <p class="settings-panel-desc">
@@ -401,7 +438,7 @@ function statusLabel(status: string): string {
     </section>
 
     <!-- 3. 平台内置 MCP 能力 -->
-    <section class="settings-panel" data-test="mcp-builtin-panel">
+    <section v-if="activeSection === 'builtin'" class="settings-panel" data-test="mcp-builtin-panel">
       <div class="settings-panel-head settings-panel-head-split">
         <div>
           <h2 class="settings-panel-title">平台内置 MCP 能力</h2>
@@ -467,7 +504,7 @@ function statusLabel(status: string): string {
     </section>
 
     <!-- 4. 外部 MCP 服务 -->
-    <section class="settings-panel" data-test="mcp-external-panel">
+    <section v-if="activeSection === 'external'" class="settings-panel" data-test="mcp-external-panel">
       <div class="settings-panel-head settings-panel-head-split">
         <div>
           <h2 class="settings-panel-title">外部 MCP 服务</h2>

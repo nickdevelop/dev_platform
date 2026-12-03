@@ -11,6 +11,7 @@
 // (the old page-level alert banners are retired; the watchers below are the
 // single place store errors surface).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useSettingsStore } from '../../stores/settings'
 import { useAgentsStore } from '../../stores/agents'
@@ -30,19 +31,29 @@ import AgentUsagePanel from './AgentUsagePanel.vue'
 import EntityFormDialog from '../../shared/components/EntityFormDialog.vue'
 import { rememberModels } from '../../shared/modelCache'
 
+const props = defineProps<{
+  section?: string
+}>()
+
+const route = useRoute()
 const settings = useSettingsStore()
 const agents = useAgentsStore()
 const pathInputs = reactive<Record<string, string>>({})
 
-// Tab selection state for switching between backends
-const selectedBackend = ref<string>('general')
+// Active section comes from prop or route param (`general` or a backend ID).
+const selectedBackend = computed<string>(() => {
+  if (props.section) return props.section
+  const param = route?.params?.section
+  if (typeof param === 'string' && param.length > 0) return param
+  return 'general'
+})
 
 const activeAgent = computed(() => {
   if (selectedBackend.value && selectedBackend.value !== 'general') {
     const found = settings.agents.find((a) => a.backend === selectedBackend.value)
     if (found) return found
   }
-  return settings.agents[0] ?? null
+  return null
 })
 
 // General agent settings state
@@ -438,26 +449,27 @@ async function askStop(backend: string) {
     <!-- Header row -->
     <header class="panel-header pb-4 border-b border-platform-border/70">
       <div class="flex items-center gap-2.5">
-        <h1 class="text-xl font-semibold tracking-tight text-platform-text">Agent 配置</h1>
+        <h1 class="text-xl font-semibold tracking-tight text-platform-text">
+          {{ selectedBackend === 'general' ? '全局设置' : (activeAgent ? label(activeAgent.backend) : 'Agent 配置') }}
+        </h1>
         <span class="text-xs px-2 py-0.5 rounded border border-platform-border bg-platform-surface-muted text-platform-text-muted font-mono">Infrastructure</span>
       </div>
       <p class="text-xs text-platform-text-muted mt-1">
-        配置平台接入的 AI Coding Agent 后端（OpenCode、Pi、DeepSeek 等），管理二进制路径、模型目录、空闲断开策略与后台服务守护进程。
+        {{
+          selectedBackend === 'general'
+            ? '配置跨所有 AI Coding Agent（OpenCode、Pi、DeepSeek 等）生效的通用规则与系统指令。'
+            : '管理该 Agent 后端的可执行文件路径、模型目录、空闲断开策略与后台服务守护进程。'
+        }}
       </p>
     </header>
 
-    <el-tabs v-model="selectedBackend" class="agent-tabs" data-test="agent-tabs">
-      <!-- General Settings -->
-      <el-tab-pane name="general">
-        <template #label>
-          <span data-test="agent-tab-general" data-agent-tab="general">全局设置</span>
-        </template>
-
-        <article
-          class="agent-card p-5 rounded-lg bg-platform-surface-muted/40 border border-platform-border/80 space-y-5"
-          data-agent="general"
-          data-test="agent-card-general"
-        >
+    <!-- General Settings -->
+    <article
+      v-if="selectedBackend === 'general'"
+      class="agent-card p-5 rounded-lg bg-platform-surface-muted/40 border border-platform-border/80 space-y-5"
+      data-agent="general"
+      data-test="agent-card-general"
+    >
           <header class="flex items-center justify-between pb-3.5 border-b border-platform-border/40">
             <div>
               <strong class="text-base text-platform-text font-semibold">全局通用配置</strong>
@@ -516,31 +528,16 @@ async function askStop(backend: string) {
               </div>
             </div>
           </div>
-        </article>
-      </el-tab-pane>
+    </article>
 
-      <!-- One pane per agent backend -->
-      <el-tab-pane v-for="agent in settings.agents" :key="agent.backend" :name="agent.backend">
-        <template #label>
-          <span
-            class="inline-flex items-center gap-2"
-            :data-agent-tab="agent.backend"
-            :data-test="`agent-tab-${agent.backend}`"
-          >
-            <BackendIcon :backend="agent.backend" size="sm" />
-            <span>{{ label(agent.backend) }}</span>
-            <span
-              class="w-1.5 h-1.5 rounded-full"
-              :class="agent.enabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'"
-              :title="agent.enabled ? '已启用' : '未启用'"
-            ></span>
-          </span>
-        </template>
-
-        <article
-          class="agent-card p-5 rounded-lg bg-platform-surface-muted/40 border border-platform-border/80 space-y-5"
-          :data-agent="agent.backend"
-        >
+    <!-- Active agent backend card -->
+    <template v-else-if="activeAgent">
+      <article
+        v-for="agent in [activeAgent]"
+        :key="agent.backend"
+        class="agent-card p-5 rounded-lg bg-platform-surface-muted/40 border border-platform-border/80 space-y-5"
+        :data-agent="agent.backend"
+      >
           <!-- Backend Card Header -->
           <header class="flex items-center justify-between pb-3.5 border-b border-platform-border/40">
             <div class="flex items-center gap-3">
@@ -955,8 +952,7 @@ async function askStop(backend: string) {
             </el-collapse-item>
           </el-collapse>
         </article>
-      </el-tab-pane>
-    </el-tabs>
+    </template>
   </section>
 </template>
 

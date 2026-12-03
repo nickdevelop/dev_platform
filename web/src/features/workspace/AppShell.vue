@@ -36,6 +36,9 @@ import { ProjectTerminalModal } from '../terminal'
 import { useProjectTerminalStore } from '../../stores/projectTerminal'
 import SettingsNav from '../settings/SettingsNav.vue'
 import EnginesSidebar from '../engines/EnginesSidebar.vue'
+import AgentsSidebar from '../engines/AgentsSidebar.vue'
+import McpSidebar from '../engines/McpSidebar.vue'
+import ModelsSidebar from '../models/ModelsSidebar.vue'
 import QuickAssistantLauncher from '../chat/quick/QuickAssistantLauncher.vue'
 
 type DialogKind = 'register' | 'create'
@@ -301,6 +304,12 @@ const taskRoute = computed(() => route.name === 'task-detail')
 // The settings center renders its category links in the middle column and its
 // panels in the pane.
 const settingsMode = computed(() => route.meta.settings === true)
+// The models center manages model services and their models.
+const modelsMode = computed(() => route.meta.models === true || route.path.startsWith('/models'))
+// The MCP center manages gateway, agent sync, builtin tools and external MCP servers.
+const mcpMode = computed(() => route.meta.mcp === true || route.path.startsWith('/mcp'))
+// The Agent config center manages global agent settings and per-backend configs.
+const agentsMode = computed(() => route.meta.agents === true || route.path.startsWith('/agents'))
 // The engines center configures AI agent brains and react loops.
 const enginesMode = computed(() => route.meta.engines === true || route.path.startsWith('/engines'))
 // The tasks center manages tasks with their own list column and detail pane.
@@ -311,6 +320,9 @@ const orgMode = computed(() => route.meta.org === true || route.path.startsWith(
 const projectActive = computed(
   () =>
     !settingsMode.value &&
+    !modelsMode.value &&
+    !mcpMode.value &&
+    !agentsMode.value &&
     !enginesMode.value &&
     !orgMode.value &&
     !tasksMode.value,
@@ -344,24 +356,36 @@ const fullHeightPane = computed(() => route.meta.fullHeight === true)
 const columnLabel = computed(() =>
   settingsMode.value
     ? '功能导航'
-    : orgMode.value
-      ? '组织架构列表'
-      : tasksMode.value
-        ? '任务列表'
-        : '项目导航',
+    : modelsMode.value
+      ? '模型服务列表'
+      : mcpMode.value
+        ? 'MCP 管理导航'
+        : agentsMode.value
+          ? 'Agent 配置导航'
+          : orgMode.value
+            ? '组织架构列表'
+            : tasksMode.value
+              ? '任务列表'
+              : '项目导航',
 )
 // The sidebar's top row (title + dock controls) is owned by the shell, so
 // whichever column content mounts below the same head always starts aligned.
 const columnTitle = computed(() =>
   settingsMode.value
     ? '设置'
-    : enginesMode.value
-      ? '引擎'
-      : orgMode.value
-        ? '组织'
-        : tasksMode.value
-          ? '任务'
-          : '项目',
+    : modelsMode.value
+      ? '模型'
+      : mcpMode.value
+        ? 'MCP 管理'
+        : agentsMode.value
+          ? 'Agent 配置'
+          : enginesMode.value
+            ? '引擎'
+            : orgMode.value
+              ? '组织'
+              : tasksMode.value
+                ? '任务'
+                : '项目',
 )
 
 const { previewCollapsed, setPreviewCollapsed } = useActivityPane()
@@ -816,6 +840,9 @@ watch(
            tasks' task list, the prompts' prompt list, the settings' categories, or the project tree. -->
       <OrgSidebar v-if="orgMode" />
       <TasksSidebar v-else-if="tasksMode" />
+      <ModelsSidebar v-else-if="modelsMode" />
+      <McpSidebar v-else-if="mcpMode" />
+      <AgentsSidebar v-else-if="agentsMode" />
       <EnginesSidebar v-else-if="enginesMode" />
       <SettingsNav v-else-if="settingsMode" />
       <ProjectSidebar

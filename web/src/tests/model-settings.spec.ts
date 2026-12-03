@@ -3,9 +3,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ModelSettings from '../features/settings/ModelSettings.vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import ModelServiceView from '../features/models/ModelServiceView.vue'
 import { useAuthStore } from '../stores/auth'
 import { installTestCSRF, testCSRFToken } from './csrf-fixture'
+import { pickOption } from './helpers/elSelect'
 
 type Call = { method: string; path: string; body: any; headers: Record<string, string> }
 
@@ -78,7 +80,16 @@ async function mountView() {
   setActivePinia(pinia)
   useAuthStore().$patch({ authenticated: true })
   installTestCSRF()
-  const wrapper = mount(ModelSettings, { global: { plugins: [pinia] } })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/models', name: 'models', component: ModelServiceView },
+      { path: '/models/:serviceId', name: 'models-service', component: ModelServiceView },
+    ],
+  })
+  await router.push('/models/1')
+  await router.isReady()
+  const wrapper = mount(ModelServiceView, { global: { plugins: [pinia, router] } })
   await flushPromises()
   return wrapper
 }
@@ -171,12 +182,7 @@ describe('ModelSettings', () => {
       dimensions: 768,
     })
 
-    const embedFilter = wrapper
-      .findAll('[data-test="model-type-filter"] .el-segmented__item')
-      .find((el) => el.text().trim() === 'Embedding')
-    expect(embedFilter).toBeDefined()
-    await embedFilter!.find('input').setValue(true)
-    await flushPromises()
+    await pickOption(wrapper, 'model-type-filter', 'embedding')
     expect(wrapper.find('[data-test="model-table"]').text()).toContain('BGE M3')
     expect(wrapper.find('[data-test="model-table"]').text()).not.toContain('Llama 3')
   })
@@ -221,5 +227,18 @@ describe('ModelSettings', () => {
     confirm?.click()
     await flushPromises()
     expect(calls.some((c) => c.method === 'DELETE' && c.path === '/model-services/1')).toBe(true)
+  })
+
+  it('toggles model enabled state via the inline switch', async () => {
+    const calls = stubFetch()
+    const wrapper = await mountView()
+
+    const sw = wrapper.find('[data-test="switch-model-enabled-10"]')
+    expect(sw.exists()).toBe(true)
+    await sw.trigger('click')
+    await flushPromises()
+
+    const update = calls.find((c) => c.method === 'PUT' && c.path === '/models/10')
+    expect(update?.body).toMatchObject({ enabled: false })
   })
 })

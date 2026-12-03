@@ -13,7 +13,7 @@
 // by `@element-plus/icons-vue` without a private icon folder to keep in sync.
 import { computed, type Component } from 'vue'
 import { useRoute } from 'vue-router'
-import { Box, Brush, Connection, Monitor, Share } from '@element-plus/icons-vue'
+import { Brush, Connection, Monitor, Share } from '@element-plus/icons-vue'
 
 interface SettingsLink {
   // Route name, kept for tests and for future programmatic navigation.
@@ -25,9 +25,8 @@ interface SettingsLink {
   icon: Component
 }
 
-// Menu order is part of the product contract: appearance, models, proxies,
-// connections (Role and Prompt moved to the organization center, and the debug
-// panel was removed, so nothing here points at them any more).
+// Menu order is part of the product contract: appearance, proxies,
+// connections, terminal (Model moved to top-level navigation).
 const links: SettingsLink[] = [
   {
     name: 'settings-appearance',
@@ -35,13 +34,6 @@ const links: SettingsLink[] = [
     label: '外观',
     desc: '主题、字号与显示密度',
     icon: Brush,
-  },
-  {
-    name: 'settings-models',
-    path: '/settings/models',
-    label: '模型',
-    desc: '服务端点与可用模型',
-    icon: Box,
   },
   {
     name: 'settings-proxies',

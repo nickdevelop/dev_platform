@@ -11,8 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AgentSettings from '../features/engines/AgentSettingsView.vue'
+import AgentsSidebar from '../features/engines/AgentsSidebar.vue'
 import { useAuthStore } from '../stores/auth'
 import { installTestCSRF } from './csrf-fixture'
 import { useAgentsStore } from '../stores/agents'
@@ -97,12 +99,21 @@ function stubFetch(extra: Record<string, unknown> = {}) {
   return calls
 }
 
-async function mountView() {
+async function mountView(section = 'pi') {
   const pinia = createPinia()
   setActivePinia(pinia)
   useAuthStore().$patch({ authenticated: true })
   installTestCSRF('csrf-1')
-  const wrapper = mount(AgentSettings, { global: { plugins: [pinia] } })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/agents/:section', component: { template: '<div />' } }],
+  })
+  await router.push(`/agents/${section}`)
+  await router.isReady()
+  const wrapper = mount(AgentSettings, {
+    props: { section },
+    global: { plugins: [pinia, router] },
+  })
   await flushPromises()
   return wrapper
 }
@@ -119,18 +130,17 @@ afterEach(() => vi.unstubAllGlobals())
 describe('AgentSettings', () => {
   it('shows an auto-detected path read-only and offers manual input when missing', async () => {
     stubFetch()
-    const wrapper = await mountView()
+    const piWrapper = await mountView('pi')
 
-    const piPath = wrapper.find('[data-agent-path-display="pi"]')
+    const piPath = piWrapper.find('[data-agent-path-display="pi"]')
     expect(piPath.text()).toContain('/usr/local/bin/pi')
-    expect(wrapper.find('[data-agent-path-input="pi"]').exists()).toBe(false)
+    expect(piWrapper.find('[data-agent-path-input="pi"]').exists()).toBe(false)
 
-    expect(wrapper.find('[data-agent-path-input="opencode-v2"]').exists()).toBe(true)
+    const ocWrapper = await mountView('opencode-v2')
+    expect(ocWrapper.find('[data-agent-path-input="opencode-v2"]').exists()).toBe(true)
   })
 
-  it('marks each tab dot by platform enablement, not by detection', async () => {
-    // pi is enabled but its binary is missing; opencode-v2 is detected but off.
-    // The dot must follow the enablement, so the two states must disagree.
+  it('marks each sidebar item dot by platform enablement, not by detection', async () => {
     stubFetch({
       'GET /agents': {
         agents: [
@@ -139,18 +149,28 @@ describe('AgentSettings', () => {
         ],
       },
     })
-    const wrapper = await mountView()
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useAuthStore().$patch({ authenticated: true })
+    installTestCSRF('csrf-1')
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/agents/:section', component: { template: '<div />' } }],
+    })
+    await router.push('/agents/pi')
+    await router.isReady()
+    const wrapper = mount(AgentsSidebar, { global: { plugins: [pinia, router] } })
+    await flushPromises()
 
-    const enabledDot = wrapper.find('[data-test="agent-tab-pi"] span[title="已启用"]')
+    const enabledDot = wrapper.find('[data-test="agents-link-pi"] span[title="已启用"]')
     expect(enabledDot.exists()).toBe(true)
-    expect(enabledDot.classes()).toContain('bg-emerald-500')
+    expect(enabledDot.classes()).toContain('is-enabled')
 
-    const disabledDot = wrapper.find('[data-test="agent-tab-opencode-v2"] span[title="未启用"]')
+    const disabledDot = wrapper.find('[data-test="agents-link-opencode-v2"] span[title="未启用"]')
     expect(disabledDot.exists()).toBe(true)
-    expect(disabledDot.classes()).toContain('bg-slate-300')
+    expect(disabledDot.classes()).toContain('is-disabled')
 
-    // Detection stays in the card body, never on the tab.
-    expect(wrapper.find('[data-test="agent-tab-pi"]').text()).not.toContain('检测到')
+    expect(wrapper.find('[data-test="agents-link-pi"]').text()).not.toContain('检测到')
   })
 
   it('runs a detection and reports the version once through ElMessage', async () => {
@@ -166,7 +186,7 @@ describe('AgentSettings', () => {
 
   it('toggles platform enablement', async () => {
     const calls = stubFetch()
-    const wrapper = await mountView()
+    const wrapper = await mountView('opencode-v2')
 
     await wrapper.find('[data-agent-enabled="opencode-v2"] input').setValue(true)
     await flushPromises()
@@ -190,7 +210,7 @@ describe('AgentSettings diagnostics and models', () => {
       },
     }
     const calls = stubFetch({ 'GET /agent-backends/diagnostics': { diagnostics: [report] } })
-    const wrapper = await mountView()
+    const wrapper = await mountView('opencode-v2')
 
     // Entering the page must never touch the backends: no startup diagnostics
     // are collected without an explicit request.
@@ -223,7 +243,7 @@ describe('AgentSettings diagnostics and models', () => {
         updatedAt: '2026-10-23T12:30:00Z',
       },
     })
-    const wrapper = await mountView()
+    const wrapper = await mountView('opencode-v2')
 
     const block = wrapper.find('[data-test="agent-models-opencode-v2"]')
     expect(block.exists()).toBe(true)
@@ -251,7 +271,7 @@ describe('AgentSettings diagnostics and models', () => {
         updatedAt: '2026-10-23T12:00:00Z',
       },
     })
-    const wrapper = await mountView()
+    const wrapper = await mountView('opencode-v2')
 
     const block = wrapper.find('[data-test="agent-models-opencode-v2"]')
     // The row order is visible through the per-row switch hooks.
@@ -283,7 +303,7 @@ describe('AgentSettings diagnostics and models', () => {
         updatedAt: '2026-10-23T12:00:00Z',
       },
     })
-    const wrapper = await mountView()
+    const wrapper = await mountView('opencode-v2')
 
     await wrapper.find('[data-test="agent-models-clear-all-opencode-v2"]').trigger('click')
     await flushPromises()
@@ -314,7 +334,7 @@ describe('AgentSettings diagnostics and models', () => {
         updatedAt: '2026-10-23T12:00:00Z',
       },
     })
-    const wrapper = await mountView()
+    const wrapper = await mountView('opencode-v2')
 
     await wrapper.find('[data-test="agent-models-select-all-opencode-v2"]').trigger('click')
     await flushPromises()
@@ -349,7 +369,7 @@ describe('AgentSettings diagnostics and models', () => {
         enabled: false,
       },
     })
-    const wrapper = await mountView()
+    const wrapper = await mountView('opencode-v2')
 
     const toggle = wrapper.find('[data-agent-model-toggle="acme/gpt"]')
     expect(toggle.exists()).toBe(true)
@@ -401,7 +421,7 @@ function serviceStatus(overrides: Record<string, unknown> = {}) {
 // mounts first and then presses 「检测状态」 — the one path that may look.
 async function mountAndDetect(stub: Record<string, unknown> = {}) {
   const calls = stubFetch(stub)
-  const wrapper = await mountView()
+  const wrapper = await mountView('opencode-v2')
   await wrapper.find('[data-test="service-detect"]').trigger('click')
   await flushPromises()
   return { calls, wrapper }
@@ -410,7 +430,7 @@ async function mountAndDetect(stub: Record<string, unknown> = {}) {
 describe('AgentSettings service block', () => {
   it('never looks at a service on load', async () => {
     const calls = stubFetch({ 'GET /agent-services/opencode-v2': serviceStatus() })
-    const wrapper = await mountView()
+    const wrapper = await mountView('opencode-v2')
 
     expect(calls.some((c) => c.path.startsWith('/agent-services/'))).toBe(false)
     // And it says so instead of guessing a state for a process it never saw.
@@ -498,7 +518,7 @@ describe('AgentSettings service block', () => {
       'GET /agent-services/opencode-v2': serviceStatus(),
       'POST /agent-services/opencode-v2/start': { __status: 409, error: 'service_already_running' },
     })
-    const wrapper = await mountView()
+    const wrapper = await mountView('opencode-v2')
 
     // A running service leaves start disabled, so drive the refused case from
     // a stopped service whose start races another client's.
@@ -524,16 +544,7 @@ describe('AgentSettings service block', () => {
         idleTimeoutMinutes: 15,
       },
     })
-    const wrapper = await mountView()
-
-    // Tab labels exist for each agent
-    expect(wrapper.find('[data-test="agent-tab-opencode-v2"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="agent-tab-pi"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="agent-tab-deepseek"]').exists()).toBe(true)
-
-    // Switch to deepseek tab
-    await wrapper.find('[data-test="agent-tab-deepseek"]').trigger('click')
-    await flushPromises()
+    const wrapper = await mountView('deepseek')
 
     // DeepSeek card is visible and provides idle timeout controls
     const idleBlock = wrapper.find('[data-test="agent-idle-timeout-deepseek"]')
@@ -565,23 +576,16 @@ describe('AgentSettings service block', () => {
         updatedAt: '2026-11-02T10:05:00Z',
       },
     })
-    const wrapper = await mountView()
+    const wrapper = await mountView('general')
 
-    // 1. Check general tab exists and is selected by default
-    const generalTab = wrapper.find('[data-test="agent-tab-general"]')
-    expect(generalTab.exists()).toBe(true)
-    const activeItems = wrapper.findAll('.el-tabs__item.is-active')
-    expect(activeItems).toHaveLength(1)
-    expect(activeItems[0].text()).toContain('全局设置')
-
-    // 2. Check general settings card is rendered with initial prompt
+    // 1. Check general settings card is rendered with initial prompt
     const generalCard = wrapper.find('[data-test="agent-card-general"]')
     expect(generalCard.exists()).toBe(true)
     const promptInput = wrapper.find('[data-test="agent-general-prompt-input"]')
     expect(promptInput.exists()).toBe(true)
     expect((promptInput.element as HTMLTextAreaElement).value).toBe('# Initial Instructions\nAlways be helpful.')
 
-    // 3. Edit system prompt and save
+    // 2. Edit system prompt and save
     await promptInput.setValue('# Updated Instructions\nBe concise.')
     await wrapper.find('[data-test="save-agent-general"]').trigger('click')
     await flushPromises()
@@ -590,25 +594,11 @@ describe('AgentSettings service block', () => {
     expect(putCall).toBeDefined()
     expect(putCall?.body).toMatchObject({ systemPrompt: '# Updated Instructions\nBe concise.' })
     expect(messageSuccess).toHaveBeenCalledWith('全局系统提示词已成功保存并同步')
-
-    // 4. Switch to an agent tab and then switch back to general
-    await wrapper.find('[data-test="agent-tab-pi"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.findAll('.el-tabs__item.is-active')[0].text()).toContain('Pi Agent')
-
-    await generalTab.trigger('click')
-    await flushPromises()
-    expect(wrapper.findAll('.el-tabs__item.is-active')[0].text()).toContain('全局设置')
   })
 
-  it('switches to builtin tab and delegates max turn steps to coder engine', async () => {
+  it('delegates builtin max turn steps to coder engine', async () => {
     stubFetch()
-    const wrapper = await mountView()
-
-    // Tab label exists for builtin
-    expect(wrapper.find('[data-test="agent-tab-builtin"]').exists()).toBe(true)
-    await wrapper.find('[data-test="agent-tab-builtin"]').trigger('click')
-    await flushPromises()
+    const wrapper = await mountView('builtin')
 
     // Builtin max turn steps block is removed from AgentSettingsView and unified in CoderEngineView
     const stepsBlock = wrapper.find('[data-test="agent-max-turn-steps-builtin"]')
@@ -658,9 +648,7 @@ describe('AgentSettings service block', () => {
       return origFetch(input, init)
     }))
 
-    const wrapper = await mountView()
-    await wrapper.find('[data-test="agent-tab-pi"]').trigger('click')
-    await flushPromises()
+    const wrapper = await mountView('pi')
 
     const panel = wrapper.find('[data-test="agent-usage-panel-pi"]')
     expect(panel.exists()).toBe(true)
