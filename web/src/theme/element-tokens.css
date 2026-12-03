@@ -366,21 +366,47 @@ html .el-pagination.is-background .el-pager li.is-active {
    and an inherited custom property is taken from the nearest ancestor that sets
    it — a value declared on the root would never reach the thumb. Overriding a
    component-scoped variable therefore needs a selector that hits the *same*
-   element with higher specificity than the library's class rule. */
+   element with higher specificity than the library's class rule.
+
+   圆角只重指 `--el-border-radius-base` 这一个变量：库的算法是「外框 = base、选项与滑块
+   = base − 2px 内衬」，两个半径因此天然同心。平台的 `--radius` 是 3px，喂进这条减法只剩
+   1px —— 在 28px 的控件上就是直角。所以分段控件比 `--radius` 高一档（外 4px / 滑块 2px）：
+   它是全站唯一自带内衬轨道的控件，圆角得同时包住外框和那圈 2px 轨道。
+
+   容器**不画 border**：库里那 `--el-segmented-padding: 2px` 已经把选项垫在轨道里（滑块是
+   绝对定位、挂在 padding 之内的 group 上，四周天然露一圈轨道底色）。再套一圈边框就叠成
+   「边框 → 灰轨道 → 芯片内描边」三层同心环，看着像选中块外面又裹了一层背景色。 */
 html .el-segmented {
-  border: 1px solid var(--el-border-color);
-  background: var(--el-fill-color-light);
-  --el-segmented-item-selected-bg-color: var(--el-bg-color);
-  --el-segmented-item-selected-color: var(--el-text-color-primary);
-  --el-segmented-item-hover-bg-color: transparent;
-  --el-segmented-item-hover-color: var(--el-text-color-primary);
-  --el-segmented-item-active-bg-color: var(--el-fill-color);
+  --el-border-radius-base: calc(var(--radius) + 1px);
+  /* background: var(--el-fill-color-light); */
+  /* --el-segmented-item-selected-bg-color: var(--el-bg-color); */
+  /* --el-segmented-item-selected-color: var(--el-text-color-primary); */
+  /* --el-segmented-item-hover-bg-color: transparent; */
+  /* --el-segmented-item-hover-color: var(--el-text-color-primary); */
+  /* --el-segmented-item-active-bg-color: var(--el-fill-color); */
+  /* 密度桥（同上面的 button / select wrapper）：库把 `font-size` 钉成 14px，在尺寸类
+     上钉死 32 / 24 / 40 的 min-height，两者都不吃
+     `--el-component-size`——它因此站在 12px / 28px 的按钮旁边就大一圈。 */
+  /* min-height: var(--el-component-size); */
+  font-size: var(--el-font-size-base);
+}
+
+html .el-segmented--small {
+  /* small 档库还要往外框上再减 1px（`calc(base - 1px)`），补回来才不至于是直角。 */
+  --el-border-radius-base: calc(var(--radius) + 2px);
+  min-height: var(--el-component-size-small);
+  font-size: var(--el-font-size-base);
+}
+
+html .el-segmented--large {
+  min-height: var(--el-component-size-large);
+  font-size: var(--el-font-size-base);
 }
 
 html .el-segmented__item-selected {
   /* The thumb is a sibling of the options (it slides between them), not a child
      of the selected one, so the hairline hangs on the thumb itself. */
-  box-shadow: inset 0 0 0 1px var(--el-border-color-dark);
+  /* box-shadow: inset 0 0 0 1px var(--el-border-color-dark); */
 }
 
 

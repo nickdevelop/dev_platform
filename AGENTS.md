@@ -74,7 +74,11 @@
    字号阶梯：数据单元格继承 12px（不要写 `text-2xs` 自带小一档），表头 / 行内动作 / 表格内 chip 走 11px
    （chip **全平台只一档：16px 高含描边 / 11px 字 / 0 4px**，等于 12px 正文的行盒，不得大过它标注的词），
    下拉框与分页条统一 12px（库在 `.el-select__wrapper` 硬编码 14px，
-   由 token 层投影回 base）。
+   由 token 层投影回 base）；`el-segmented` 同一条桥（库在它身上硬编码 14px 与 32/24/40 的
+   min-height）。圆角的**唯一例外**也是 `el-segmented`：库的圆角是「外框 = base、滑块 = base − 2px
+   内衬轨道」的同心公式，3px 喂进去只剩 1px（直角），所以 token 层在组件自身重指
+   `--el-border-radius-base: calc(var(--radius) + 1px)`，且**不给容器画 border**（再加一圈边框会与
+   库自带的 2px 轨道、芯片内描边叠成三层同心环）；业务组件不得自己补圆角或加边框。
    表头 `font-weight: 600`。分格线只画三处：工具条与表格之间 `--color-border`、表头列之间
    `--color-border-strong`（最后一列不画）、数据行之间用库默认；**数据单元格不画竖线**。
 3b. **chip 双轨**：枚举分类值（角色类 / 流程类…）用 `class="entity-chip entity-chip--<值>"`，走与皮肤无关的固定

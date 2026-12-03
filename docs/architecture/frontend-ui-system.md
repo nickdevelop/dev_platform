@@ -60,7 +60,7 @@
 - 禁止引入 `theme-chalk/dark/css-vars.css`；
 - 禁止把 `--el-*` 当布局工具用（间距、宽度、排版仍走 Tailwind 原子类与平台 token）。
 
-已验证的坑（不要重复踩）：`--el-border-color-strong` **不存在**，只有 `-dark / -darker`；`el-button` 的高度、`el-select__wrapper` 的 min-height、`el-form-item__label` 的 40px 是硬编码常量，不吃 `--el-component-size`；`el-segmented` 的滑块（`.el-segmented__item-selected`）是选项的**兄弟节点**而非子节点。`theme-tokens.spec.ts` 会在源码层拦截未定义变量。
+已验证的坑（不要重复踩）：`--el-border-color-strong` **不存在**，只有 `-dark / -darker`；`el-button` 的高度、`el-select__wrapper` 的 min-height、`el-form-item__label` 的 40px 是硬编码常量，不吃 `--el-component-size`；`el-segmented` 的滑块（`.el-segmented__item-selected`）是选项的**兄弟节点**而非子节点，且它把 `font-size` 钉成 14px、在尺寸类上钉死 min-height（同样不进 `--el-component-size`，已随 density bridge 一起桥接），它的圆角不是常量而是**内缩公式**（外框 = `--el-border-radius-base`，选项与滑块 = 该值 − 2px 内衬）——把平台 `--radius`（3px）直接喂进去会算出 1px 滑块，视觉上就是直角。`theme-tokens.spec.ts` 会在源码层拦截未定义变量。
 
 ---
 
@@ -76,7 +76,7 @@
 
 - 常规密度：**表格行内操作**用 `size="small"`（命中区由 token 层收在 24px 档）；**列表页工具条**（`ListToolbar` 及其 `#actions` / `#filters` 插槽里的控件）走 default 28px，**不写 `size`**；弹窗 / 抽屉里的独立表单同样是 default。一行工具条上出现 24 与 28 两种高度即违规。
 - 禁止在业务组件里写 `height`、`padding` 去"微调"某个控件的高度——需要改高度就改 density bridge。
-- 圆角：`--el-border-radius-base` = `--radius` = 3px；`round` 保留全圆（只服务于开关与状态小胶囊，符合 v1 的唯一例外）。
+- 圆角：`--el-border-radius-base` = `--radius` = 3px；`round` 保留全圆（只服务于开关与状态小胶囊，符合 v1 的唯一例外）。**唯一的例外是 `el-segmented`**：它是全站唯一自带 2px 内衬轨道的控件，库的圆角走「外框 = base、滑块 = base − 2px」的同心公式，3px 喂进去只剩 1px 滑块（直角），所以 token 层在组件自身上重指 `--el-border-radius-base: calc(var(--radius) + 1px)`（外 4px / 滑块 2px；small 档库再减 1px，补成 `+ 2px`）。**不要在页面里给分段控件补圆角。**
 - 阴影：只有脱离文档流的部件（dialog / message-box / dropdown / popover / message）允许边界阴影，形式固定为 `0 0 0 1px 边线 + 短距投影`；表格、表单、卡片一律纯平。
 - 动效：`--el-transition-duration` = 0.12s，且 `--el-transition-all` 已被重写为显式属性列表（库默认动 `all`，会连带宽与高度）。**注意 `.el-button` 硬编码 `transition: all .1s`、不读该变量**，token 层为它另写了具名列表；实心按钮 hover 上浮 1px、按下回位（`prefers-reduced-motion: reduce` 下关闭），文字链与 `text` 按钮不参与位移（它们坐在 34px 行高里，位移会被读成抖动）。
 - 数字：表格、分页、下拉选项一律 `font-variant-numeric: tabular-nums`（token 层）；库不带这个属性，缺了它日期与计数会在行间跳动。
@@ -194,7 +194,7 @@
 | 可搜索下拉（主副文本 + 命中高亮） | **`shared/components/SearchableSelect.vue`**（包 `el-select`） | 这一套的四条契约全部进组件，业务侧只递 `options: SelectOption[]`：库的默认过滤**只比对 `label`**，而项目路径 / 工作树路径 / 服务名 / 提示词描述都挂在次级说明上，所以自己接管过滤与高亮（一条查询串同时喂两边，状态在 `shared/composables/useSearchableOptions.ts`）；两行与宽度契约靠组件内固定的 `fit-input-width` + `popper-class="entity-option-popper"`；无匹配只读 `no-data-text`（选项由组件直接不渲染，库的 `noMatchText` 分支走不到）；键盘 ↑↓ / Enter / Esc 与 `default-first-option` 是库自带能力，不要自写。**其余属性一律透传给 `el-select`**（`clearable` / `allow-create` / `:loading` / `size` / `data-test`…），单根组件自动落到它的根节点；`monoLabel` / `monoSub` 按语料给等宽字：标识符在主标题上（commit hash / 分支名）开前者，标识符挂在次级说明上（项目路径 / 工作树路径）开后者；`labelOnly` 让收起态只回显主标题（浮层仍就是两行，给回显位置窄、而次级说明在「已选中」上没增量信息的场合，默认 false）；选项里带分类 chip 的填 `SelectOption.tag` + `SelectOption.kind`（分类轨见下一节）。**不要再在页面里手搭 `filter-method` + `#label` 槽** |
 | 模型选择的目录 | **`shared/utils/modelOptions.ts`**（纯函数，不碰 store） | 模型下拉的两行文案与筛选口径只有一份：主标题 = 模型名（无名退回模型 id），次级说明 = 归属（服务目录里是服务名，引擎自带目录里是 provider），参与入选的条件是「可用且支持文本」。取值口径两个：`modelOptionsById` 落 `ModelDto.id`（助手 `defaultModelId` / 渠道 `modelId`），`modelOptionsByModelId` 落 `modelId` 字符串（员工 `model` / 团队 `orchestratorModel`），引擎自带目录用 `modelSelectOption(value, model, provider)` 拼同一种两行。**不要在页面里再自己展开 `services × models`** |
 | 下拉的宽度 | 弹窗/抽屉字段列内跟随字段列；工具条里的独立下拉固定 **180px**；侧栏等一行摆不下固定宽度的地方 `flex-1` | 字段列里用 `w-full` 加该弹窗既有的 `max-w-md` / `max-w-sm` 节奏，**同一张表单的同类下拉必须同宽**（不在此之外再造第四种宽度）；工具条里的短标识下拉（分支 / 模型）固定 180px；`fit-input-width` 已把浮层锁在触发器宽度，触发器多宽面板就多宽 |
-| 二选一/来源切换 | `el-radio-group`；多段筛选器用 `el-segmented` | 分段选中态是**贴边细线芯片**，不是主色实心块 |
+| 二选一/来源切换 | `el-radio-group`；多段筛选器用 `el-segmented` | 分段选中态是**贴边细线芯片**，不是主色实心块。**容器不画 `border`**：库已用 `--el-segmented-padding: 2px` 把选项垫在轨道里（滑块绝对定位、挂在 padding 内的 group 上，四周天然露一圈轨道底色），再加一圈边框就叠成「边框 → 轨道 → 芯片内描边」三层同心环，读起来像选中块外面又裹了一层背景。字号与高度随 density bridge 收到 12px / 28px（small 24px） |
 | 开关 | `el-switch` | 取代 `sr-only peer` 自绘开关 |
 | 多选（候选集小） | `el-checkbox-group` | 卡片式勾选（如团队编制专家）用 `el-checkbox` 包卡片，勾选后回显主面板 |
 | 布尔徽标/状态 | `el-tag`（`size="small"`） | 颜色预算仍受 v1 的 3% 约束；chip 的盒子由 token 层统一收到 **11px / 16px 高（含描边）/ 0 4px**，不得超过所在文本的行盒（见 §四 字阶表）；**枚举分类不能用 `type` 上色，见下一节 chip 双轨** |
