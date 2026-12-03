@@ -104,6 +104,8 @@ type ChatGroup struct {
 	ShowInFloat         bool      `json:"showInFloat"`
 	EnablePlatformTools bool      `json:"enablePlatformTools"`
 	MaxToolSteps        int       `json:"maxToolSteps"`
+	EnableMCP           bool      `json:"enableMcp"`
+	EnabledMCPServers   []string  `json:"enabledMcpServers"`
 	SystemKey           string    `json:"systemKey,omitempty"`
 	CreatedAt           time.Time `json:"createdAt"`
 	UpdatedAt           time.Time `json:"updatedAt"`
@@ -213,6 +215,8 @@ type CreateGroupInput struct {
 	ShowInFloat         bool
 	EnablePlatformTools bool
 	MaxToolSteps        int
+	EnableMCP           bool
+	EnabledMCPServers   []string
 }
 
 // UpdateGroupInput is the body of PUT /chat-groups/{id}.
@@ -225,6 +229,8 @@ type UpdateGroupInput struct {
 	ShowInFloat         bool
 	EnablePlatformTools bool
 	MaxToolSteps        int
+	EnableMCP           bool
+	EnabledMCPServers   []string
 }
 
 // Snapshot is the state a client needs to render a conversation from scratch.

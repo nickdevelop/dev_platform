@@ -218,9 +218,14 @@ export const useChatsStore = defineStore('chats', {
       return this.updateGroup(id, {
         name,
         defaultModelId: existing?.defaultModelId,
+        promptId: existing?.promptId,
         systemPrompt: existing?.systemPrompt,
         icon: existing?.icon,
         showInFloat: existing?.showInFloat,
+        enablePlatformTools: existing?.enablePlatformTools,
+        maxToolSteps: existing?.maxToolSteps,
+        enableMcp: existing?.enableMcp,
+        enabledMcpServers: existing?.enabledMcpServers,
       })
     },
 

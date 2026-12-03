@@ -80,24 +80,31 @@ func (s *Service) CreateChannel(ctx context.Context, input CreateChannelInput) (
 	if input.MaxReplyLength != nil && *input.MaxReplyLength > 0 {
 		maxReplyLength = *input.MaxReplyLength
 	}
+	enableMCP := false
+	if input.EnableMCP != nil {
+		enableMCP = *input.EnableMCP
+	}
+	mcpJSON := encodeServerList(input.EnabledMCPServers)
 
 	row := database.BotChannel{
-		Name:             name,
-		ChannelType:      chType,
-		Enabled:          false,
-		Status:           StatusUnconfigured,
-		TargetMode:       mode,
-		ModelID:          input.ModelID,
-		PromptID:         input.PromptID,
-		SystemPrompt:     strings.TrimSpace(input.SystemPrompt),
-		DefaultProjectID: input.DefaultProjectID,
-		WorktreeID:       input.WorktreeID,
-		DefaultBackend:   string(s.defaultAgentBackend),
-		AgentModel:       strings.TrimSpace(input.AgentModel),
-		ChatGroupID:      input.ChatGroupID,
-		TypingIndicator:  typingIndicator,
-		AutoNotify:       autoNotify,
-		MaxReplyLength:   maxReplyLength,
+		Name:              name,
+		ChannelType:       chType,
+		Enabled:           false,
+		Status:            StatusUnconfigured,
+		TargetMode:        mode,
+		ModelID:           input.ModelID,
+		PromptID:          input.PromptID,
+		SystemPrompt:      strings.TrimSpace(input.SystemPrompt),
+		DefaultProjectID:  input.DefaultProjectID,
+		WorktreeID:        input.WorktreeID,
+		DefaultBackend:    string(s.defaultAgentBackend),
+		AgentModel:        strings.TrimSpace(input.AgentModel),
+		ChatGroupID:       input.ChatGroupID,
+		TypingIndicator:   typingIndicator,
+		AutoNotify:        autoNotify,
+		MaxReplyLength:    maxReplyLength,
+		EnableMCP:         enableMCP,
+		EnabledMCPServers: mcpJSON,
 	}
 
 	if err := s.validateChannelBinding(&row); err != nil {
@@ -182,6 +189,12 @@ func (s *Service) UpdateChannel(ctx context.Context, id uint, input UpdateChanne
 	}
 	if input.MaxReplyLength != nil && *input.MaxReplyLength > 0 {
 		row.MaxReplyLength = *input.MaxReplyLength
+	}
+	if input.EnableMCP != nil {
+		row.EnableMCP = *input.EnableMCP
+	}
+	if input.EnabledMCPServers != nil {
+		row.EnabledMCPServers = encodeServerList(input.EnabledMCPServers)
 	}
 	if row.TargetMode == TargetModeAgent && row.DefaultBackend == "" {
 		row.DefaultBackend = string(s.defaultAgentBackend)

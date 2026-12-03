@@ -90,3 +90,44 @@
 .entity-chip--model-embedding {
   --chip-hue: var(--cat-hue-2); /* 青绿 · Embedding */
 }
+
+/* 记忆作用域 / 分类 / 来源 & MCP 传输协议（同一视图内区分不同维度语义） */
+.entity-chip--scope-global {
+  --chip-hue: var(--cat-hue-1); /* 靛蓝 · 全局记忆 */
+}
+
+.entity-chip--scope-project {
+  --chip-hue: var(--cat-hue-4); /* 青色 · 项目记忆 */
+}
+
+.entity-chip--cat-preference {
+  --chip-hue: var(--cat-hue-5); /* 紫 · 偏好 */
+}
+
+.entity-chip--cat-fact {
+  --chip-hue: var(--cat-hue-2); /* 绿 · 事实 */
+}
+
+.entity-chip--cat-decision {
+  --chip-hue: var(--cat-hue-3); /* 琥珀 · 决策 */
+}
+
+.entity-chip--cat-experience {
+  --chip-hue: var(--cat-hue-6); /* 橄榄 · 经验 */
+}
+
+.entity-chip--transport-stdio {
+  --chip-hue: var(--cat-hue-3); /* 琥珀 · Stdio */
+}
+
+.entity-chip--transport-http {
+  --chip-hue: var(--cat-hue-4); /* 青色 · Streamable HTTP */
+}
+
+.entity-chip--mcp-internal {
+  --chip-hue: var(--cat-hue-5); /* 紫 · 平台内置能力 */
+}
+
+.entity-chip--mcp-external {
+  --chip-hue: var(--cat-hue-1); /* 靛蓝 · 外部 MCP */
+}

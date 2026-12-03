@@ -11,6 +11,7 @@ import type {
   UpdateBotChannelInput,
 } from '../../../api/bot'
 import EntityFormDialog from '../../../shared/components/EntityFormDialog.vue'
+import McpServerChecklist from '../../../shared/components/McpServerChecklist.vue'
 import SearchableSelect from '../../../shared/components/SearchableSelect.vue'
 import type { SelectOption } from '../../../shared/composables/useSearchableOptions'
 import { modelOptionsById, modelSelectOption } from '../../../shared/utils/modelOptions'
@@ -60,6 +61,8 @@ const form = reactive({
   typingIndicator: true,
   autoNotify: true,
   maxReplyLength: 2000,
+  enableMcp: false,
+  enabledMcpServers: [] as string[],
 })
 
 const targetModeOptions = [
@@ -190,6 +193,8 @@ function syncFromProps() {
     form.typingIndicator = props.channel.typingIndicator ?? true
     form.autoNotify = props.channel.autoNotify ?? true
     form.maxReplyLength = props.channel.maxReplyLength || 2000
+    form.enableMcp = props.channel.enableMcp ?? false
+    form.enabledMcpServers = [...(props.channel.enabledMcpServers ?? [])]
   } else {
     form.name = '微信消息渠道'
     form.channelType = props.descriptors[0]?.type || 'wechat'
@@ -204,6 +209,8 @@ function syncFromProps() {
     form.typingIndicator = true
     form.autoNotify = true
     form.maxReplyLength = 2000
+    form.enableMcp = false
+    form.enabledMcpServers = []
   }
 }
 
@@ -270,6 +277,8 @@ async function submit() {
       typingIndicator: form.typingIndicator,
       autoNotify: form.autoNotify,
       maxReplyLength: form.maxReplyLength,
+      enableMcp: form.enableMcp,
+      enabledMcpServers: form.enableMcp ? [...form.enabledMcpServers] : [],
     }
     emit('save', payload)
   } else {
@@ -293,6 +302,8 @@ async function submit() {
       typingIndicator: form.typingIndicator,
       autoNotify: form.autoNotify,
       maxReplyLength: form.maxReplyLength,
+      enableMcp: form.enableMcp,
+      enabledMcpServers: form.enableMcp ? [...form.enabledMcpServers] : [],
     }
     emit('save', payload)
   }
@@ -486,6 +497,14 @@ async function submit() {
               controls-position="right"
             />
           </el-form-item>
+        </div>
+        <div class="entity-switch-list mt-3">
+          <McpServerChecklist
+            v-model:enabled="form.enableMcp"
+            v-model:selected="form.enabledMcpServers"
+            desc="开启后该渠道可覆盖所绑定助手或编码会话的 MCP 工具列表（启用即按勾选过滤）"
+            data-test-prefix="channel-mcp"
+          />
         </div>
       </section>
     </el-form>

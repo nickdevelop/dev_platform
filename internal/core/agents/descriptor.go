@@ -67,6 +67,9 @@ type BackendDescriptor struct {
 	// SupportsUsage reports whether the backend supports querying quota and
 	// usage statistics (e.g. via an implementation of UsageReporter).
 	SupportsUsage bool
+	// SupportsMCP reports whether the backend supports external MCP servers
+	// (either embedded directly by the platform or synchronized via MCPConfigSyncer).
+	SupportsMCP bool
 	// PermissionModes lists the tool permission modes a backend supports
 	// when the operator can choose how tool calls are approved (for example
 	// builtin's "confirm" and "auto"). Empty means the backend has no

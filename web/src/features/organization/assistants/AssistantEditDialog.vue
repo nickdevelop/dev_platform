@@ -7,6 +7,7 @@ import { useChatsStore } from '../../../stores/chats'
 import { useModelsStore } from '../../../stores/models'
 import { usePromptsStore } from '../../../stores/prompts'
 import EntityFormDialog from '../../../shared/components/EntityFormDialog.vue'
+import McpServerChecklist from '../../../shared/components/McpServerChecklist.vue'
 import SearchableSelect from '../../../shared/components/SearchableSelect.vue'
 import type { SelectOption } from '../../../shared/composables/useSearchableOptions'
 import { modelOptionsById } from '../../../shared/utils/modelOptions'
@@ -43,6 +44,8 @@ const form = reactive({
   showInFloat: false,
   enablePlatformTools: false,
   maxToolSteps: 10,
+  enableMcp: false,
+  enabledMcpServers: [] as string[],
 })
 
 const isEdit = computed(() => !!props.assistant)
@@ -90,6 +93,8 @@ function initForm() {
     form.showInFloat = !!props.assistant.showInFloat
     form.enablePlatformTools = !!props.assistant.enablePlatformTools
     form.maxToolSteps = props.assistant.maxToolSteps || 10
+    form.enableMcp = !!props.assistant.enableMcp
+    form.enabledMcpServers = [...(props.assistant.enabledMcpServers ?? [])]
     if (props.assistant.promptId && props.assistant.promptId > 0) {
       form.promptSource = 'prompt'
       form.promptId = props.assistant.promptId
@@ -107,6 +112,8 @@ function initForm() {
   form.showInFloat = false
   form.enablePlatformTools = false
   form.maxToolSteps = 10
+  form.enableMcp = false
+  form.enabledMcpServers = []
   form.systemPrompt = ''
   const roles = (promptsStore.prompts || []).filter((p) => p.type === 'role')
   if (roles.length > 0) {
@@ -160,6 +167,8 @@ async function handleSubmit() {
     showInFloat: form.showInFloat,
     enablePlatformTools: form.enablePlatformTools,
     maxToolSteps: form.enablePlatformTools ? Number(form.maxToolSteps) || 10 : undefined,
+    enableMcp: form.enableMcp,
+    enabledMcpServers: form.enableMcp ? [...form.enabledMcpServers] : [],
   }
 
   try {
@@ -336,6 +345,12 @@ async function handleSubmit() {
               <el-switch v-model="form.enablePlatformTools" />
             </div>
           </div>
+
+          <McpServerChecklist
+            v-model:enabled="form.enableMcp"
+            v-model:selected="form.enabledMcpServers"
+            data-test-prefix="assistant-mcp"
+          />
         </div>
       </section>
     </el-form>

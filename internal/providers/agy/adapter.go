@@ -58,6 +58,8 @@ type Options struct {
 	ListModelsOverride func(ctx context.Context, directory string) ([]agents.ModelInfo, error)
 	// GetUsageOverride overrides `agy -p /usage` execution for testing.
 	GetUsageOverride func(ctx context.Context) (*agents.UsageReport, error)
+	// MCPCommandOverride overrides `agy mcp ...` CLI execution for testing.
+	MCPCommandOverride func(ctx context.Context, args ...string) (string, error)
 }
 
 // Adapter implements agents.AgentAdapter for Google Antigravity CLI via ACP.
@@ -74,6 +76,7 @@ type Adapter struct {
 	newID              func() (string, error)
 	listModelsOverride func(ctx context.Context, directory string) ([]agents.ModelInfo, error)
 	getUsageOverride   func(ctx context.Context) (*agents.UsageReport, error)
+	mcpCommandOverride func(ctx context.Context, args ...string) (string, error)
 
 	mu        sync.Mutex
 	usageMu   sync.Mutex
@@ -105,6 +108,7 @@ func New(options Options) *Adapter {
 		now:                options.Now,
 		listModelsOverride: options.ListModelsOverride,
 		getUsageOverride:   options.GetUsageOverride,
+		mcpCommandOverride: options.MCPCommandOverride,
 		instances:          make(map[string]*instance),
 		sessions:           make(map[sessionKey]*sessionState),
 	}

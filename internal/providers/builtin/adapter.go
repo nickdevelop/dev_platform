@@ -3,6 +3,7 @@ package builtin
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -48,12 +49,36 @@ type Options struct {
 	// ResolveMaxTurnSteps reports the configured per-turn tool-step budget dynamically
 	// for every turn. 0 means use default, < 0 means unlimited, > 0 specifies the limit.
 	ResolveMaxTurnSteps func() int
+	// ExternalTools mounts platform-managed MCP tools (built-in memory + external MCPs).
+	ExternalTools ExternalToolProvider
+	// TurnMemoryHook provides automatic memory recall and post-turn extraction.
+	TurnMemoryHook TurnMemoryHook
 	// HTTPClient overrides the completer's client; a nil value uses one
 	// without an overall timeout (streaming turns can run for minutes).
 	HTTPClient *http.Client
 	// Now and NewID are test seams.
 	Now   func() time.Time
 	NewID func() (string, error)
+}
+
+// ExternalToolDef describes a dynamically mounted MCP/platform tool for the builtin agent.
+type ExternalToolDef struct {
+	Name            string
+	Description     string
+	Parameters      json.RawMessage
+	RequireApproval bool
+}
+
+// ExternalToolProvider lists and executes dynamically mounted MCP/platform tools.
+type ExternalToolProvider interface {
+	ListTools(ctx context.Context) ([]ExternalToolDef, error)
+	CallTool(ctx context.Context, directory, sessionID, name, argsJSON string) (string, error)
+}
+
+// TurnMemoryHook injects automatic memory recall and extracts turn memories asynchronously.
+type TurnMemoryHook interface {
+	RecallContext(ctx context.Context, directory, query string) (string, error)
+	OnTurnCompleted(directory, sessionID, userText, assistantText string)
 }
 
 // permissionPending is one approval the adapter is waiting on. The channel is
@@ -107,10 +132,12 @@ type Adapter struct {
 	prompts      *promptAssembler
 	prompt       func(ctx context.Context) (string, error)
 	permMode     func() string
-	maxSteps     int
-	resolveSteps func() int
-	registry     *tools.Registry
-	completions  *completer
+	maxSteps      int
+	resolveSteps  func() int
+	registry      *tools.Registry
+	externalTools ExternalToolProvider
+	memoryHook    TurnMemoryHook
+	completions   *completer
 	now          func() time.Time
 	newID        func() (string, error)
 
@@ -140,10 +167,12 @@ func New(options Options) *Adapter {
 		dataDir:      options.DataDir,
 		prompt:       options.AgentGlobalPrompt,
 		permMode:     options.PermissionMode,
-		maxSteps:     options.MaxTurnSteps,
-		resolveSteps: options.ResolveMaxTurnSteps,
-		registry:     tools.NewRegistry(),
-		completions:  &completer{client: options.HTTPClient},
+		maxSteps:      options.MaxTurnSteps,
+		resolveSteps:  options.ResolveMaxTurnSteps,
+		registry:      tools.NewRegistry(),
+		externalTools: options.ExternalTools,
+		memoryHook:    options.TurnMemoryHook,
+		completions:   &completer{client: options.HTTPClient},
 		now:          options.Now,
 		newID:        options.NewID,
 		instances:    make(map[string]*instance),

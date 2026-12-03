@@ -574,6 +574,13 @@ func usageOutput(usage *Usage) int {
 }
 
 func chatGroupFromRow(row database.ChatGroup) ChatGroup {
+	var mcpServers []string
+	if row.EnabledMCPServers != "" {
+		_ = json.Unmarshal([]byte(row.EnabledMCPServers), &mcpServers)
+	}
+	if mcpServers == nil {
+		mcpServers = []string{}
+	}
 	group := ChatGroup{
 		ID:                  row.ID,
 		Name:                row.Name,
@@ -584,6 +591,8 @@ func chatGroupFromRow(row database.ChatGroup) ChatGroup {
 		ShowInFloat:         row.ShowInFloat,
 		EnablePlatformTools: row.EnablePlatformTools,
 		MaxToolSteps:        row.MaxToolSteps,
+		EnableMCP:           row.EnableMCP,
+		EnabledMCPServers:   mcpServers,
 		CreatedAt:           row.CreatedAt,
 		UpdatedAt:           row.UpdatedAt,
 	}
@@ -594,6 +603,12 @@ func chatGroupFromRow(row database.ChatGroup) ChatGroup {
 }
 
 func chatGroupToRow(group ChatGroup) database.ChatGroup {
+	mcpJSON := ""
+	if len(group.EnabledMCPServers) > 0 {
+		if encoded, err := json.Marshal(group.EnabledMCPServers); err == nil {
+			mcpJSON = string(encoded)
+		}
+	}
 	row := database.ChatGroup{
 		ID:                  group.ID,
 		Name:                group.Name,
@@ -604,6 +619,8 @@ func chatGroupToRow(group ChatGroup) database.ChatGroup {
 		ShowInFloat:         group.ShowInFloat,
 		EnablePlatformTools: group.EnablePlatformTools,
 		MaxToolSteps:        group.MaxToolSteps,
+		EnableMCP:           group.EnableMCP,
+		EnabledMCPServers:   mcpJSON,
 	}
 	if group.SystemKey != "" {
 		key := group.SystemKey

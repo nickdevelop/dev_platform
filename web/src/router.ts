@@ -21,6 +21,7 @@ import AssistantEngineView from './features/engines/AssistantEngineView.vue'
 import CoderEngineView from './features/engines/CoderEngineView.vue'
 import OrchestratorEngineView from './features/engines/OrchestratorEngineView.vue'
 import AgentSettingsView from './features/engines/AgentSettingsView.vue'
+import McpSettingsView from './features/engines/McpSettingsView.vue'
 import AppearanceSettings from './features/settings/AppearanceSettings.vue'
 import OrgPromptsView from './features/organization/prompts/OrgPromptsView.vue'
 import ModelSettings from './features/settings/ModelSettings.vue'
@@ -29,6 +30,7 @@ import AssistantListView from './features/organization/assistants/AssistantListV
 import EmployeeListView from './features/organization/employees/EmployeeListView.vue'
 import TeamListView from './features/organization/teams/TeamListView.vue'
 import ChannelListView from './features/organization/channels/ChannelListView.vue'
+import MemoryListView from './features/organization/memories/MemoryListView.vue'
 import TasksView from './features/tasks/TasksView.vue'
 import ProxySettings from './features/settings/ProxySettings.vue'
 import ConnectionSettings from './features/settings/ConnectionSettings.vue'
@@ -111,6 +113,15 @@ export function createAppRouter() {
                 path: 'channels/:channelId',
                 redirect: (route) => ({ name: 'org-channels', query: { edit: route.params.channelId } }),
               },
+              { path: 'memories', name: 'org-memories', component: MemoryListView },
+              {
+                path: 'memories/new',
+                redirect: { name: 'org-memories', query: { action: 'new' } },
+              },
+              {
+                path: 'memories/:memoryId',
+                redirect: (route) => ({ name: 'org-memories', query: { edit: route.params.memoryId } }),
+              },
             ],
           },
           {
@@ -125,6 +136,7 @@ export function createAppRouter() {
               { path: 'orchestrator', name: 'engines-orchestrator', component: OrchestratorEngineView },
               { path: 'bot', redirect: { name: 'org-channels' } },
               { path: 'agents', name: 'engines-agents', component: AgentSettingsView },
+              { path: 'mcp', name: 'engines-mcp', component: McpSettingsView },
               { path: 'core', redirect: { name: 'engines-assistant' } },
             ],
           },

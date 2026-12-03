@@ -24,6 +24,8 @@ import (
 	"devplatform/internal/app/events"
 	"devplatform/internal/app/groups"
 	"devplatform/internal/app/instances"
+	"devplatform/internal/app/mcp"
+	"devplatform/internal/app/memory"
 	"devplatform/internal/app/modelconfig"
 	"devplatform/internal/app/projects"
 	"devplatform/internal/app/prompts"
@@ -84,6 +86,10 @@ func newFullDependencies(t *testing.T) Dependencies {
 	groupSvc := groups.NewService(groupRepo)
 	groupSvc.SetSessionIndexer(sessionSvc)
 	agentDataSvc := agentdata.NewService(db)
+	memorySvc := memory.NewService(db)
+	t.Cleanup(memorySvc.Close)
+	mcpSvc := mcp.NewService(db, nil)
+	t.Cleanup(mcpSvc.Close)
 	botSvc := bot.NewService(
 		bot.NewRepository(db),
 		channels.NewRegistry(),
@@ -121,6 +127,8 @@ func newFullDependencies(t *testing.T) Dependencies {
 		Proxy:         proxy.NewService(proxy.NewRepository(db)),
 		AgentData:     agentDataSvc,
 		Bot:           botSvc,
+		Memory:        memorySvc,
+		MCP:           mcpSvc,
 	}
 
 	val := reflect.ValueOf(deps)

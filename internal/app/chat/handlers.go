@@ -112,14 +112,16 @@ type updateRequest struct {
 }
 
 type groupRequest struct {
-	Name                string `json:"name"`
-	DefaultModelID      uint   `json:"defaultModelId"`
-	PromptID            uint   `json:"promptId"`
-	SystemPrompt        string `json:"systemPrompt"`
-	Icon                string `json:"icon"`
-	ShowInFloat         bool   `json:"showInFloat"`
-	EnablePlatformTools bool   `json:"enablePlatformTools"`
-	MaxToolSteps        int    `json:"maxToolSteps"`
+	Name                string   `json:"name"`
+	DefaultModelID      uint     `json:"defaultModelId"`
+	PromptID            uint     `json:"promptId"`
+	SystemPrompt        string   `json:"systemPrompt"`
+	Icon                string   `json:"icon"`
+	ShowInFloat         bool     `json:"showInFloat"`
+	EnablePlatformTools bool     `json:"enablePlatformTools"`
+	MaxToolSteps        int      `json:"maxToolSteps"`
+	EnableMCP           bool     `json:"enableMcp"`
+	EnabledMCPServers   []string `json:"enabledMcpServers"`
 }
 
 type groupListResponse struct {
@@ -362,6 +364,8 @@ func (s *Service) handleCreateGroup(c *gin.Context) {
 		ShowInFloat:         req.ShowInFloat,
 		EnablePlatformTools: req.EnablePlatformTools,
 		MaxToolSteps:        req.MaxToolSteps,
+		EnableMCP:           req.EnableMCP,
+		EnabledMCPServers:   req.EnabledMCPServers,
 	})
 	if err != nil {
 		respondServiceError(c, err)
@@ -389,6 +393,8 @@ func (s *Service) handleUpdateGroup(c *gin.Context) {
 		ShowInFloat:         req.ShowInFloat,
 		EnablePlatformTools: req.EnablePlatformTools,
 		MaxToolSteps:        req.MaxToolSteps,
+		EnableMCP:           req.EnableMCP,
+		EnabledMCPServers:   req.EnabledMCPServers,
 	})
 	if err != nil {
 		respondServiceError(c, err)

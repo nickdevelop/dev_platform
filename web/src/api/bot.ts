@@ -41,6 +41,8 @@ export interface BotChannel {
   typingIndicator: boolean
   autoNotify: boolean
   maxReplyLength: number
+  enableMcp?: boolean
+  enabledMcpServers?: string[]
   lastConnectedAt?: string
   createdAt: string
   updatedAt: string
@@ -60,6 +62,8 @@ export interface CreateBotChannelInput {
   typingIndicator?: boolean
   autoNotify?: boolean
   maxReplyLength?: number
+  enableMcp?: boolean
+  enabledMcpServers?: string[]
 }
 
 export interface UpdateBotChannelInput {
@@ -76,6 +80,8 @@ export interface UpdateBotChannelInput {
   typingIndicator?: boolean
   autoNotify?: boolean
   maxReplyLength?: number
+  enableMcp?: boolean
+  enabledMcpServers?: string[]
 }
 
 export interface QRLoginState {

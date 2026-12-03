@@ -147,6 +147,7 @@ func (pa *promptAssembler) workspaceBrief(projectDir string) string {
 			"- 修改文件前先用 read_file 读取目标文件，避免盲目覆盖；edit_file 的 old_string 必须精确且唯一。\n"+
 			"- 修改代码后按需运行项目自身的测试或构建命令验证。\n"+
 			"- 工具长输出会被截断，重要信息请分步获取。\n"+
+			"- 若已挂载 memory_search / memory_save 记忆工具，在涉及跨会话偏好、历史经验或架构约束时可主动检索或沉淀长期记忆。\n"+
 			"- 回复使用简体中文。",
 		projectDir, osArch, timeStr,
 	)

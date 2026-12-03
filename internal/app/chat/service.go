@@ -91,12 +91,42 @@ func WithDefaultMaxSteps(resolver func() int) Option {
 // the tool set, step budget, default model, context values and system prompt
 // for specific chats without introducing a dependency from chat onto that domain.
 type ToolPolicy struct {
-	Executor          ToolExecutor
-	MaxSteps          int
-	ExtraSystemPrompt string
-	ModelID           uint
-	DisableTools      bool
-	WrapContext       func(context.Context) context.Context
+	Executor           ToolExecutor
+	MaxSteps           int
+	ExtraSystemPrompt  string
+	ModelID            uint
+	DisableTools       bool
+	OverrideEnableMCP  *bool
+	OverrideMCPServers []string
+	WrapContext        func(context.Context) context.Context
+}
+
+// ToolScope describes which platform and MCP tools a chat turn is allowed to invoke.
+type ToolScope struct {
+	EnablePlatformTools bool
+	EnableMCP           bool
+	EnabledMCPServers   []string
+}
+
+// ScopedToolBuilder constructs a ToolExecutor scoped to the group/channel tool selection.
+type ScopedToolBuilder interface {
+	BuildExecutor(ctx context.Context, scope ToolScope, base ToolExecutor) ToolExecutor
+}
+
+// TurnMemoryHook provides automatic memory recall and post-turn extraction for pure chat.
+type TurnMemoryHook interface {
+	RecallContext(ctx context.Context, query string) (string, error)
+	OnTurnCompleted(chatID uint, userText, assistantText string)
+}
+
+// WithScopedToolBuilder injects a builder that merges platform tools and selected MCP tools.
+func WithScopedToolBuilder(builder ScopedToolBuilder) Option {
+	return func(s *Service) { s.scopedToolBuilder = builder }
+}
+
+// WithMemoryHook injects a memory recall/extraction hook for pure chat assistants.
+func WithMemoryHook(hook TurnMemoryHook) Option {
+	return func(s *Service) { s.memoryHook = hook }
 }
 
 // ToolPolicyResolver resolves an optional per-chat ToolPolicy.
@@ -116,6 +146,8 @@ type Service struct {
 	models             ModelResolver
 	completer          Completer
 	toolExecutor       ToolExecutor
+	scopedToolBuilder  ScopedToolBuilder
+	memoryHook         TurnMemoryHook
 	promptReader       PromptReader
 	defaultMaxSteps    func() int
 	toolPolicyResolver ToolPolicyResolver
@@ -843,7 +875,7 @@ func (s *Service) startGeneration(ctx context.Context, run *runState, chat Chat,
 }
 
 func (s *Service) runGeneration(ctx context.Context, run *runState, chat Chat, model modelconfig.ResolvedModel, firstUserText string) {
-	request, err := s.completionRequest(chat.ID, run.assistantID, model)
+	request, activeExecutor, scope, lastUserText, err := s.prepareGeneration(ctx, chat, run.assistantID, model)
 	if err != nil {
 		s.finishRun(run, chat, StatusFailed, OutcomeFailed, "generation_failed", err.Error(),
 			&runView{AssistantID: run.assistantID})
@@ -864,7 +896,6 @@ func (s *Service) runGeneration(ctx context.Context, run *runState, chat Chat, m
 		}
 	}
 
-	activeExecutor := s.toolExecutor
 	loopCtx := ctx
 	if s.toolPolicyResolver != nil {
 		if policy, ok := s.toolPolicyResolver(chat.ID); ok {
@@ -933,6 +964,9 @@ func (s *Service) runGeneration(ctx context.Context, run *runState, chat Chat, m
 	}
 	autoTitle := status == StatusComplete && firstUserText != "" && chat.Title == fallbackTitle(firstUserText)
 	s.finishRun(run, chat, status, outcome, code, detail, view)
+	if status == StatusComplete && s.memoryHook != nil && scopeHasMemory(scope) {
+		s.memoryHook.OnTurnCompleted(chat.ID, lastUserText, view.Text)
+	}
 	if autoTitle {
 		s.wg.Add(1)
 		go func() {
@@ -1005,21 +1039,29 @@ func (s *Service) finishRun(run *runState, chat Chat, status, outcome, code, det
 }
 
 func (s *Service) completionRequest(chatID, assistantID uint, model modelconfig.ResolvedModel) (CompletionRequest, error) {
-	chat, err := s.repo.GetChat(chatID)
+	req, _, _, _, err := s.prepareGeneration(context.Background(), Chat{ID: chatID}, assistantID, model)
+	return req, err
+}
+
+func (s *Service) prepareGeneration(ctx context.Context, chatRef Chat, assistantID uint, model modelconfig.ResolvedModel) (CompletionRequest, ToolExecutor, ToolScope, string, error) {
+	chat, err := s.repo.GetChat(chatRef.ID)
 	if err != nil {
-		return CompletionRequest{}, err
+		return CompletionRequest{}, nil, ToolScope{}, "", err
 	}
-	messages, err := s.repo.ListMessages(chatID)
+	messages, err := s.repo.ListMessages(chat.ID)
 	if err != nil {
-		return CompletionRequest{}, err
+		return CompletionRequest{}, nil, ToolScope{}, "", err
 	}
-	out := make([]CompletionMessage, 0, len(messages)+1)
-	systemPromptText := chat.SystemPrompt
-	if chat.PromptID > 0 && s.promptReader != nil {
-		if p, err := s.promptReader.Get(chat.PromptID); err == nil && strings.TrimSpace(p.Content) != "" {
-			systemPromptText = p.Content
+
+	var scope ToolScope
+	if chat.GroupID != 0 {
+		if group, gErr := s.repo.GetGroup(chat.GroupID); gErr == nil {
+			scope.EnablePlatformTools = group.EnablePlatformTools
+			scope.EnableMCP = group.EnableMCP
+			scope.EnabledMCPServers = append([]string(nil), group.EnabledMCPServers...)
 		}
 	}
+
 	var (
 		policy    ToolPolicy
 		hasPolicy bool
@@ -1027,11 +1069,43 @@ func (s *Service) completionRequest(chatID, assistantID uint, model modelconfig.
 	if s.toolPolicyResolver != nil {
 		policy, hasPolicy = s.toolPolicyResolver(chat.ID)
 	}
+	if hasPolicy {
+		if policy.DisableTools {
+			scope.EnablePlatformTools = false
+			scope.EnableMCP = false
+			scope.EnabledMCPServers = nil
+		} else if policy.OverrideEnableMCP != nil {
+			scope.EnableMCP = *policy.OverrideEnableMCP
+			scope.EnabledMCPServers = append([]string(nil), policy.OverrideMCPServers...)
+		}
+	}
+
+	lastUserText := ""
+	if lastUser, ok := lastUserMessage(messages); ok {
+		lastUserText = lastUser.Text
+	}
+
+	out := make([]CompletionMessage, 0, len(messages)+1)
+	systemPromptText := chat.SystemPrompt
+	if chat.PromptID > 0 && s.promptReader != nil {
+		if p, err := s.promptReader.Get(chat.PromptID); err == nil && strings.TrimSpace(p.Content) != "" {
+			systemPromptText = p.Content
+		}
+	}
 	if hasPolicy && strings.TrimSpace(policy.ExtraSystemPrompt) != "" {
 		if strings.TrimSpace(systemPromptText) == "" {
 			systemPromptText = strings.TrimSpace(policy.ExtraSystemPrompt)
 		} else {
 			systemPromptText = strings.TrimSpace(systemPromptText) + "\n\n" + strings.TrimSpace(policy.ExtraSystemPrompt)
+		}
+	}
+	if s.memoryHook != nil && scopeHasMemory(scope) && strings.TrimSpace(lastUserText) != "" {
+		if recalled, rErr := s.memoryHook.RecallContext(ctx, lastUserText); rErr == nil && strings.TrimSpace(recalled) != "" {
+			if strings.TrimSpace(systemPromptText) == "" {
+				systemPromptText = strings.TrimSpace(recalled)
+			} else {
+				systemPromptText = strings.TrimSpace(systemPromptText) + "\n\n" + strings.TrimSpace(recalled)
+			}
 		}
 	}
 	if strings.TrimSpace(systemPromptText) != "" {
@@ -1054,21 +1128,20 @@ func (s *Service) completionRequest(chatID, assistantID uint, model modelconfig.
 		}
 		out = append(out, CompletionMessage{Role: message.Role, Text: message.Text, Images: message.Images})
 	}
+
+	var activeExecutor ToolExecutor
+	if !(hasPolicy && policy.DisableTools) {
+		if hasPolicy && policy.Executor != nil {
+			activeExecutor = policy.Executor
+		} else if s.scopedToolBuilder != nil {
+			activeExecutor = s.scopedToolBuilder.BuildExecutor(ctx, scope, s.toolExecutor)
+		} else if scope.EnablePlatformTools && s.toolExecutor != nil {
+			activeExecutor = s.toolExecutor
+		}
+	}
 	var tools []ToolDefinition
-	if hasPolicy {
-		if !policy.DisableTools {
-			if policy.Executor != nil {
-				tools = policy.Executor.Definitions()
-			} else if s.toolExecutor != nil && chat.GroupID != 0 {
-				if group, err := s.repo.GetGroup(chat.GroupID); err == nil && group.EnablePlatformTools {
-					tools = s.toolExecutor.Definitions()
-				}
-			}
-		}
-	} else if s.toolExecutor != nil && chat.GroupID != 0 {
-		if group, err := s.repo.GetGroup(chat.GroupID); err == nil && group.EnablePlatformTools {
-			tools = s.toolExecutor.Definitions()
-		}
+	if activeExecutor != nil {
+		tools = activeExecutor.Definitions()
 	}
 	return CompletionRequest{
 		BaseURL:  model.BaseURL,
@@ -1076,7 +1149,19 @@ func (s *Service) completionRequest(chatID, assistantID uint, model modelconfig.
 		Model:    model.ModelID,
 		Messages: out,
 		Tools:    tools,
-	}, nil
+	}, activeExecutor, scope, lastUserText, nil
+}
+
+func scopeHasMemory(scope ToolScope) bool {
+	if !scope.EnableMCP {
+		return false
+	}
+	for _, slug := range scope.EnabledMCPServers {
+		if strings.TrimSpace(slug) == "memory" {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) generateTitle(chatID uint, source, fallback string) {
@@ -1341,6 +1426,8 @@ func (s *Service) CreateGroup(input CreateGroupInput) (ChatGroup, error) {
 		ShowInFloat:         input.ShowInFloat,
 		EnablePlatformTools: input.EnablePlatformTools,
 		MaxToolSteps:        maxSteps,
+		EnableMCP:           input.EnableMCP,
+		EnabledMCPServers:   normalizeServerList(input.EnabledMCPServers),
 	}
 	if err := s.repo.CreateGroup(&group); err != nil {
 		return ChatGroup{}, err
@@ -1378,10 +1465,29 @@ func (s *Service) UpdateGroup(id uint, input UpdateGroupInput) (ChatGroup, error
 	group.ShowInFloat = input.ShowInFloat
 	group.EnablePlatformTools = input.EnablePlatformTools
 	group.MaxToolSteps = maxSteps
+	group.EnableMCP = input.EnableMCP
+	group.EnabledMCPServers = normalizeServerList(input.EnabledMCPServers)
 	if err := s.repo.UpdateGroup(&group); err != nil {
 		return ChatGroup{}, err
 	}
 	return group, nil
+}
+
+func normalizeServerList(in []string) []string {
+	if len(in) == 0 {
+		return []string{}
+	}
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, item := range in {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" || seen[trimmed] {
+			continue
+		}
+		seen[trimmed] = true
+		out = append(out, trimmed)
+	}
+	return out
 }
 
 // DeleteGroup removes a chat group / assistant and all chats inside it.

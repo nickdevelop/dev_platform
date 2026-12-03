@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -224,32 +225,63 @@ func (s *Service) toDTO(row database.BotChannel) Channel {
 		mode = TargetModeAssistant
 	}
 	return Channel{
-		ID:               row.ID,
-		Name:             row.Name,
-		ChannelType:      row.ChannelType,
-		Enabled:          row.Enabled,
-		Status:           row.Status,
-		LastError:        row.LastError,
-		HasCredentials:   row.SecretRef != "",
-		AccountID:        row.AccountID,
-		TargetMode:       mode,
-		ModelID:          row.ModelID,
-		PromptID:         row.PromptID,
-		SystemPrompt:     row.SystemPrompt,
-		DefaultProjectID: row.DefaultProjectID,
-		WorktreeID:       row.WorktreeID,
-		DefaultBackend:   row.DefaultBackend,
-		AgentModel:       row.AgentModel,
-		ChatGroupID:      row.ChatGroupID,
-		ChatID:           row.ChatID,
-		ActiveSessionID:  row.ActiveSessionID,
-		TypingIndicator:  row.TypingIndicator,
-		AutoNotify:       row.AutoNotify,
-		MaxReplyLength:   effectiveMaxReplyLength(row.MaxReplyLength),
-		LastConnectedAt:  row.LastConnectedAt,
-		CreatedAt:        row.CreatedAt,
-		UpdatedAt:        row.UpdatedAt,
+		ID:                row.ID,
+		Name:              row.Name,
+		ChannelType:       row.ChannelType,
+		Enabled:           row.Enabled,
+		Status:            row.Status,
+		LastError:         row.LastError,
+		HasCredentials:    row.SecretRef != "",
+		AccountID:         row.AccountID,
+		TargetMode:        mode,
+		ModelID:           row.ModelID,
+		PromptID:          row.PromptID,
+		SystemPrompt:      row.SystemPrompt,
+		DefaultProjectID:  row.DefaultProjectID,
+		WorktreeID:        row.WorktreeID,
+		DefaultBackend:    row.DefaultBackend,
+		AgentModel:        row.AgentModel,
+		ChatGroupID:       row.ChatGroupID,
+		ChatID:            row.ChatID,
+		ActiveSessionID:   row.ActiveSessionID,
+		TypingIndicator:   row.TypingIndicator,
+		AutoNotify:        row.AutoNotify,
+		MaxReplyLength:    effectiveMaxReplyLength(row.MaxReplyLength),
+		EnableMCP:         row.EnableMCP,
+		EnabledMCPServers: decodeServerList(row.EnabledMCPServers),
+		LastConnectedAt:   row.LastConnectedAt,
+		CreatedAt:         row.CreatedAt,
+		UpdatedAt:         row.UpdatedAt,
 	}
+}
+
+func encodeServerList(in []string) string {
+	if len(in) == 0 {
+		return "[]"
+	}
+	seen := make(map[string]bool, len(in))
+	cleaned := make([]string, 0, len(in))
+	for _, s := range in {
+		t := strings.TrimSpace(s)
+		if t == "" || seen[t] {
+			continue
+		}
+		seen[t] = true
+		cleaned = append(cleaned, t)
+	}
+	raw, _ := json.Marshal(cleaned)
+	return string(raw)
+}
+
+func decodeServerList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return []string{}
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return []string{}
+	}
+	return out
 }
 
 func (s *Service) broadcastChannelStatus(ch Channel) {

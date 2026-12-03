@@ -3,6 +3,7 @@ package http
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -16,6 +17,8 @@ import (
 	"devplatform/internal/app/events"
 	"devplatform/internal/app/groups"
 	"devplatform/internal/app/instances"
+	"devplatform/internal/app/mcp"
+	"devplatform/internal/app/memory"
 	"devplatform/internal/app/modelconfig"
 	"devplatform/internal/app/projects"
 	"devplatform/internal/app/prompts"
@@ -120,6 +123,10 @@ type Dependencies struct {
 	AgentData *agentdata.Service
 	// Bot manages external IM bot channels and channel-bound conversations.
 	Bot *bot.Service
+	// Memory manages long-term agent memories and recall/extraction policies.
+	Memory *memory.Service
+	// MCP manages external MCP integrations, unified tool aggregation and gateway.
+	MCP *mcp.Service
 	// WebDir is the directory holding the built web UI assets (the Vite
 	// build output, typically web/dist). When non-empty, the engine serves
 	// the single-page app from it so the UI and the API share one origin in
@@ -228,6 +235,12 @@ func NewRouter(deps Dependencies) *gin.Engine {
 		if deps.Bot != nil {
 			deps.Bot.RegisterRoutes(protected)
 		}
+		if deps.Memory != nil {
+			deps.Memory.RegisterRoutes(protected)
+		}
+		if deps.MCP != nil {
+			deps.MCP.RegisterRoutes(protected)
+		}
 	}
 
 	if deps.Proxy != nil {
@@ -239,4 +252,22 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	}
 
 	return router
+}
+
+// NewHTTPHandler builds the top-level HTTP handler combining the CSRF-protected
+// Gin management router with the Bearer-Token-authenticated unified MCP gateway
+// mounted at /mcp.
+func NewHTTPHandler(deps Dependencies) http.Handler {
+	router := NewRouter(deps)
+	if deps.MCP == nil {
+		return router
+	}
+	mcpHandler := deps.MCP.GatewayHandler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/") {
+			mcpHandler.ServeHTTP(w, r)
+			return
+		}
+		router.ServeHTTP(w, r)
+	})
 }

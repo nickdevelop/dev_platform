@@ -29,6 +29,8 @@ import (
 	"devplatform/internal/app/events"
 	"devplatform/internal/app/groups"
 	"devplatform/internal/app/instances"
+	"devplatform/internal/app/mcp"
+	"devplatform/internal/app/memory"
 	"devplatform/internal/app/modelconfig"
 	"devplatform/internal/app/platformtools"
 	"devplatform/internal/app/projects"
@@ -58,11 +60,20 @@ import (
 // password from a hidden TTY prompt.
 const setPasswordCommand = "set-password"
 
+// mcpStdioCommand runs the unified platform MCP gateway over stdin/stdout.
+const mcpStdioCommand = "mcp-stdio"
+
 func main() {
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == setPasswordCommand {
 		if err := runSetPassword(args[1:]); err != nil {
 			log.Fatalf("%s: %v", setPasswordCommand, err)
+		}
+		return
+	}
+	if len(args) > 0 && args[0] == mcpStdioCommand {
+		if err := runMCPStdio(args[1:]); err != nil {
+			log.Fatalf("%s: %v", mcpStdioCommand, err)
 		}
 		return
 	}
@@ -303,8 +314,32 @@ func runServer(args []string) error {
 		return fmt.Errorf("open secret store: %w", err)
 	}
 	modelConfig := modelconfig.NewService(db, secretStore)
+	projPathResolver := projectPathResolver{projects: projectService}
+	memoryService := memory.NewService(db,
+		memory.WithEmbeddingResolver(modelConfig),
+		memory.WithLLMResolver(modelConfig),
+		memory.WithProjectResolver(projPathResolver),
+	)
+	defer memoryService.Close()
 
+	listenAddr := resolveListenAddr(*listenFlag)
 	registry := agents.NewRegistry()
+	mcpService := mcp.NewService(db, secretStore,
+		mcp.WithCatalogAndRegistry(catalog, registry),
+		mcp.WithListenAddrResolver(func() string { return listenAddr }),
+	)
+	defer mcpService.Close()
+	mcpService.RegisterBuiltin(mcp.BuiltinRegistration{
+		Slug:        memory.BuiltinProviderSlug,
+		Name:        "记忆系统",
+		Description: "平台内置全局与项目长期记忆服务（混合检索、自动召回与异步提炼）",
+		Provider:    memory.NewMCPProvider(memoryService),
+		IsEnabled: func() bool {
+			cfg, err := memoryService.GetPolicy()
+			return err == nil && cfg.Enabled
+		},
+	})
+	seedMemorySkill(dataDir)
 	// Register the installed backends. Registration only constructs the
 	// adapter; it never probes or starts a backend, so a missing binary is
 	// reported when an instance is started, not at boot.
@@ -371,6 +406,8 @@ func runServer(args []string) error {
 			}
 			return settingsService.AgentMaxTurnSteps(agents.BackendBuiltin)
 		},
+		ExternalTools:  &builtinMCPTools{mcp: mcpService, projects: projPathResolver},
+		TurnMemoryHook: &builtinMemoryHook{memory: memoryService},
 	})
 	if err := registry.Register(agents.BackendBuiltin, builtinAdapter); err != nil {
 		return fmt.Errorf("register builtin adapter: %w", err)
@@ -393,6 +430,15 @@ func runServer(args []string) error {
 		sessions.WithCatalog(catalog),
 		sessions.WithDataDir(dataDir),
 		sessions.WithProjectDirectoryResolver(projectService),
+		sessions.WithTurnExtractHook(func(projectID uint, sessionID, userText, assistantText string) {
+			memoryService.EnqueueExtract(memory.ExtractRequest{
+				ProjectID:     projectID,
+				SessionID:     sessionID,
+				UserText:      userText,
+				AssistantText: assistantText,
+				SourceLabel:   "agent_session",
+			})
+		}),
 		sessions.WithWorkspaceChangeInspector(func(ctx context.Context, projectID, worktreeID uint) (sessions.WorkspaceChangeSummary, error) {
 			var wt []uint
 			if worktreeID > 0 {
@@ -435,6 +481,8 @@ func runServer(args []string) error {
 		db,
 		modelConfig,
 		chat.WithToolExecutor(platformTools),
+		chat.WithScopedToolBuilder(&chatScopedToolBuilder{mcp: mcpService}),
+		chat.WithMemoryHook(&chatMemoryHook{memory: memoryService}),
 		chat.WithPromptReader(promptService),
 		chat.WithDefaultMaxSteps(func() int {
 			if engines, err := settingsService.Engines(); err == nil && engines.Steward.MaxSteps > 0 {
@@ -545,7 +593,7 @@ func runServer(args []string) error {
 		},
 	), agentdata.WithActivityGate(quickSessionBusy(builtinAdapter)))
 
-	router := platformhttp.NewRouter(platformhttp.Dependencies{
+	handler := platformhttp.NewHTTPHandler(platformhttp.Dependencies{
 		AgentData:     agentData,
 		Auth:          authService,
 		Projects:      projectService,
@@ -565,20 +613,22 @@ func runServer(args []string) error {
 		Events:        eventsService,
 		Proxy:         proxyService,
 		Bot:           botService,
+		Memory:        memoryService,
+		MCP:           mcpService,
 		WebDir:        webDir,
 	})
 
 	// Listen explicitly so the log reports the concrete bound address (the
 	// port is resolved when the configured port is 0) and startup fails
 	// fast on a busy port with a clear error.
-	addr := resolveListenAddr(*listenFlag)
+	addr := listenAddr
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
 
 	server := &http.Server{
-		Handler:           router,
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		// Bodies are small and bounded (maxRequestBodyBytes); a slow client
 		// must not be able to hold a connection open indefinitely.
@@ -615,4 +665,48 @@ func runServer(args []string) error {
 		}
 	}
 	return nil
+}
+
+func runMCPStdio(args []string) error {
+	fs := flag.NewFlagSet(mcpStdioCommand, flag.ContinueOnError)
+	dataDirFlag := fs.String("data-dir", "", "platform data directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	dataDir := resolveDataDir(*dataDirFlag)
+	db, err := openDatabase(dataDir)
+	if err != nil {
+		return err
+	}
+	defer closeDatabase(db)
+
+	secretStore, err := secrets.NewStore(dataDir)
+	if err != nil {
+		return err
+	}
+	projectService := projects.NewService(db)
+	modelConfig := modelconfig.NewService(db, secretStore)
+	memoryService := memory.NewService(db,
+		memory.WithEmbeddingResolver(modelConfig),
+		memory.WithLLMResolver(modelConfig),
+		memory.WithProjectResolver(projectPathResolver{projects: projectService}),
+	)
+	defer memoryService.Close()
+
+	mcpService := mcp.NewService(db, secretStore)
+	defer mcpService.Close()
+	mcpService.RegisterBuiltin(mcp.BuiltinRegistration{
+		Slug:        memory.BuiltinProviderSlug,
+		Name:        "记忆系统",
+		Description: "平台内置全局与项目长期记忆服务",
+		Provider:    memory.NewMCPProvider(memoryService),
+		IsEnabled: func() bool {
+			cfg, err := memoryService.GetPolicy()
+			return err == nil && cfg.Enabled
+		},
+	})
+
+	ctx, stop := signal.NotifyContext(context.Background(), platform.New().Shutdown().Signals()...)
+	defer stop()
+	return mcpService.ServeStdio(ctx, os.Stdin, os.Stdout)
 }

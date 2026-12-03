@@ -12,7 +12,7 @@
 // decorates the slot content, which is our own markup under our own classes.
 import { computed, type Component } from 'vue'
 import { useRoute } from 'vue-router'
-import { ChatDotRound, ChatLineRound, Connection, EditPen, User } from '@element-plus/icons-vue'
+import { ChatDotRound, ChatLineRound, Collection, Connection, EditPen, User } from '@element-plus/icons-vue'
 
 interface OrgLink {
   // Route name, kept for tests and for future programmatic navigation.
@@ -60,6 +60,13 @@ const links: OrgLink[] = [
     label: '消息渠道',
     desc: '外部 IM 渠道与 AI 服务绑定',
     icon: ChatLineRound,
+  },
+  {
+    name: 'org-memories',
+    path: '/org/memories',
+    label: '记忆库',
+    desc: '全局与项目智能体长期记忆管理',
+    icon: Collection,
   },
 ]
 

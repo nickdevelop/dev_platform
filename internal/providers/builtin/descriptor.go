@@ -20,6 +20,7 @@ var Descriptor = agents.BackendDescriptor{
 	Order:           900,
 	Tested:          "",
 	OwnsSessionData: true,
+	SupportsMCP:     true,
 	PermissionModes: []string{PermissionModeConfirm, PermissionModeAuto},
 	Tone:            "primary",
 	Color:           "#4a8ad6",

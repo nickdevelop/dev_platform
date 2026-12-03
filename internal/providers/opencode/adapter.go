@@ -57,6 +57,8 @@ type Options struct {
 	ServiceFile string
 	// ServiceDirectory is the working directory the service is started in.
 	ServiceDirectory string
+	// ConfigFile overrides ~/.config/opencode/opencode.json for MCP config sync tests.
+	ConfigFile string
 }
 
 // Adapter implements agents.AgentAdapter for the opencode v2 HTTP API. All
@@ -75,6 +77,7 @@ type Adapter struct {
 	versionProbe      func(ctx context.Context) (string, error)
 	serviceFilePath   string
 	serviceDirectory  string
+	configFilePath    string
 	watchInterval     time.Duration
 
 	mu        sync.Mutex
@@ -118,6 +121,7 @@ func New(options Options) *Adapter {
 		versionProbe:      options.VersionProbe,
 		serviceFilePath:   options.ServiceFile,
 		serviceDirectory:  options.ServiceDirectory,
+		configFilePath:    options.ConfigFile,
 		instances:         make(map[string]*instance),
 	}
 	if adapter.executable == "" {

@@ -54,6 +54,8 @@ type Options struct {
 	Extensions []string
 	// DataDir is the platform data directory where authoritative files like AGENTS.md live.
 	DataDir string
+	// MCPConfigFile overrides ~/.pi/agent/mcp.json for MCP config sync tests.
+	MCPConfigFile string
 	// VersionProbe overrides how the CLI version is obtained. When nil the
 	// adapter runs `<executable> --version`. Tests inject a stub so they do
 	// not have to execute a real binary.
@@ -83,6 +85,7 @@ type Adapter struct {
 	env               []string
 	extensions        []string
 	dataDir           string
+	mcpConfigFile     string
 	rpcIdleTimeout    time.Duration
 	rpcReapInterval   time.Duration
 	now               func() time.Time
@@ -129,6 +132,7 @@ func New(options Options) *Adapter {
 		env:               options.Env,
 		extensions:        options.Extensions,
 		dataDir:           options.DataDir,
+		mcpConfigFile:     options.MCPConfigFile,
 		rpcIdleTimeout:    options.RPCIdleTimeout,
 		rpcReapInterval:   options.RPCReapInterval,
 		now:               options.Now,

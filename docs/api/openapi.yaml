@@ -6525,6 +6525,327 @@ paths:
           description: QR login status.
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /mcp/overview:
+    get:
+      summary: Get MCP hub overview (gateway, servers, external agent sync statuses)
+      operationId: getMCPOverview
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: MCP hub overview.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /mcp/gateway/settings:
+    put:
+      summary: Update unified MCP gateway settings
+      operationId: updateMCPGatewaySettings
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Updated gateway settings.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /mcp/gateway/token:
+    post:
+      summary: Reveal unified MCP gateway bearer token
+      operationId: revealMCPGatewayToken
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Gateway bearer token.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /mcp/gateway/rotate-token:
+    post:
+      summary: Rotate unified MCP gateway bearer token
+      operationId: rotateMCPGatewayToken
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Rotated gateway bearer token.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /mcp/agents/{backend}/sync:
+    post:
+      summary: Sync unified MCP gateway config to an external agent backend
+      operationId: syncAgentMCPConfig
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AgentBackend'
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Sync status.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+    delete:
+      summary: Remove unified MCP gateway config from an external agent backend
+      operationId: removeAgentMCPConfig
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AgentBackend'
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Removal status.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /mcp/servers:
+    get:
+      summary: List built-in and external MCP servers
+      operationId: listMCPServers
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: List of MCP servers.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Create an external MCP server
+      operationId: createMCPServer
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '201':
+          description: Created MCP server.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /mcp/servers/test:
+    post:
+      summary: Test connectivity and list tools of an unsaved MCP server config
+      operationId: testMCPServer
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Discovered tools.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /mcp/servers/{id}:
+    put:
+      summary: Update an external MCP server
+      operationId: updateMCPServer
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Updated MCP server.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+    delete:
+      summary: Delete an external MCP server
+      operationId: deleteMCPServer
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /mcp/servers/{id}/reconnect:
+    post:
+      summary: Reconnect an external MCP server and refresh tools
+      operationId: reconnectMCPServer
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Reconnected MCP server status.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /memories:
+    get:
+      summary: List agent memories
+      operationId: listMemories
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Paginated list of memories.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Create a memory entry
+      operationId: createMemory
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '201':
+          description: Created memory entry.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /memories/search:
+    post:
+      summary: Hybrid search across memories
+      operationId: searchMemories
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Matched memories.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /memories/reindex:
+    post:
+      summary: Reindex vector embeddings for all stored memories
+      operationId: reindexMemories
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Reindex result counts.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /memories/{id}:
+    get:
+      summary: Get a memory entry
+      operationId: getMemory
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Memory entry.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      summary: Update a memory entry
+      operationId: updateMemory
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Updated memory entry.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+    delete:
+      summary: Delete a memory entry
+      operationId: deleteMemory
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /settings/memory:
+    get:
+      summary: Get platform memory policy settings
+      operationId: getMemoryPolicy
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Memory policy configuration.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      summary: Update platform memory policy settings
+      operationId: updateMemoryPolicy
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Updated memory policy configuration.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
 
 components:
   securitySchemes:

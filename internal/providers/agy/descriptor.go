@@ -20,6 +20,7 @@ var Descriptor = agents.BackendDescriptor{
 	Tone:             "info",
 	PermissionModes:  []string{PermissionModeConfirm, PermissionModeAuto},
 	SupportsUsage:    true,
+	SupportsMCP:      true,
 }
 
 // Permission modes for agy.

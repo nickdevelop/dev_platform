@@ -19,9 +19,9 @@ func (s *Service) SetWatchContextWrapper(wrapper func(context.Context, func(proj
 	s.watchWrapper = wrapper
 }
 
-// PolicyForChat implements chat.ToolPolicyResolver without overriding the bound AI Assistant's
-// own tools, prompt or step budget. It only attaches the asynchronous session watch callback
-// when the channel has AutoNotify enabled and the assistant launches background agent work.
+// PolicyForChat implements chat.ToolPolicyResolver: it enforces the bot channel's
+// own MCP selection overrides in assistant mode and attaches asynchronous session
+// watch callbacks when AutoNotify is enabled.
 func (s *Service) PolicyForChat(chatID uint) (chat.ToolPolicy, bool) {
 	if chatID == 0 {
 		return chat.ToolPolicy{}, false
@@ -30,13 +30,16 @@ func (s *Service) PolicyForChat(chatID uint) (chat.ToolPolicy, bool) {
 	if err != nil {
 		return chat.ToolPolicy{}, false
 	}
-	if !ch.AutoNotify {
-		return chat.ToolPolicy{}, false
+	enableMCP := ch.EnableMCP
+	mcpServers := decodeServerList(ch.EnabledMCPServers)
+	policy := chat.ToolPolicy{
+		OverrideEnableMCP:  &enableMCP,
+		OverrideMCPServers: mcpServers,
 	}
-	channelID := ch.ID
-	wrapper := s.watchWrapper
-	return chat.ToolPolicy{
-		WrapContext: func(base context.Context) context.Context {
+	if ch.AutoNotify {
+		channelID := ch.ID
+		wrapper := s.watchWrapper
+		policy.WrapContext = func(base context.Context) context.Context {
 			if wrapper == nil {
 				return base
 			}
@@ -47,8 +50,9 @@ func (s *Service) PolicyForChat(chatID uint) (chat.ToolPolicy, bool) {
 				userID, _, _ := s.repo.LatestUserForChannel(channelID)
 				s.WatchSession(channelID, userID, projectID, sessionID)
 			})
-		},
-	}, true
+		}
+	}
+	return policy, true
 }
 
 // WatchSession registers an asynchronous turn monitor so the originating

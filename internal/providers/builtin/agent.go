@@ -97,13 +97,29 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 	// session survives restarts) and add the fresh user message exactly once.
 	history := renderHistoryMessages(records, endpoint)
 	messages := make([]chatMessage, 0, len(history)+3)
-	if prompt := a.systemPrompt(ctx, inst.directory); prompt != "" {
+	prompt := a.systemPrompt(ctx, inst.directory)
+	if a.memoryHook != nil && strings.TrimSpace(message.Text) != "" {
+		if recalled, rErr := a.memoryHook.RecallContext(ctx, inst.directory, message.Text); rErr == nil && strings.TrimSpace(recalled) != "" {
+			if prompt != "" {
+				prompt += "\n\n---\n\n" + recalled
+			} else {
+				prompt = recalled
+			}
+		}
+	}
+	if prompt != "" {
 		messages = append(messages, textMessage("system", prompt))
 	}
 	messages = append(messages, history...)
 	messages = append(messages, userChatMessage(message, endpoint))
 
-	schemas := buildSchemas(a.registry)
+	var extTools []ExternalToolDef
+	if a.externalTools != nil {
+		if list, lErr := a.externalTools.ListTools(ctx); lErr == nil {
+			extTools = list
+		}
+	}
+	schemas, extMap := buildSchemas(a.registry, extTools)
 	mode := a.permMode()
 	if state.permissionMode != "" {
 		mode = state.permissionMode
@@ -182,7 +198,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		}
 
 		if len(result.ToolCalls) == 0 {
-			a.finalizeTurn(inst, ref, state, current, endpoint, result)
+			a.finalizeTurn(inst, ref, state, current, endpoint, message.Text, result)
 			return
 		}
 
@@ -196,7 +212,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		})
 
 		for _, call := range result.ToolCalls {
-			if exit := a.executeToolCall(ctx, inst, ref, state, mode, current, &messages, call); exit == toolLoopExitCancelled {
+			if exit := a.executeToolCall(ctx, inst, ref, state, mode, current, &messages, call, extMap); exit == toolLoopExitCancelled {
 				a.cancelTurn(inst, ref, current)
 				return
 			}
@@ -209,7 +225,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 // finalizeTurn settles a successful turn: the final assistant text is
 // published as a full-snapshot close (the workbench replaces its accumulated
 // stream prefix with it), persisted, and the turn boundary published.
-func (a *Adapter) finalizeTurn(inst *instance, ref agents.SessionRef, state *sessionState, current *turn, endpoint ModelEndpoint, result *assistantResult) {
+func (a *Adapter) finalizeTurn(inst *instance, ref agents.SessionRef, state *sessionState, current *turn, endpoint ModelEndpoint, userText string, result *assistantResult) {
 	a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
 		return buildAssistantRecords(seq, result, a.now()), nil
 	})
@@ -230,6 +246,9 @@ func (a *Adapter) finalizeTurn(inst *instance, ref agents.SessionRef, state *ses
 		Timestamp: a.now(),
 		Turn:      &agents.TurnPayload{ID: current.id, Phase: agents.TurnEnded, Outcome: agents.TurnCompleted},
 	})
+	if a.memoryHook != nil {
+		a.memoryHook.OnTurnCompleted(inst.directory, ref.SessionID, userText, result.Text)
+	}
 }
 
 // failTurn publishes the failure, records the error and closes the turn.
@@ -280,6 +299,7 @@ func (a *Adapter) executeToolCall(
 	current *turn,
 	messages *[]chatMessage,
 	call wireToolCall,
+	extMap map[string]ExternalToolDef,
 ) toolLoopExit {
 	callID := call.ID
 	if callID == "" {
@@ -287,6 +307,13 @@ func (a *Adapter) executeToolCall(
 	}
 	toolName := call.Function.Name
 	inputJSON := call.Function.Arguments
+
+	var extMeta *ExternalToolDef
+	if ext, ok := extMap[toolName]; ok {
+		extCopy := ext
+		extMeta = &extCopy
+	}
+	needsApproval := requiresApproval(toolName, extMeta)
 
 	// Announce the invocation with its raw arguments; the stored transcript
 	// keeps the full arguments too, so both sides stay honest.
@@ -304,11 +331,11 @@ func (a *Adapter) executeToolCall(
 		// The record must use the same id the call event and its result carry,
 		// including the generated fallback: recording the raw model id left the
 		// replay unable to pair a result with its call.
-		return []TranscriptRecord{buildToolCallRecord(seq, toolName, callID, json.RawMessage(inputJSON), a.now())}, nil
+		return []TranscriptRecord{buildToolCallRecordWithApproval(seq, toolName, callID, json.RawMessage(inputJSON), needsApproval, a.now())}, nil
 	})
 
 	approved, cancelled := true, false
-	if requiresApproval(toolName) && mode == PermissionModeConfirm {
+	if needsApproval && mode == PermissionModeConfirm {
 		approved, cancelled = a.gateToolCall(ctx, inst, ref, state, toolName, inputJSON)
 	}
 	output, isErr := "", false
@@ -322,7 +349,13 @@ func (a *Adapter) executeToolCall(
 		output = "用户拒绝本次执行。如果需要继续，请先解释方案并重新请求授权。"
 		isErr = true
 	default:
-		executed, execErr := a.registry.Execute(ctx, inst.directory, toolName, inputJSON)
+		var executed string
+		var execErr error
+		if extMeta != nil && a.externalTools != nil {
+			executed, execErr = a.externalTools.CallTool(ctx, inst.directory, ref.SessionID, toolName, inputJSON)
+		} else {
+			executed, execErr = a.registry.Execute(ctx, inst.directory, toolName, inputJSON)
+		}
 		if execErr != nil && ctx.Err() != nil {
 			a.publishToolResult(inst, ref, state, callID, "工具调用已中断，未产生结果。", true)
 			return toolLoopExitCancelled

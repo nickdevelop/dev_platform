@@ -60,10 +60,12 @@ type Channel struct {
 	ChatGroupID      uint       `json:"chatGroupId"`
 	ChatID           uint       `json:"chatId"`
 	ActiveSessionID  string     `json:"activeSessionId,omitempty"`
-	TypingIndicator  bool       `json:"typingIndicator"`
-	AutoNotify       bool       `json:"autoNotify"`
-	MaxReplyLength   int        `json:"maxReplyLength"`
-	LastConnectedAt  *time.Time `json:"lastConnectedAt,omitempty"`
+	TypingIndicator   bool       `json:"typingIndicator"`
+	AutoNotify        bool       `json:"autoNotify"`
+	MaxReplyLength    int        `json:"maxReplyLength"`
+	EnableMCP         bool       `json:"enableMcp"`
+	EnabledMCPServers []string   `json:"enabledMcpServers"`
+	LastConnectedAt   *time.Time `json:"lastConnectedAt,omitempty"`
 	CreatedAt        time.Time  `json:"createdAt"`
 	UpdatedAt        time.Time  `json:"updatedAt"`
 }
@@ -80,9 +82,11 @@ type CreateChannelInput struct {
 	PromptID         uint   `json:"promptId"`
 	SystemPrompt     string `json:"systemPrompt"`
 	AgentModel       string `json:"agentModel"`
-	TypingIndicator  *bool  `json:"typingIndicator"`
-	AutoNotify       *bool  `json:"autoNotify"`
-	MaxReplyLength   *int   `json:"maxReplyLength"`
+	TypingIndicator   *bool    `json:"typingIndicator"`
+	AutoNotify        *bool    `json:"autoNotify"`
+	MaxReplyLength    *int     `json:"maxReplyLength"`
+	EnableMCP         *bool    `json:"enableMcp"`
+	EnabledMCPServers []string `json:"enabledMcpServers"`
 }
 
 // UpdateChannelInput is the payload for PUT /api/bot/channels/:id.
@@ -97,9 +101,11 @@ type UpdateChannelInput struct {
 	PromptID         *uint   `json:"promptId"`
 	SystemPrompt     *string `json:"systemPrompt"`
 	AgentModel       *string `json:"agentModel"`
-	TypingIndicator  *bool   `json:"typingIndicator"`
-	AutoNotify       *bool   `json:"autoNotify"`
-	MaxReplyLength   *int    `json:"maxReplyLength"`
+	TypingIndicator   *bool    `json:"typingIndicator"`
+	AutoNotify        *bool    `json:"autoNotify"`
+	MaxReplyLength    *int     `json:"maxReplyLength"`
+	EnableMCP         *bool    `json:"enableMcp"`
+	EnabledMCPServers []string `json:"enabledMcpServers"`
 }
 
 // QRLoginState captures the live progress of a channel QR login session.

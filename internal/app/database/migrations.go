@@ -728,6 +728,34 @@ var migrationSteps = []migrationStep{
 		}
 		return nil
 	}},
+	{version: 46, name: "create_memories_and_mcp_tables", run: func(tx *gorm.DB) error {
+		for _, model := range []any{&Memory{}, &MCPServer{}} {
+			if !tx.Migrator().HasTable(model) {
+				if err := tx.Migrator().CreateTable(model); err != nil {
+					return err
+				}
+			}
+		}
+		if tx.Migrator().HasTable(&ChatGroup{}) {
+			for _, col := range []string{"enable_mcp", "enabled_mcp_servers"} {
+				if !tx.Migrator().HasColumn(&ChatGroup{}, col) {
+					if err := tx.Migrator().AddColumn(&ChatGroup{}, col); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if tx.Migrator().HasTable(&BotChannel{}) {
+			for _, col := range []string{"enable_mcp", "enabled_mcp_servers"} {
+				if !tx.Migrator().HasColumn(&BotChannel{}, col) {
+					if err := tx.Migrator().AddColumn(&BotChannel{}, col); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	}},
 }
 
 // Migrate brings the schema to the latest version: it creates the

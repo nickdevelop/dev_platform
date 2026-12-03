@@ -238,6 +238,8 @@ type ChatGroup struct {
 	ShowInFloat         bool   `gorm:"column:show_in_float;not null;default:false"`
 	EnablePlatformTools bool   `gorm:"column:enable_platform_tools;not null;default:false"`
 	MaxToolSteps        int    `gorm:"column:max_tool_steps;not null;default:5"`
+	EnableMCP           bool   `gorm:"column:enable_mcp;not null;default:false"`
+	EnabledMCPServers   string `gorm:"column:enabled_mcp_servers;type:text"`
 	// SystemKey was used for legacy platform-reserved groups. It is now kept
 	// nullable and unused as fixed groups are removed.
 	SystemKey *string `gorm:"column:system_key;size:64;uniqueIndex:idx_chat_group_system_key"`
@@ -565,9 +567,11 @@ type BotChannel struct {
 	DefaultBackend   string     `gorm:"column:default_backend"`
 	AgentModel       string     `gorm:"column:agent_model;size:128"`
 	ActiveSessionID  string     `gorm:"column:active_session_id;size:64;index"`
-	TypingIndicator  bool       `gorm:"column:typing_indicator;not null;default:true"`
-	AutoNotify       bool       `gorm:"column:auto_notify;not null;default:true"`
-	MaxReplyLength   int        `gorm:"column:max_reply_length;not null;default:2000"`
+	TypingIndicator   bool       `gorm:"column:typing_indicator;not null;default:true"`
+	AutoNotify        bool       `gorm:"column:auto_notify;not null;default:true"`
+	MaxReplyLength    int        `gorm:"column:max_reply_length;not null;default:2000"`
+	EnableMCP         bool       `gorm:"column:enable_mcp;not null;default:false"`
+	EnabledMCPServers string     `gorm:"column:enabled_mcp_servers;type:text"`
 	ChatGroupID      uint       `gorm:"column:chat_group_id;not null;default:0;index"`
 	ChatID           uint       `gorm:"column:chat_id;not null;default:0;index"`
 	UpdateCursor     string     `gorm:"column:update_cursor;type:text"`
@@ -613,5 +617,55 @@ type BotSessionWatch struct {
 
 // TableName pins the table name for BotSessionWatch.
 func (BotSessionWatch) TableName() string { return "bot_session_watches" }
+
+// Memory stores one long-term agent memory entry scoped globally or to a project.
+// Table: memories.
+type Memory struct {
+	ID              uint       `gorm:"primaryKey;column:id"`
+	Scope           string     `gorm:"column:scope;size:32;not null;default:'global';index"`
+	ProjectID       uint       `gorm:"column:project_id;not null;default:0;index"`
+	Category        string     `gorm:"column:category;size:32;not null;default:'fact';index"`
+	Title           string     `gorm:"column:title;not null"`
+	Content         string     `gorm:"column:content;type:text;not null"`
+	Tags            string     `gorm:"column:tags;type:text"`
+	Importance      int        `gorm:"column:importance;not null;default:3"`
+	Source          string     `gorm:"column:source;size:32;not null;default:'manual'"`
+	SourceSessionID string     `gorm:"column:source_session_id;size:128;index"`
+	DedupKey        string     `gorm:"column:dedup_key;size:128;index"`
+	EmbeddingModel  string     `gorm:"column:embedding_model;size:128"`
+	EmbeddingDim    int        `gorm:"column:embedding_dim;not null;default:0"`
+	EmbeddingVec    []byte     `gorm:"column:embedding_vec;type:blob"`
+	HitCount        int        `gorm:"column:hit_count;not null;default:0"`
+	LastUsedAt      *time.Time `gorm:"column:last_used_at"`
+	CreatedAt       time.Time  `gorm:"column:created_at"`
+	UpdatedAt       time.Time  `gorm:"column:updated_at"`
+}
+
+// TableName pins the memory table name.
+func (Memory) TableName() string { return "memories" }
+
+// MCPServer stores one configured external MCP server integration.
+// Credentials (env vars / HTTP headers) live in secrets.Store via SecretRef.
+// Table: mcp_servers.
+type MCPServer struct {
+	ID               uint      `gorm:"primaryKey;column:id"`
+	Slug             string    `gorm:"column:slug;size:64;not null;uniqueIndex"`
+	Name             string    `gorm:"column:name;not null"`
+	Description      string    `gorm:"column:description;type:text"`
+	Transport        string    `gorm:"column:transport;size:32;not null;default:'stdio'"`
+	Enabled          bool      `gorm:"column:enabled;not null;default:true"`
+	Command          string    `gorm:"column:command"`
+	ArgsJSON         string    `gorm:"column:args_json;type:text"`
+	Cwd              string    `gorm:"column:cwd"`
+	URL              string    `gorm:"column:url"`
+	TimeoutSeconds   int       `gorm:"column:timeout_seconds;not null;default:60"`
+	EnvSecretRef     string    `gorm:"column:env_secret_ref"`
+	HeadersSecretRef string    `gorm:"column:headers_secret_ref"`
+	CreatedAt        time.Time `gorm:"column:created_at"`
+	UpdatedAt        time.Time `gorm:"column:updated_at"`
+}
+
+// TableName pins the MCP server table name.
+func (MCPServer) TableName() string { return "mcp_servers" }
 
 

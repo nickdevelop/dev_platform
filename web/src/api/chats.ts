@@ -21,6 +21,8 @@ export interface ChatGroup {
   showInFloat?: boolean
   enablePlatformTools?: boolean
   maxToolSteps?: number
+  enableMcp?: boolean
+  enabledMcpServers?: string[]
   systemKey?: string
   createdAt: string
   updatedAt: string
@@ -39,6 +41,8 @@ export interface ChatGroupInput {
   showInFloat?: boolean
   enablePlatformTools?: boolean
   maxToolSteps?: number
+  enableMcp?: boolean
+  enabledMcpServers?: string[]
 }
 
 export interface Chat {

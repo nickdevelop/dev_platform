@@ -166,3 +166,30 @@ type UsageReport struct {
 type UsageReporter interface {
 	GetUsage(ctx context.Context) (*UsageReport, error)
 }
+
+// MCPGatewayConfig describes the platform's unified MCP endpoint handed to
+// external agent adapters for local configuration synchronization.
+type MCPGatewayConfig struct {
+	ServerName  string
+	URL         string
+	BearerToken string
+}
+
+// MCPSyncStatus reports the synchronization state of an external agent's
+// native MCP configuration for the platform gateway.
+type MCPSyncStatus struct {
+	Supported  bool   `json:"supported"`
+	Configured bool   `json:"configured"`
+	Synced     bool   `json:"synced"`
+	ConfigPath string `json:"configPath,omitempty"`
+	URL        string `json:"url,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// MCPConfigSyncer is the optional extension for external agent backends that can
+// mount the platform's unified MCP gateway into their native configuration.
+type MCPConfigSyncer interface {
+	SyncMCPConfig(ctx context.Context, cfg MCPGatewayConfig) (MCPSyncStatus, error)
+	RemoveMCPConfig(ctx context.Context, serverName string) (MCPSyncStatus, error)
+	MCPConfigStatus(ctx context.Context, serverName string, expectedURL string) (MCPSyncStatus, error)
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -228,6 +229,7 @@ type Service struct {
 	// and turn-level file change sets in memory.
 	projection       *TurnProjection
 	workspaceChanges WorkspaceChangeInspector
+	onTurnExtract    func(projectID uint, sessionID, userText, assistantText string)
 
 	// eventBus manages multiplexed client event streams.
 	eventBus *EventBusManager
@@ -263,6 +265,7 @@ func NewServiceWithStore(st StoreRepository, registry *agents.Registry, instance
 	}
 	s.turnTracker.SetOnTurnEnded(func(backend agents.BackendID, nativeSessionID string, timestamp time.Time) {
 		s.TouchInteraction(backend, nativeSessionID, timestamp)
+		s.notifyTurnExtract(backend, nativeSessionID)
 	})
 	s.projection = newTurnProjection(s)
 	s.eventBus = NewEventBusManager(s)
@@ -300,6 +303,14 @@ func WithEventsManager(mgr *events.Manager) Option {
 func WithWorkspaceChangeInspector(fn WorkspaceChangeInspector) Option {
 	return func(s *Service) {
 		s.workspaceChanges = fn
+	}
+}
+
+// WithTurnExtractHook registers a background callback invoked when a non-embedded
+// backend settles a turn, allowing automatic memory extraction across all backends.
+func WithTurnExtractHook(fn func(projectID uint, sessionID, userText, assistantText string)) Option {
+	return func(s *Service) {
+		s.onTurnExtract = fn
 	}
 }
 
@@ -529,4 +540,48 @@ func validateRef(ref *agents.SessionRef, inst instances.Instance) error {
 		return fmt.Errorf("%w: reference for %s/%s", ErrInvalidSession, ref.InstanceID, ref.Backend)
 	}
 	return nil
+}
+
+func (s *Service) notifyTurnExtract(backend agents.BackendID, nativeSessionID string) {
+	if s.onTurnExtract == nil || !s.capabilities(backend).SessionHistory {
+		return
+	}
+	if s.catalog != nil {
+		if desc, ok := s.catalog.Get(backend); ok && desc.Embedded {
+			// Embedded backends report turn completions directly with in-memory context.
+			return
+		}
+	}
+	row, err := s.store.GetByNative(0, string(backend), nativeSessionID)
+	if err != nil || isCollabRow(row) {
+		return
+	}
+	hook := s.onTurnExtract
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		hist, err := s.HistoryPage(ctx, row.ProjectID, row.ID, HistoryOptions{Limit: 1, IncludeImages: false})
+		if err != nil || len(hist.Events) == 0 {
+			return
+		}
+		var lastUser, lastAssistant string
+		for _, ev := range hist.Events {
+			if ev.Type != agents.EventMessage || ev.Message == nil {
+				continue
+			}
+			txt := strings.TrimSpace(ev.Message.Text)
+			if txt == "" {
+				continue
+			}
+			switch ev.Message.Role {
+			case "user":
+				lastUser = txt
+			case "assistant":
+				lastAssistant = txt
+			}
+		}
+		if lastUser != "" && lastAssistant != "" {
+			hook(row.ProjectID, row.ID, lastUser, lastAssistant)
+		}
+	}()
 }

@@ -54,6 +54,10 @@ func buildAssistantNoteRecords(seq int, result *assistantResult, now time.Time) 
 // empty object: the call keeps its id and the matching tool result stays
 // addressable when the transcript is rebuilt.
 func buildToolCallRecord(seq int, toolName, callID string, input json.RawMessage, now time.Time) TranscriptRecord {
+	return buildToolCallRecordWithApproval(seq, toolName, callID, input, requiresApproval(toolName, nil), now)
+}
+
+func buildToolCallRecordWithApproval(seq int, toolName, callID string, input json.RawMessage, needsApproval bool, now time.Time) TranscriptRecord {
 	if !json.Valid(input) {
 		input = json.RawMessage("{}")
 	}
@@ -61,7 +65,7 @@ func buildToolCallRecord(seq int, toolName, callID string, input json.RawMessage
 		CallID:        callID,
 		Name:          toolName,
 		Input:         input,
-		NeedsApproval: requiresApproval(toolName),
+		NeedsApproval: needsApproval,
 	})
 	return TranscriptRecord{
 		Seq:       seq,
