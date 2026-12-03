@@ -230,11 +230,13 @@ func (r *gormRepository) UpdateGroup(group *ChatGroup) error {
 		"name":                  group.Name,
 		"default_model_id":      group.DefaultModelID,
 		"prompt_id":             group.PromptID,
-		"system_prompt":        group.SystemPrompt,
+		"system_prompt":         group.SystemPrompt,
 		"icon":                  group.Icon,
 		"show_in_float":         group.ShowInFloat,
 		"enable_platform_tools": group.EnablePlatformTools,
 		"max_tool_steps":        group.MaxToolSteps,
+		"enable_mcp":            group.EnableMCP,
+		"enabled_mcp_servers":   encodeMCPServers(group.EnabledMCPServers),
 		"updated_at":            now,
 	})
 	if res.Error != nil {
@@ -602,13 +604,18 @@ func chatGroupFromRow(row database.ChatGroup) ChatGroup {
 	return group
 }
 
-func chatGroupToRow(group ChatGroup) database.ChatGroup {
-	mcpJSON := ""
-	if len(group.EnabledMCPServers) > 0 {
-		if encoded, err := json.Marshal(group.EnabledMCPServers); err == nil {
-			mcpJSON = string(encoded)
-		}
+func encodeMCPServers(servers []string) string {
+	if len(servers) == 0 {
+		return ""
 	}
+	encoded, err := json.Marshal(servers)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+func chatGroupToRow(group ChatGroup) database.ChatGroup {
 	row := database.ChatGroup{
 		ID:                  group.ID,
 		Name:                group.Name,
@@ -620,7 +627,7 @@ func chatGroupToRow(group ChatGroup) database.ChatGroup {
 		EnablePlatformTools: group.EnablePlatformTools,
 		MaxToolSteps:        group.MaxToolSteps,
 		EnableMCP:           group.EnableMCP,
-		EnabledMCPServers:   mcpJSON,
+		EnabledMCPServers:   encodeMCPServers(group.EnabledMCPServers),
 	}
 	if group.SystemKey != "" {
 		key := group.SystemKey

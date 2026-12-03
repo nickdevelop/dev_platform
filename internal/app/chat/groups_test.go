@@ -341,3 +341,106 @@ func TestChatListGroupFilterHTTP(t *testing.T) {
 		t.Fatalf("invalid groupId: %d, want 400", w.Code)
 	}
 }
+
+type fakeScopedBuilder struct {
+	lastScope ToolScope
+}
+
+func (b *fakeScopedBuilder) BuildExecutor(_ context.Context, scope ToolScope, _ ToolExecutor) ToolExecutor {
+	b.lastScope = scope
+	if !scope.EnableMCP {
+		return nil
+	}
+	for _, slug := range scope.EnabledMCPServers {
+		if slug == "memory" {
+			return &fakeMemoryToolExecutor{}
+		}
+	}
+	return nil
+}
+
+type fakeMemoryToolExecutor struct{}
+
+func (e *fakeMemoryToolExecutor) Definitions() []ToolDefinition {
+	return []ToolDefinition{{
+		Type: "function",
+		Function: FunctionSchema{
+			Name:        "memory_search",
+			Description: "search memories",
+			Parameters:  json.RawMessage(`{"type":"object"}`),
+		},
+	}}
+}
+
+func (e *fakeMemoryToolExecutor) Execute(_ context.Context, _ string, _ string) (string, error) {
+	return `{"results":[]}`, nil
+}
+
+func TestUpdateGroupPersistsMCPSettings(t *testing.T) {
+	builder := &fakeScopedBuilder{}
+	service, repo, resolver := testService(t, nil, WithScopedToolBuilder(builder))
+
+	groups, err := service.ListGroups()
+	if err != nil {
+		t.Fatalf("ListGroups: %v", err)
+	}
+	target := groups[0]
+
+	// Enable MCP with memory server on an existing assistant.
+	updated, err := service.UpdateGroup(target.ID, UpdateGroupInput{
+		Name:              target.Name,
+		EnableMCP:         true,
+		EnabledMCPServers: []string{"memory", "memory", " custom "},
+	})
+	if err != nil {
+		t.Fatalf("UpdateGroup enable: %v", err)
+	}
+	if !updated.EnableMCP || len(updated.EnabledMCPServers) != 2 || updated.EnabledMCPServers[0] != "memory" || updated.EnabledMCPServers[1] != "custom" {
+		t.Fatalf("unexpected UpdateGroup return: %+v", updated)
+	}
+
+	// Re-read from database to verify persistence (not just in-memory return).
+	persisted, err := repo.GetGroup(target.ID)
+	if err != nil {
+		t.Fatalf("repo.GetGroup: %v", err)
+	}
+	if !persisted.EnableMCP || len(persisted.EnabledMCPServers) != 2 || persisted.EnabledMCPServers[0] != "memory" || persisted.EnabledMCPServers[1] != "custom" {
+		t.Fatalf("MCP settings not persisted to DB: %+v", persisted)
+	}
+
+	// Verify prepareGeneration loads the persisted MCP scope and exposes memory tools.
+	createdChat, err := service.CreateSilent(target.ID, "MCP 记忆测试对话", 1, "", "")
+	if err != nil {
+		t.Fatalf("CreateSilent: %v", err)
+	}
+	model, err := resolver.ResolveModel(1)
+	if err != nil {
+		t.Fatalf("ResolveModel: %v", err)
+	}
+	req, exec, scope, _, err := service.prepareGeneration(context.Background(), createdChat, 0, model)
+	if err != nil {
+		t.Fatalf("prepareGeneration: %v", err)
+	}
+	if !scopeHasMemory(scope) {
+		t.Fatalf("expected scopeHasMemory(scope) to be true, got scope=%+v", scope)
+	}
+	if exec == nil || len(req.Tools) != 1 || req.Tools[0].Function.Name != "memory_search" {
+		t.Fatalf("expected memory_search tool in CompletionRequest, got tools=%+v", req.Tools)
+	}
+
+	// Disable MCP and clear servers, then verify DB reflects disabled state.
+	if _, err := service.UpdateGroup(target.ID, UpdateGroupInput{
+		Name:              target.Name,
+		EnableMCP:         false,
+		EnabledMCPServers: nil,
+	}); err != nil {
+		t.Fatalf("UpdateGroup disable: %v", err)
+	}
+	persisted, err = repo.GetGroup(target.ID)
+	if err != nil {
+		t.Fatalf("repo.GetGroup after disable: %v", err)
+	}
+	if persisted.EnableMCP || len(persisted.EnabledMCPServers) != 0 {
+		t.Fatalf("expected MCP disabled and empty servers in DB, got %+v", persisted)
+	}
+}
