@@ -668,4 +668,22 @@ type MCPServer struct {
 // TableName pins the MCP server table name.
 func (MCPServer) TableName() string { return "mcp_servers" }
 
+// MCPToolConfig stores per-tool enablement, alias, and description overrides
+// for both built-in and external MCP servers.
+// Table: mcp_tool_configs.
+type MCPToolConfig struct {
+	ID          uint      `gorm:"primaryKey;column:id"`
+	ServerSlug  string    `gorm:"column:server_slug;size:64;not null;uniqueIndex:idx_mcp_tool_slug_raw"`
+	RawName     string    `gorm:"column:raw_name;size:128;not null;uniqueIndex:idx_mcp_tool_slug_raw"`
+	Enabled     bool      `gorm:"column:enabled;not null;default:true"`
+	Alias       string    `gorm:"column:alias;size:128;not null;default:''"`
+	Description string    `gorm:"column:description;type:text"`
+	CreatedAt   time.Time `gorm:"column:created_at"`
+	UpdatedAt   time.Time `gorm:"column:updated_at"`
+}
+
+// TableName pins the MCP tool config table name.
+func (MCPToolConfig) TableName() string { return "mcp_tool_configs" }
+
+
 

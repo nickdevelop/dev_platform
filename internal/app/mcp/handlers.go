@@ -26,6 +26,7 @@ func (s *Service) RegisterRoutes(group *gin.RouterGroup) {
 	mcpGroup.PUT("/servers/:id", s.handleUpdateServer)
 	mcpGroup.DELETE("/servers/:id", s.handleDeleteServer)
 	mcpGroup.POST("/servers/:id/reconnect", s.handleReconnectServer)
+	mcpGroup.PUT("/server-tools/:slug", s.handleUpdateToolConfig)
 }
 
 func (s *Service) handleOverview(c *gin.Context) {
@@ -187,6 +188,25 @@ func (s *Service) handleReconnectServer(c *gin.Context) {
 	c.JSON(http.StatusOK, item)
 }
 
+func (s *Service) handleUpdateToolConfig(c *gin.Context) {
+	slug := strings.TrimSpace(c.Param("slug"))
+	if slug == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_slug"})
+		return
+	}
+	var req ToolConfigInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request"})
+		return
+	}
+	item, err := s.UpdateToolConfig(c.Request.Context(), slug, req)
+	if err != nil {
+		respondMCPError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, item)
+}
+
 func parseUintParam(c *gin.Context, name string) (uint, error) {
 	v, err := strconv.ParseUint(c.Param(name), 10, 64)
 	if err != nil || v == 0 {
@@ -201,8 +221,14 @@ func respondMCPError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "mcp_server_not_found", "message": err.Error()})
 	case errors.Is(err, ErrServerConflict):
 		c.JSON(http.StatusConflict, gin.H{"error": "mcp_server_conflict", "message": err.Error()})
+	case errors.Is(err, ErrToolConflict):
+		c.JSON(http.StatusConflict, gin.H{"error": "mcp_tool_conflict", "message": err.Error()})
 	case errors.Is(err, ErrInvalidServer):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request", "message": err.Error()})
+	case errors.Is(err, ErrInvalidTool):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_tool_config", "message": err.Error()})
+	case errors.Is(err, ErrToolNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "mcp_tool_not_found", "message": err.Error()})
 	case errors.Is(err, ErrUnsupported):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported_capability", "message": err.Error()})
 	default:

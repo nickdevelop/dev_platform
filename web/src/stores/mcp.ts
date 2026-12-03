@@ -12,9 +12,11 @@ import {
   testMcpServer,
   reconnectMcpServer,
   deleteMcpServer,
+  updateMcpToolConfig,
   type McpOverview,
   type McpServer,
   type McpServerInput,
+  type McpToolConfigInput,
   type McpAgentSyncItem,
   type McpTestResult,
 } from '../api/mcp'
@@ -28,6 +30,7 @@ export const useMcpStore = defineStore('mcp', {
     syncingBackend: '',
     savingServer: false,
     reconnectingId: 0,
+    updatingToolKey: '',
     error: '',
   }),
 
@@ -208,6 +211,28 @@ export const useMcpStore = defineStore('mcp', {
           this.error = describeApiError(err)
         }
         throw err
+      }
+    },
+
+    async updateToolConfig(slug: string, input: McpToolConfigInput): Promise<McpServer> {
+      const key = `${slug}:${input.rawName}`
+      this.updatingToolKey = key
+      try {
+        const updated = await updateMcpToolConfig(slug, input)
+        if (this.overview) {
+          this.overview.servers = this.overview.servers.map((srv) =>
+            srv.slug === updated.slug ? updated : srv,
+          )
+        }
+        this.error = ''
+        return updated
+      } catch (err) {
+        if (!(err instanceof UnauthorizedError)) {
+          this.error = describeApiError(err)
+        }
+        throw err
+      } finally {
+        this.updatingToolKey = ''
       }
     },
   },

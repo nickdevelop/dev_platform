@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Connection, CopyDocument, Plus, Refresh, RefreshRight, View } from '@element-plus/icons-vue'
 import ListEmptyState from '../../shared/components/ListEmptyState.vue'
 import McpServerDialog from './McpServerDialog.vue'
+import McpToolList from './McpToolList.vue'
 import { useMcpStore } from '../../stores/mcp'
 import type { McpServer } from '../../api/mcp'
 
@@ -16,6 +17,8 @@ const autoSyncAgents = ref(true)
 const showDialog = ref(false)
 const editingServer = ref<McpServer | null>(null)
 const testingId = ref(0)
+const serversTableRef = ref<any>(null)
+const expandedBuiltinSlugs = ref<Record<string, boolean>>({})
 
 watch(
   () => mcpStore.overview,
@@ -180,6 +183,23 @@ async function handleDelete(server: McpServer) {
   } catch (err: any) {
     ElMessage.error(err?.message || `删除「${server.name}」失败`)
   }
+}
+
+function toggleBuiltinTools(slug: string) {
+  expandedBuiltinSlugs.value[slug] = !expandedBuiltinSlugs.value[slug]
+}
+
+function handleServerExpandChange(row: McpServer, expandedOrRows: McpServer[] | boolean) {
+  const isExpanded = Array.isArray(expandedOrRows)
+    ? expandedOrRows.some((r) => r.id === row.id)
+    : Boolean(expandedOrRows)
+  if (isExpanded && row.enabled && row.status === 'disconnected' && mcpStore.reconnectingId !== row.id) {
+    void mcpStore.reconnectServer(row.id).catch(() => {})
+  }
+}
+
+function toggleExternalRow(row: McpServer) {
+  serversTableRef.value?.toggleRowExpansion(row)
 }
 
 function statusTagType(status: string): 'success' | 'danger' | 'info' | 'warning' {
@@ -414,18 +434,31 @@ function statusLabel(status: string): string {
                 {{ statusLabel(srv.status) }}
               </el-tag>
             </div>
-            <span class="builtin-count">{{ srv.toolCount }} 个工具</span>
+            <div class="builtin-head-actions">
+              <span class="builtin-count font-mono">
+                {{ srv.enabledToolCount ?? srv.toolCount }} / {{ srv.toolCount }} 个工具
+              </span>
+              <el-button link type="primary" size="small" @click="toggleBuiltinTools(srv.slug)">
+                {{ expandedBuiltinSlugs[srv.slug] ? '收起工具列表' : '管理与查看工具' }}
+              </el-button>
+            </div>
           </div>
           <p class="settings-panel-desc">{{ srv.description }}</p>
-          <div class="builtin-tools">
+          <McpToolList v-if="expandedBuiltinSlugs[srv.slug]" :server="srv" />
+          <div v-else class="builtin-tools">
             <el-tooltip
               v-for="tool in srv.tools"
-              :key="tool.name"
+              :key="tool.rawName"
               :content="tool.description || tool.name"
               placement="top"
             >
-              <el-tag size="small" effect="plain" disable-transitions>
-                {{ tool.rawName || tool.name }}
+              <el-tag
+                size="small"
+                :type="tool.enabled ? undefined : 'info'"
+                effect="plain"
+                disable-transitions
+              >
+                {{ tool.name }}
               </el-tag>
             </el-tooltip>
           </div>
@@ -445,11 +478,19 @@ function statusLabel(status: string): string {
       </div>
 
       <el-table
+        ref="serversTableRef"
         :data="mcpStore.externalServers"
         row-key="id"
         data-test="mcp-servers-table"
+        @expand-change="handleServerExpandChange"
       >
-        <el-table-column label="服务名称" min-width="180">
+        <el-table-column type="expand" width="40">
+          <template #default="{ row }">
+            <McpToolList :server="row as McpServer" />
+          </template>
+        </el-table-column>
+
+        <el-table-column label="服务名称" min-width="170">
           <template #default="{ row }">
             <div class="srv-name-cell">
               <span class="srv-name">{{ row.name }}</span>
@@ -458,7 +499,7 @@ function statusLabel(status: string): string {
           </template>
         </el-table-column>
 
-        <el-table-column label="协议" width="90">
+        <el-table-column label="协议" width="80">
           <template #default="{ row }">
             <el-tag
               :class="['entity-chip', row.transport === 'http' ? 'entity-chip--transport-http' : 'entity-chip--transport-stdio']"
@@ -471,7 +512,7 @@ function statusLabel(status: string): string {
           </template>
         </el-table-column>
 
-        <el-table-column label="接入目标" min-width="200" show-overflow-tooltip>
+        <el-table-column label="接入目标" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="font-mono text-platform-text-muted">
               {{ row.transport === 'http' ? row.url : `${row.command || ''} ${(row.args || []).join(' ')}`.trim() || '—' }}
@@ -479,7 +520,7 @@ function statusLabel(status: string): string {
           </template>
         </el-table-column>
 
-        <el-table-column label="状态" width="92">
+        <el-table-column label="状态" width="84">
           <template #default="{ row }">
             <el-tooltip :disabled="!row.lastError" :content="row.lastError" placement="top">
               <el-tag
@@ -494,13 +535,20 @@ function statusLabel(status: string): string {
           </template>
         </el-table-column>
 
-        <el-table-column label="工具数" width="76" align="right">
+        <el-table-column label="工具数" width="86" align="right">
           <template #default="{ row }">
-            <span class="font-mono">{{ row.toolCount ?? 0 }}</span>
+            <el-button
+              link
+              type="primary"
+              class="font-mono"
+              @click="toggleExternalRow(row as McpServer)"
+            >
+              {{ row.enabledToolCount ?? row.toolCount ?? 0 }}/{{ row.toolCount ?? 0 }}
+            </el-button>
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="210" align="right">
+        <el-table-column label="操作" width="200" align="right">
           <template #default="{ row }">
             <div class="inline-flex items-center">
               <el-button
@@ -704,6 +752,12 @@ function statusLabel(status: string): string {
   font-size: var(--text-size-13);
   font-weight: 600;
   color: var(--color-text);
+}
+
+.builtin-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .builtin-count {

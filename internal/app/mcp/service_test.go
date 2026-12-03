@@ -225,3 +225,158 @@ func TestTestServerReusesStoredSecrets(t *testing.T) {
 		t.Fatalf("unexpected tools from TestServer: %+v", tools)
 	}
 }
+
+func TestToolConfigEnableDisableAliasAndDescription(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "data")
+	db, err := database.Open(dataDir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	if err := database.Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	remoteSrv := coremcp.NewServer(coremcp.ServerOptions{
+		Name:     "pg",
+		Provider: &fakeRemoteProvider{},
+	})
+	remoteHTTP := httptest.NewServer(remoteSrv.HTTPHandler(coremcp.HTTPOptions{}))
+	defer remoteHTTP.Close()
+
+	svc := NewService(db, nil)
+	defer svc.Close()
+	svc.RegisterBuiltin(BuiltinRegistration{
+		Slug:        "memory",
+		Name:        "记忆系统",
+		Description: "内置长期记忆",
+		Provider:    &fakeBuiltin{},
+	})
+
+	if _, err := svc.CreateServer(context.Background(), ServerInput{
+		Slug:      "postgres",
+		Name:      "Postgres MCP",
+		Transport: coremcp.TransportHTTP,
+		URL:       remoteHTTP.URL,
+	}); err != nil {
+		t.Fatalf("CreateServer: %v", err)
+	}
+
+	// 1. Set alias and custom description on external tool.
+	alias := "run_sql"
+	desc := "Execute SQL via platform alias"
+	updatedSrv, err := svc.UpdateToolConfig(context.Background(), "postgres", ToolConfigInput{
+		RawName:     "query",
+		Alias:       &alias,
+		Description: &desc,
+	})
+	if err != nil {
+		t.Fatalf("UpdateToolConfig external: %v", err)
+	}
+	if len(updatedSrv.Tools) != 1 || updatedSrv.Tools[0].Name != "run_sql" || updatedSrv.Tools[0].RawName != "query" || updatedSrv.Tools[0].Description != desc {
+		t.Fatalf("unexpected updated tool summary: %+v", updatedSrv.Tools)
+	}
+
+	// 2. Conflict check: builtin tool cannot reuse "run_sql".
+	if _, err := svc.UpdateToolConfig(context.Background(), "memory", ToolConfigInput{
+		RawName: "memory_search",
+		Alias:   &alias,
+	}); err == nil {
+		t.Fatal("expected alias conflict error")
+	}
+
+	// 3. Internal ListExecutableTools & ExecuteTool use alias and custom description.
+	execTools := svc.ListExecutableTools(context.Background(), nil, true)
+	foundAlias := false
+	for _, et := range execTools {
+		if et.Name == "run_sql" && et.Description == desc {
+			foundAlias = true
+		}
+		if et.Name == "postgres__query" {
+			t.Fatal("default name postgres__query should not be exposed when alias is set")
+		}
+	}
+	if !foundAlias {
+		t.Fatalf("expected run_sql in ListExecutableTools, got %+v", execTools)
+	}
+	out, isExt, err := svc.ExecuteTool(context.Background(), "run_sql", `{"sql":"SELECT 1"}`, coremcp.ExecutionMeta{Source: "agent"})
+	if err != nil || !isExt || !strings.Contains(out, "remote_ok") {
+		t.Fatalf("ExecuteTool by alias failed: out=%q isExt=%v err=%v", out, isExt, err)
+	}
+	if _, _, err := svc.ExecuteTool(context.Background(), "postgres__query", `{}`, coremcp.ExecutionMeta{Source: "agent"}); err == nil {
+		t.Fatal("expected old default name postgres__query to be rejected when aliased")
+	}
+
+	// 4. External unified gateway also exposes alias & custom description.
+	gw := httptest.NewServer(svc.GatewayHandler())
+	defer gw.Close()
+	token, _ := svc.EnsureGatewayToken(context.Background())
+	gwClient, err := coremcp.Connect(context.Background(), coremcp.ServerSpec{
+		Name:      "gw",
+		Transport: coremcp.TransportHTTP,
+		URL:       gw.URL,
+		Headers:   map[string]string{"Authorization": "Bearer " + token},
+	})
+	if err != nil {
+		t.Fatalf("Connect gateway: %v", err)
+	}
+	defer gwClient.Close()
+	gwTools, err := gwClient.ListTools(context.Background())
+	if err != nil {
+		t.Fatalf("gateway ListTools: %v", err)
+	}
+	gwMatched := false
+	for _, gt := range gwTools {
+		if gt.Name == "run_sql" && gt.Description == desc {
+			gwMatched = true
+		}
+	}
+	if !gwMatched {
+		t.Fatalf("expected gateway to expose aliased tool, got %+v", gwTools)
+	}
+	gwRes, err := gwClient.CallTool(context.Background(), "run_sql", json.RawMessage(`{"sql":"SELECT 2"}`))
+	if err != nil || gwRes.IsError || !strings.Contains(gwRes.ExtractText(), "remote_ok") {
+		t.Fatalf("gateway CallTool by alias failed: res=%+v err=%v", gwRes, err)
+	}
+
+	// 5. Disable tool: hidden from ListExecutableTools & gateway, rejected on ExecuteTool, still visible in ListServers.
+	disabled := false
+	afterDisable, err := svc.UpdateToolConfig(context.Background(), "postgres", ToolConfigInput{
+		RawName: "query",
+		Enabled: &disabled,
+	})
+	if err != nil {
+		t.Fatalf("disable tool: %v", err)
+	}
+	if afterDisable.ToolCount != 1 || afterDisable.EnabledToolCount != 0 || afterDisable.Tools[0].Enabled {
+		t.Fatalf("unexpected counts/state after disable: %+v", afterDisable)
+	}
+	for _, et := range svc.ListExecutableTools(context.Background(), nil, true) {
+		if et.Name == "run_sql" {
+			t.Fatal("disabled tool should not appear in ListExecutableTools")
+		}
+	}
+	if _, _, err := svc.ExecuteTool(context.Background(), "run_sql", `{}`, coremcp.ExecutionMeta{Source: "agent"}); err == nil {
+		t.Fatal("expected disabled tool ExecuteTool to fail")
+	}
+
+	// 6. Re-enable and clear alias/description -> restores default name & description.
+	enabled := true
+	empty := ""
+	restored, err := svc.UpdateToolConfig(context.Background(), "postgres", ToolConfigInput{
+		RawName:     "query",
+		Enabled:     &enabled,
+		Alias:       &empty,
+		Description: &empty,
+	})
+	if err != nil {
+		t.Fatalf("restore tool: %v", err)
+	}
+	if restored.Tools[0].Name != "postgres__query" || !restored.Tools[0].Enabled {
+		t.Fatalf("expected restored default tool, got %+v", restored.Tools[0])
+	}
+}

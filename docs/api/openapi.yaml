@@ -6711,6 +6711,32 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/CSRFRejected'
+  /mcp/server-tools/{slug}:
+    put:
+      summary: Update per-tool enablement, alias, and description for an MCP server
+      operationId: updateMCPServerToolConfig
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Updated MCP server with effective tool list.
+        '400':
+          description: Invalid tool configuration.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '404':
+          description: MCP server not found.
+        '409':
+          description: Tool alias conflict.
   /memories:
     get:
       summary: List agent memories

@@ -188,3 +188,78 @@ func (r *Repository) deleteSecret(ctx context.Context, ref string) {
 		_ = r.secrets.Delete(ctx, ref)
 	}
 }
+
+func (r *Repository) ListAllToolConfigs() ([]database.MCPToolConfig, error) {
+	if r.db == nil {
+		return nil, nil
+	}
+	var rows []database.MCPToolConfig
+	if err := r.db.Order("server_slug ASC, raw_name ASC").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("mcp: list tool configs: %w", err)
+	}
+	return rows, nil
+}
+
+func (r *Repository) ListToolConfigsByServer(serverSlug string) ([]database.MCPToolConfig, error) {
+	if r.db == nil {
+		return nil, nil
+	}
+	var rows []database.MCPToolConfig
+	if err := r.db.Where("server_slug = ?", serverSlug).Order("raw_name ASC").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("mcp: list tool configs for %q: %w", serverSlug, err)
+	}
+	return rows, nil
+}
+
+func (r *Repository) GetToolConfig(serverSlug, rawName string) (database.MCPToolConfig, bool, error) {
+	if r.db == nil {
+		return database.MCPToolConfig{}, false, nil
+	}
+	var row database.MCPToolConfig
+	res := r.db.Where("server_slug = ? AND raw_name = ?", serverSlug, rawName).Limit(1).Find(&row)
+	if res.Error != nil {
+		return database.MCPToolConfig{}, false, fmt.Errorf("mcp: get tool config %q/%q: %w", serverSlug, rawName, res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return database.MCPToolConfig{}, false, nil
+	}
+	return row, true, nil
+}
+
+func (r *Repository) UpsertToolConfig(row *database.MCPToolConfig) error {
+	if r.db == nil {
+		return nil
+	}
+	if row.ID == 0 {
+		if err := r.db.Create(row).Error; err != nil {
+			return fmt.Errorf("mcp: create tool config: %w", err)
+		}
+		return nil
+	}
+	if err := r.db.Save(row).Error; err != nil {
+		return fmt.Errorf("mcp: save tool config: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) RenameToolConfigServerSlug(oldSlug, newSlug string) error {
+	if r.db == nil || oldSlug == "" || newSlug == "" || oldSlug == newSlug {
+		return nil
+	}
+	if err := r.db.Model(&database.MCPToolConfig{}).
+		Where("server_slug = ?", oldSlug).
+		Update("server_slug", newSlug).Error; err != nil {
+		return fmt.Errorf("mcp: rename tool config server_slug %q -> %q: %w", oldSlug, newSlug, err)
+	}
+	return nil
+}
+
+func (r *Repository) DeleteToolConfigsByServer(serverSlug string) error {
+	if r.db == nil || serverSlug == "" {
+		return nil
+	}
+	if err := r.db.Where("server_slug = ?", serverSlug).Delete(&database.MCPToolConfig{}).Error; err != nil {
+		return fmt.Errorf("mcp: delete tool configs for %q: %w", serverSlug, err)
+	}
+	return nil
+}

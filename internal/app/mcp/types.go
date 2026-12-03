@@ -30,6 +30,9 @@ var (
 	ErrInvalidServer  = errors.New("mcp: invalid server configuration")
 	ErrServerConflict = errors.New("mcp: server slug already exists")
 	ErrUnsupported    = errors.New("mcp: backend does not support MCP configuration")
+	ErrInvalidTool    = errors.New("mcp: invalid tool configuration")
+	ErrToolConflict   = errors.New("mcp: tool alias conflicts with another tool")
+	ErrToolNotFound   = errors.New("mcp: tool not found")
 )
 
 // SecretStore abstracts the platform secret store for credentials and gateway tokens.
@@ -41,13 +44,25 @@ type SecretStore interface {
 
 // ToolSummary describes one discovered tool exposed by a built-in or external MCP server.
 type ToolSummary struct {
-	Name        string          `json:"name"`
-	RawName     string          `json:"rawName"`
-	Description string          `json:"description,omitempty"`
-	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
-	ReadOnly    bool            `json:"readOnly"`
-	ServerSlug  string          `json:"serverSlug"`
-	Kind        string          `json:"kind"`
+	Name              string          `json:"name"`
+	RawName           string          `json:"rawName"`
+	Alias             string          `json:"alias,omitempty"`
+	Description       string          `json:"description,omitempty"`
+	RawDescription    string          `json:"rawDescription,omitempty"`
+	CustomDescription string          `json:"customDescription,omitempty"`
+	InputSchema       json.RawMessage `json:"inputSchema,omitempty"`
+	ReadOnly          bool            `json:"readOnly"`
+	Enabled           bool            `json:"enabled"`
+	ServerSlug        string          `json:"serverSlug"`
+	Kind              string          `json:"kind"`
+}
+
+// ToolConfigInput updates per-tool enablement, alias, and description overrides.
+type ToolConfigInput struct {
+	RawName     string  `json:"rawName"`
+	Enabled     *bool   `json:"enabled,omitempty"`
+	Alias       *string `json:"alias,omitempty"`
+	Description *string `json:"description,omitempty"`
 }
 
 // ServerDTO is the JSON-stable API representation of one MCP capability/server.
@@ -72,6 +87,7 @@ type ServerDTO struct {
 	LastError        string        `json:"lastError,omitempty"`
 	Tools            []ToolSummary `json:"tools"`
 	ToolCount        int           `json:"toolCount"`
+	EnabledToolCount int           `json:"enabledToolCount"`
 	CreatedAt        *time.Time    `json:"createdAt,omitempty"`
 	UpdatedAt        *time.Time    `json:"updatedAt,omitempty"`
 }

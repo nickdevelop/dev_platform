@@ -7,11 +7,22 @@ export type McpStatus = 'connected' | 'disconnected' | 'disabled' | 'error'
 export interface McpToolSummary {
   name: string
   rawName: string
+  alias?: string
   description?: string
+  rawDescription?: string
+  customDescription?: string
   inputSchema?: unknown
   readOnly: boolean
+  enabled: boolean
   serverSlug: string
   kind: McpKind | string
+}
+
+export interface McpToolConfigInput {
+  rawName: string
+  enabled?: boolean
+  alias?: string
+  description?: string
 }
 
 export interface McpServer {
@@ -35,6 +46,7 @@ export interface McpServer {
   lastError?: string
   tools: McpToolSummary[]
   toolCount: number
+  enabledToolCount: number
   createdAt?: string
   updatedAt?: string
 }
@@ -133,4 +145,8 @@ export function reconnectMcpServer(id: number): Promise<McpServer> {
 
 export function deleteMcpServer(id: number): Promise<void> {
   return mutate<void>('DELETE', `/mcp/servers/${id}`)
+}
+
+export function updateMcpToolConfig(slug: string, input: McpToolConfigInput): Promise<McpServer> {
+  return mutate<McpServer>('PUT', `/mcp/server-tools/${encodeURIComponent(slug)}`, input)
 }

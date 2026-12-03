@@ -30,9 +30,10 @@ const (
 )
 
 var (
-	slugPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
-	reservedSlugs   = map[string]bool{"memory": true, "knowledge": true}
-	toolNameCleaner = regexp.MustCompile(`[^A-Za-z0-9_]+`)
+	slugPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
+	reservedSlugs    = map[string]bool{"memory": true, "knowledge": true}
+	toolNameCleaner  = regexp.MustCompile(`[^A-Za-z0-9_]+`)
+	toolAliasPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 )
 
 type managedClient struct {
@@ -264,6 +265,8 @@ func (s *Service) Overview(ctx context.Context) (OverviewDTO, error) {
 
 // ListServers returns all built-in capabilities and configured external MCP servers.
 func (s *Service) ListServers(ctx context.Context) ([]ServerDTO, error) {
+	cfgMap := s.loadAllToolConfigMap()
+
 	s.mu.RLock()
 	builtins := make([]BuiltinRegistration, 0, len(s.order))
 	for _, slug := range s.order {
@@ -273,34 +276,7 @@ func (s *Service) ListServers(ctx context.Context) ([]ServerDTO, error) {
 
 	out := make([]ServerDTO, 0, len(builtins)+8)
 	for _, b := range builtins {
-		enabled := true
-		if b.IsEnabled != nil {
-			enabled = b.IsEnabled()
-		}
-		var tools []coremcp.Tool
-		if b.Provider != nil {
-			tools, _ = b.Provider.ListTools(ctx)
-		}
-		summaries := make([]ToolSummary, 0, len(tools))
-		for _, t := range tools {
-			summaries = append(summaries, toToolSummary(b.Slug, KindBuiltin, t.Name, t))
-		}
-		status := StatusDisabled
-		if enabled {
-			status = StatusConnected
-		}
-		out = append(out, ServerDTO{
-			ID:          0,
-			Kind:        KindBuiltin,
-			Slug:        b.Slug,
-			Name:        b.Name,
-			Description: b.Description,
-			Transport:   KindBuiltin,
-			Enabled:     enabled,
-			Status:      status,
-			Tools:       summaries,
-			ToolCount:   len(summaries),
-		})
+		out = append(out, s.builtinDTO(ctx, b, cfgMap[b.Slug]))
 	}
 
 	rows, err := s.repo.ListServers()
@@ -308,7 +284,7 @@ func (s *Service) ListServers(ctx context.Context) ([]ServerDTO, error) {
 		return nil, err
 	}
 	for _, row := range rows {
-		out = append(out, s.externalDTO(ctx, row))
+		out = append(out, s.externalDTOWithConfigs(ctx, row, cfgMap[row.Slug]))
 	}
 	return out, nil
 }
@@ -384,6 +360,9 @@ func (s *Service) UpdateServer(ctx context.Context, id uint, input ServerInput) 
 	if err := s.repo.UpdateServer(&row); err != nil {
 		return ServerDTO{}, err
 	}
+	if row.Slug != existing.Slug {
+		_ = s.repo.RenameToolConfigServerSlug(existing.Slug, row.Slug)
+	}
 	s.disconnectServer(row.ID)
 	if row.Enabled {
 		_, _ = s.ReconnectServer(ctx, row.ID)
@@ -401,6 +380,7 @@ func (s *Service) DeleteServer(ctx context.Context, id uint) error {
 	if err := s.repo.DeleteServer(id); err != nil {
 		return err
 	}
+	_ = s.repo.DeleteToolConfigsByServer(row.Slug)
 	s.repo.deleteSecret(ctx, row.EnvSecretRef)
 	s.repo.deleteSecret(ctx, row.HeadersSecretRef)
 	return nil
@@ -438,7 +418,7 @@ func (s *Service) TestServer(ctx context.Context, input ServerInput) ([]ToolSumm
 	}
 	out := make([]ToolSummary, 0, len(tools))
 	for _, t := range tools {
-		out = append(out, toToolSummary(row.Slug, KindExternal, externalToolName(row.Slug, t.Name), t))
+		out = append(out, toToolSummary(row.Slug, row.Name, KindExternal, t, nil))
 	}
 	return out, nil
 }
@@ -520,6 +500,7 @@ func (s *Service) ListExecutableTools(ctx context.Context, allowedSlugs []string
 			allowed[trimmed] = true
 		}
 	}
+	cfgMap := s.loadAllToolConfigMap()
 
 	s.mu.RLock()
 	builtins := make([]BuiltinRegistration, 0, len(s.order))
@@ -543,10 +524,21 @@ func (s *Service) ListExecutableTools(ctx context.Context, allowedSlugs []string
 		if err != nil {
 			continue
 		}
+		serverCfgs := cfgMap[b.Slug]
 		for _, t := range tools {
+			var tc *database.MCPToolConfig
+			if serverCfgs != nil {
+				if found, ok := serverCfgs[t.Name]; ok {
+					tc = &found
+				}
+			}
+			exposedName, effectiveDesc, _, enabled := effectiveToolPresentation(b.Slug, b.Name, KindBuiltin, t, tc)
+			if !enabled {
+				continue
+			}
 			out = append(out, ExecutableTool{
-				Name:        t.Name,
-				Description: t.Description,
+				Name:        exposedName,
+				Description: effectiveDesc,
 				Parameters:  t.InputSchema,
 				ReadOnly:    t.Annotations != nil && t.Annotations.ReadOnlyHint != nil && *t.Annotations.ReadOnlyHint,
 				ServerSlug:  b.Slug,
@@ -567,10 +559,21 @@ func (s *Service) ListExecutableTools(ctx context.Context, allowedSlugs []string
 			continue
 		}
 		tools := s.ensureExternalTools(ctx, row)
+		serverCfgs := cfgMap[row.Slug]
 		for _, t := range tools {
+			var tc *database.MCPToolConfig
+			if serverCfgs != nil {
+				if found, ok := serverCfgs[t.Name]; ok {
+					tc = &found
+				}
+			}
+			exposedName, effectiveDesc, _, enabled := effectiveToolPresentation(row.Slug, row.Name, KindExternal, t, tc)
+			if !enabled {
+				continue
+			}
 			out = append(out, ExecutableTool{
-				Name:        externalToolName(row.Slug, t.Name),
-				Description: fmt.Sprintf("[%s] %s", row.Name, t.Description),
+				Name:        exposedName,
+				Description: effectiveDesc,
 				Parameters:  t.InputSchema,
 				ReadOnly:    t.Annotations != nil && t.Annotations.ReadOnlyHint != nil && *t.Annotations.ReadOnlyHint,
 				ServerSlug:  row.Slug,
@@ -593,7 +596,9 @@ func (s *Service) ExecuteTool(ctx context.Context, name string, argsJSON string,
 		rawArgs = json.RawMessage(`{}`)
 	}
 
-	// Check built-in providers first.
+	cfgMap := s.loadAllToolConfigMap()
+
+	// Check built-in providers first (matching exposed name: alias or raw name).
 	s.mu.RLock()
 	builtins := make([]BuiltinRegistration, 0, len(s.order))
 	for _, slug := range s.order {
@@ -612,38 +617,72 @@ func (s *Service) ExecuteTool(ctx context.Context, name string, argsJSON string,
 		if err != nil {
 			continue
 		}
+		serverCfgs := cfgMap[b.Slug]
 		for _, t := range tools {
-			if t.Name == name {
-				res, callErr := b.Provider.CallTool(ctx, name, rawArgs, meta)
-				if callErr != nil {
-					return "", false, callErr
+			var tc *database.MCPToolConfig
+			if serverCfgs != nil {
+				if found, ok := serverCfgs[t.Name]; ok {
+					tc = &found
 				}
-				txt := truncateOutput(res.ExtractText())
-				if res.IsError {
-					return txt, false, fmt.Errorf("%s", txt)
-				}
-				return txt, false, nil
 			}
+			exposedName, _, _, enabled := effectiveToolPresentation(b.Slug, b.Name, KindBuiltin, t, tc)
+			if exposedName != name {
+				continue
+			}
+			if !enabled {
+				return "", false, fmt.Errorf("mcp: tool %q is disabled", name)
+			}
+			res, callErr := b.Provider.CallTool(ctx, t.Name, rawArgs, meta)
+			if callErr != nil {
+				return "", false, callErr
+			}
+			txt := truncateOutput(res.ExtractText())
+			if res.IsError {
+				return txt, false, fmt.Errorf("%s", txt)
+			}
+			return txt, false, nil
 		}
 	}
 
-	// Route external namespaced tool (<slug>__<rawName>).
-	parts := strings.SplitN(name, "__", 2)
-	if len(parts) != 2 {
-		return "", true, fmt.Errorf("mcp: tool %q not found", name)
+	// Resolve external server & original raw tool name (either via configured alias or <slug>__<rawName>).
+	slug, rawName, aliasedCfg, resolvedByAlias := resolveExternalTargetByName(name, cfgMap)
+	if !resolvedByAlias {
+		parts := strings.SplitN(name, "__", 2)
+		if len(parts) != 2 {
+			return "", true, fmt.Errorf("mcp: tool %q not found", name)
+		}
+		slug, rawName = parts[0], parts[1]
 	}
-	slug, rawName := parts[0], parts[1]
+
 	row, ok, err := s.repo.GetServerBySlug(slug)
 	if err != nil || !ok || !row.Enabled {
 		return "", true, fmt.Errorf("mcp: server %q unavailable", slug)
+	}
+
+	if aliasedCfg != nil && !aliasedCfg.Enabled {
+		return "", true, fmt.Errorf("mcp: tool %q is disabled", name)
 	}
 
 	client, envMap, headersMap, err := s.ensureExternalClient(ctx, row)
 	if err != nil {
 		return "", true, err
 	}
-	// Resolve sanitized raw name back to server's original tool name.
-	actualName := s.resolveOriginalToolName(row.ID, rawName)
+
+	actualName := rawName
+	if !resolvedByAlias {
+		actualName = s.resolveOriginalToolName(row.ID, rawName)
+		if serverCfgs := cfgMap[row.Slug]; serverCfgs != nil {
+			if tc, exists := serverCfgs[actualName]; exists {
+				if strings.TrimSpace(tc.Alias) != "" && strings.TrimSpace(tc.Alias) != name {
+					return "", true, fmt.Errorf("mcp: tool %q not found", name)
+				}
+				if !tc.Enabled {
+					return "", true, fmt.Errorf("mcp: tool %q is disabled", name)
+				}
+			}
+		}
+	}
+
 	res, err := client.CallTool(ctx, actualName, rawArgs)
 	if err != nil {
 		// Retry once on dropped connection.
@@ -662,6 +701,73 @@ func (s *Service) ExecuteTool(ctx context.Context, name string, argsJSON string,
 		return txt, true, fmt.Errorf("%s", txt)
 	}
 	return txt, true, nil
+}
+
+// UpdateToolConfig updates per-tool enablement, alias, and description for a built-in or external MCP server.
+func (s *Service) UpdateToolConfig(ctx context.Context, serverSlug string, input ToolConfigInput) (ServerDTO, error) {
+	slug := strings.ToLower(strings.TrimSpace(serverSlug))
+	rawName := strings.TrimSpace(input.RawName)
+	if slug == "" || rawName == "" {
+		return ServerDTO{}, fmt.Errorf("%w: serverSlug and rawName are required", ErrInvalidTool)
+	}
+
+	// Verify server exists (either built-in or external).
+	s.mu.RLock()
+	builtin, isBuiltin := s.builtins[slug]
+	s.mu.RUnlock()
+
+	var extRow database.MCPServer
+	if !isBuiltin {
+		found, ok, err := s.repo.GetServerBySlug(slug)
+		if err != nil {
+			return ServerDTO{}, err
+		}
+		if !ok {
+			return ServerDTO{}, ErrServerNotFound
+		}
+		extRow = found
+	}
+
+	existing, exists, err := s.repo.GetToolConfig(slug, rawName)
+	if err != nil {
+		return ServerDTO{}, err
+	}
+	if !exists {
+		existing = database.MCPToolConfig{
+			ServerSlug: slug,
+			RawName:    rawName,
+			Enabled:    true,
+		}
+	}
+
+	if input.Enabled != nil {
+		existing.Enabled = *input.Enabled
+	}
+	if input.Alias != nil {
+		alias := strings.TrimSpace(*input.Alias)
+		if alias != "" {
+			if !toolAliasPattern.MatchString(alias) {
+				return ServerDTO{}, fmt.Errorf("%w: alias must match [A-Za-z0-9][A-Za-z0-9_-]{0,63}", ErrInvalidTool)
+			}
+			if err := s.checkToolAliasConflict(ctx, slug, rawName, alias); err != nil {
+				return ServerDTO{}, err
+			}
+		}
+		existing.Alias = alias
+	}
+	if input.Description != nil {
+		existing.Description = strings.TrimSpace(*input.Description)
+	}
+
+	if err := s.repo.UpsertToolConfig(&existing); err != nil {
+		return ServerDTO{}, err
+	}
+
+	if isBuiltin {
+		cfgs := s.loadServerToolConfigMap(slug)
+		return s.builtinDTO(ctx, builtin, cfgs), nil
+	}
+	return s.externalDTO(ctx, extRow), nil
 }
 
 // GatewayProvider exposes the aggregated enabled tools as a coremcp.ToolProvider
@@ -965,6 +1071,53 @@ func (s *Service) disconnectServer(id uint) {
 }
 
 func (s *Service) externalDTO(ctx context.Context, row database.MCPServer) ServerDTO {
+	return s.externalDTOWithConfigs(ctx, row, s.loadServerToolConfigMap(row.Slug))
+}
+
+func (s *Service) builtinDTO(ctx context.Context, b BuiltinRegistration, serverCfgs map[string]database.MCPToolConfig) ServerDTO {
+	enabled := true
+	if b.IsEnabled != nil {
+		enabled = b.IsEnabled()
+	}
+	var tools []coremcp.Tool
+	if b.Provider != nil {
+		tools, _ = b.Provider.ListTools(ctx)
+	}
+	summaries := make([]ToolSummary, 0, len(tools))
+	enabledCount := 0
+	for _, t := range tools {
+		var tc *database.MCPToolConfig
+		if serverCfgs != nil {
+			if found, ok := serverCfgs[t.Name]; ok {
+				tc = &found
+			}
+		}
+		summary := toToolSummary(b.Slug, b.Name, KindBuiltin, t, tc)
+		if summary.Enabled {
+			enabledCount++
+		}
+		summaries = append(summaries, summary)
+	}
+	status := StatusDisabled
+	if enabled {
+		status = StatusConnected
+	}
+	return ServerDTO{
+		ID:               0,
+		Kind:             KindBuiltin,
+		Slug:             b.Slug,
+		Name:             b.Name,
+		Description:      b.Description,
+		Transport:        KindBuiltin,
+		Enabled:          enabled,
+		Status:           status,
+		Tools:            summaries,
+		ToolCount:        len(summaries),
+		EnabledToolCount: enabledCount,
+	}
+}
+
+func (s *Service) externalDTOWithConfigs(ctx context.Context, row database.MCPServer, serverCfgs map[string]database.MCPToolConfig) ServerDTO {
 	var args []string
 	if strings.TrimSpace(row.ArgsJSON) != "" {
 		_ = json.Unmarshal([]byte(row.ArgsJSON), &args)
@@ -979,6 +1132,7 @@ func (s *Service) externalDTO(ctx context.Context, row database.MCPServer) Serve
 	status := StatusDisconnected
 	lastErr := ""
 	var summaries []ToolSummary
+	enabledCount := 0
 	if !row.Enabled {
 		status = StatusDisabled
 	} else if mc != nil {
@@ -986,7 +1140,17 @@ func (s *Service) externalDTO(ctx context.Context, row database.MCPServer) Serve
 		lastErr = mc.lastError
 		summaries = make([]ToolSummary, 0, len(mc.tools))
 		for _, t := range mc.tools {
-			summaries = append(summaries, toToolSummary(row.Slug, KindExternal, externalToolName(row.Slug, t.Name), t))
+			var tc *database.MCPToolConfig
+			if serverCfgs != nil {
+				if found, ok := serverCfgs[t.Name]; ok {
+					tc = &found
+				}
+			}
+			summary := toToolSummary(row.Slug, row.Name, KindExternal, t, tc)
+			if summary.Enabled {
+				enabledCount++
+			}
+			summaries = append(summaries, summary)
 		}
 	}
 	if summaries == nil {
@@ -1016,9 +1180,102 @@ func (s *Service) externalDTO(ctx context.Context, row database.MCPServer) Serve
 		LastError:        lastErr,
 		Tools:            summaries,
 		ToolCount:        len(summaries),
+		EnabledToolCount: enabledCount,
 		CreatedAt:        &created,
 		UpdatedAt:        &updated,
 	}
+}
+
+func (s *Service) loadAllToolConfigMap() map[string]map[string]database.MCPToolConfig {
+	rows, err := s.repo.ListAllToolConfigs()
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+	out := make(map[string]map[string]database.MCPToolConfig)
+	for _, r := range rows {
+		if out[r.ServerSlug] == nil {
+			out[r.ServerSlug] = make(map[string]database.MCPToolConfig)
+		}
+		out[r.ServerSlug][r.RawName] = r
+	}
+	return out
+}
+
+func (s *Service) loadServerToolConfigMap(slug string) map[string]database.MCPToolConfig {
+	rows, err := s.repo.ListToolConfigsByServer(slug)
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+	out := make(map[string]database.MCPToolConfig, len(rows))
+	for _, r := range rows {
+		out[r.RawName] = r
+	}
+	return out
+}
+
+func (s *Service) checkToolAliasConflict(ctx context.Context, targetSlug, targetRawName, alias string) error {
+	servers, err := s.ListServers(ctx)
+	if err == nil {
+		for _, srv := range servers {
+			for _, t := range srv.Tools {
+				if srv.Slug == targetSlug && t.RawName == targetRawName {
+					continue
+				}
+				if t.Name == alias {
+					return fmt.Errorf("%w: %q is already used by %s/%s", ErrToolConflict, alias, srv.Slug, t.RawName)
+				}
+			}
+		}
+	}
+	rows, err := s.repo.ListAllToolConfigs()
+	if err == nil {
+		for _, r := range rows {
+			if r.ServerSlug == targetSlug && r.RawName == targetRawName {
+				continue
+			}
+			if strings.TrimSpace(r.Alias) == alias {
+				return fmt.Errorf("%w: %q is already assigned to %s/%s", ErrToolConflict, alias, r.ServerSlug, r.RawName)
+			}
+		}
+	}
+	return nil
+}
+
+func resolveExternalTargetByName(name string, cfgMap map[string]map[string]database.MCPToolConfig) (slug, rawName string, cfg *database.MCPToolConfig, matched bool) {
+	for srvSlug, tools := range cfgMap {
+		for rName, tc := range tools {
+			if strings.TrimSpace(tc.Alias) == name {
+				tcCopy := tc
+				return srvSlug, rName, &tcCopy, true
+			}
+		}
+	}
+	return "", "", nil, false
+}
+
+func effectiveToolPresentation(serverSlug, serverName, kind string, t coremcp.Tool, cfg *database.MCPToolConfig) (exposedName, effectiveDesc, rawDesc string, enabled bool) {
+	enabled = true
+	if cfg != nil {
+		enabled = cfg.Enabled
+	}
+
+	exposedName = t.Name
+	if kind == KindExternal {
+		exposedName = externalToolName(serverSlug, t.Name)
+	}
+	if cfg != nil && strings.TrimSpace(cfg.Alias) != "" {
+		exposedName = strings.TrimSpace(cfg.Alias)
+	}
+
+	rawDesc = t.Description
+	effectiveDesc = rawDesc
+	if kind == KindExternal {
+		effectiveDesc = fmt.Sprintf("[%s] %s", serverName, rawDesc)
+	}
+	if cfg != nil && strings.TrimSpace(cfg.Description) != "" {
+		effectiveDesc = strings.TrimSpace(cfg.Description)
+	}
+	return exposedName, effectiveDesc, rawDesc, enabled
 }
 
 func (s *Service) validateExternalInput(input ServerInput, existing *database.MCPServer) (database.MCPServer, map[string]string, map[string]string, error) {
@@ -1109,16 +1366,26 @@ func buildSpec(row database.MCPServer, envMap, headersMap map[string]string) cor
 	}
 }
 
-func toToolSummary(serverSlug, kind, exposedName string, t coremcp.Tool) ToolSummary {
+func toToolSummary(serverSlug, serverName, kind string, t coremcp.Tool, cfg *database.MCPToolConfig) ToolSummary {
 	ro := t.Annotations != nil && t.Annotations.ReadOnlyHint != nil && *t.Annotations.ReadOnlyHint
+	exposedName, effectiveDesc, rawDesc, enabled := effectiveToolPresentation(serverSlug, serverName, kind, t, cfg)
+	var alias, customDesc string
+	if cfg != nil {
+		alias = strings.TrimSpace(cfg.Alias)
+		customDesc = strings.TrimSpace(cfg.Description)
+	}
 	return ToolSummary{
-		Name:        exposedName,
-		RawName:     t.Name,
-		Description: t.Description,
-		InputSchema: t.InputSchema,
-		ReadOnly:    ro,
-		ServerSlug:  serverSlug,
-		Kind:        kind,
+		Name:              exposedName,
+		RawName:           t.Name,
+		Alias:             alias,
+		Description:       effectiveDesc,
+		RawDescription:    rawDesc,
+		CustomDescription: customDesc,
+		InputSchema:       t.InputSchema,
+		ReadOnly:          ro,
+		Enabled:           enabled,
+		ServerSlug:        serverSlug,
+		Kind:              kind,
 	}
 }
 

@@ -756,6 +756,12 @@ var migrationSteps = []migrationStep{
 		}
 		return nil
 	}},
+	{version: 47, name: "create_mcp_tool_configs_table", run: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&MCPToolConfig{}) {
+			return tx.Migrator().CreateTable(&MCPToolConfig{})
+		}
+		return nil
+	}},
 }
 
 // Migrate brings the schema to the latest version: it creates the
