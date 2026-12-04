@@ -899,7 +899,7 @@ watch(
           {{ formatDateTime(run) }}
         </li>
       </ol>
-      <p v-else class="text-2xs text-amber-500 py-1">
+      <p v-else class="field-hint py-1">
         当前表达式在未来 5 年内无法产生执行时刻，请检查字段配置（如已过期的年份或互斥的日/周配置）。
       </p>
     </div>
