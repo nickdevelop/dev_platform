@@ -76,7 +76,7 @@ describe('AppearanceSettings', () => {
     expect(wrapper.find('[data-theme-option="dark"]').exists()).toBe(false)
     expect(wrapper.findAll('[data-density-option]')).toHaveLength(0)
     // 分区标题从 fieldset/legend 换成设置中心的统一分区卡（v2 §四）。
-    expect(wrapper.findAll('.settings-panel-title').map((title) => title.text())).toEqual([
+    expect(wrapper.findAll('.surface-card-title').map((title) => title.text())).toEqual([
       '主题配色',
       '字号',
       'PlantUML 渲染模式',

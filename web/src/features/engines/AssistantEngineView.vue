@@ -1,9 +1,13 @@
 <script setup lang="ts">
-// Assistant Chat Engine settings panel.
-// Element Plus migration: the save action is an `el-button`, the platform-tools
-// permission an `el-checkbox`, and the save result is reported once through
-// `ElMessage` (success and failure alike) instead of the inline ✓ that used to
-// push the header around.
+// Assistant Chat Engine settings panel (Type 02 · 配置画布).
+// Element Plus owns the interaction surface: the save action is an `el-button`,
+// the platform-tools permission an `el-checkbox`, and the save result is
+// reported once through `ElMessage` (success and failure alike).
+//
+// The v3 skeleton (docs/architecture/frontend-ui-system.md §2.3): the one
+// full-bleed `.page-header` shares its 24px baseline and 14px padding with every
+// list page, the L0 `.page-scroll-body` canvas carries L1 `.surface-card`s, and
+// each card clamps its form to `.form-measure` (880px, left aligned).
 import { ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useEnginesStore } from '../../stores/engines'
@@ -47,81 +51,144 @@ async function save() {
 </script>
 
 <template>
-  <div class="engine-panel space-y-6" v-if="localConfig">
-    <!-- Header -->
-    <header class="panel-header flex items-center justify-between pb-4 border-b border-border/70">
-      <div>
-        <div class="flex items-center gap-2.5">
-          <h1 class="text-xl font-semibold tracking-tight text-foreground">助手引擎</h1>
-          <span class="text-xs px-2 py-0.5 rounded border border-border bg-surface-muted text-muted-foreground font-mono">Platform Steward</span>
+  <section class="engine-panel" aria-label="助手引擎">
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">助手引擎</h1>
+          <span class="entity-id-chip font-mono">Platform Steward</span>
         </div>
-        <p class="text-xs text-muted-foreground mt-1">
+        <p class="page-subtitle">
           负责平台日常对话、项目元数据检索与提示词库管理等对话助手的运行时引擎行为。
         </p>
       </div>
-      <div class="flex items-center gap-2.5">
-        <el-button type="primary" :loading="enginesStore.saving" data-test="save-assistant-engine" @click="save">保存配置</el-button>
+      <div class="page-header-actions">
+        <el-button type="primary" :loading="enginesStore.saving" data-test="save-assistant-engine" @click="save">
+          保存配置
+        </el-button>
       </div>
     </header>
 
-    <!-- Section 1: Loop Control & Step Budget -->
-    <section class="panel-section bg-surface/40 border border-border/80 rounded-lg p-5 space-y-4" aria-labelledby="assistant-budget-title">
-      <div class="section-head pb-2 border-b border-border/40">
-        <h2 id="assistant-budget-title" class="text-sm font-semibold text-foreground">对话循环与步数预算</h2>
-      </div>
-
-      <EngineStepControl
-        v-model="localConfig.maxSteps"
-        label="单轮最大工具调用步数"
-        hint="防止模型在连续调用平台内部工具时陷入死循环。达到步数上限后将强制结束工具调用并输出最终文本答复。"
-        input-id="assistant-max-steps-input"
-        :presets="stepPresets"
-      />
-    </section>
-
-    <!-- Section 2: Platform Capability Tools -->
-    <section class="panel-section bg-surface/40 border border-border/80 rounded-lg p-5 space-y-4" aria-labelledby="assistant-tools-title">
-      <div class="section-head pb-2 border-b border-border/40">
-        <h2 id="assistant-tools-title" class="text-sm font-semibold text-foreground">平台能力与工具权限</h2>
-      </div>
-
-      <div class="space-y-2">
-        <div class="platform-tool-card flex items-start gap-3 p-3.5 rounded border border-border/70 bg-background/60 transition-colors">
-          <el-checkbox
-            v-model="localConfig.enablePlatformTools"
-            class="platform-tool-checkbox"
-            data-test="assistant-platform-tools"
-          >
-            <span class="text-xs font-medium text-foreground">开启平台管理权限（平台管家模式）</span>
-          </el-checkbox>
-          <p class="text-xs text-muted-foreground leading-relaxed flex-1 min-w-0 pt-0.5">
-            允许对话助手调用内置系统级工具读取并管理平台资源（包含检索项目拓扑结构、提示词库读写、角色库查询等）。
-          </p>
+    <div v-if="localConfig" class="page-scroll-body">
+      <!-- Section 1: Loop Control & Step Budget -->
+      <section class="surface-card" aria-labelledby="assistant-budget-title">
+        <header class="surface-card-head">
+          <h2 id="assistant-budget-title" class="surface-card-title">对话循环与步数预算</h2>
+        </header>
+        <div class="form-measure">
+          <EngineStepControl
+            v-model="localConfig.maxSteps"
+            label="单轮最大工具调用步数"
+            hint="防止模型在连续调用平台内部工具时陷入死循环。达到步数上限后将强制结束工具调用并输出最终文本答复。"
+            input-id="assistant-max-steps-input"
+            :presets="stepPresets"
+          />
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- Section 3: Extensibility Slots -->
-    <section class="panel-section bg-surface/20 border border-border/60 rounded-lg p-5 space-y-3" aria-labelledby="assistant-ext-title">
-      <div class="section-head pb-2 border-b border-border/40 flex items-center justify-between">
-        <h2 id="assistant-ext-title" class="text-sm font-semibold text-foreground">规划中扩展能力</h2>
-        <span class="text-xs text-muted-foreground font-mono">规划中</span>
-      </div>
-      <div class="space-y-2 text-xs text-muted-foreground leading-relaxed">
-        <div class="flex items-start gap-2">
-          <span class="text-accent font-mono text-xs select-none">•</span>
-          <p><strong class="text-foreground font-medium">细粒度工具权限白名单</strong>：支持按助手实例独立勾选开放的平台函数（如仅允许只读类工具，禁止写操作）。</p>
+      <!-- Section 2: Platform Capability Tools -->
+      <section class="surface-card" aria-labelledby="assistant-tools-title">
+        <header class="surface-card-head">
+          <h2 id="assistant-tools-title" class="surface-card-title">平台能力与工具权限</h2>
+        </header>
+        <div class="form-measure">
+          <div class="inset-switch-row">
+            <div class="min-w-0">
+              <el-checkbox
+                v-model="localConfig.enablePlatformTools"
+                class="platform-tool-checkbox"
+                data-test="assistant-platform-tools"
+              >
+                <span class="inset-switch-title">开启平台管理权限（平台管家模式）</span>
+              </el-checkbox>
+              <p class="inset-switch-desc">
+                允许对话助手调用内置系统级工具读取并管理平台资源（包含检索项目拓扑结构、提示词库读写、角色库查询等）。
+              </p>
+            </div>
+          </div>
         </div>
-        <div class="flex items-start gap-2">
-          <span class="text-accent font-mono text-xs select-none">•</span>
-          <p><strong class="text-foreground font-medium">联网搜索集成</strong>：预留外部搜索引擎适配器，为日常对话助手补充最新互联网知识检索。</p>
+      </section>
+
+      <!-- Section 3: Extensibility Slots -->
+      <section class="surface-card" aria-labelledby="assistant-ext-title">
+        <header class="surface-card-head surface-card-head-split">
+          <h2 id="assistant-ext-title" class="surface-card-title">规划中扩展能力</h2>
+          <span class="field-hint font-mono">规划中</span>
+        </header>
+        <div class="form-measure">
+          <ul class="roadmap-list">
+            <li>
+              <strong class="roadmap-term">细粒度工具权限白名单</strong>
+              <span class="roadmap-desc">支持按助手实例独立勾选开放的平台函数（如仅允许只读类工具，禁止写操作）。</span>
+            </li>
+            <li>
+              <strong class="roadmap-term">联网搜索集成</strong>
+              <span class="roadmap-desc">预留外部搜索引擎适配器，为日常对话助手补充最新互联网知识检索。</span>
+            </li>
+            <li>
+              <strong class="roadmap-term">Model Context Protocol (MCP)</strong>
+              <span class="roadmap-desc">支持通过标准 MCP 协议动态为助手挂载第三方数据源与自定义工具。</span>
+            </li>
+          </ul>
         </div>
-        <div class="flex items-start gap-2">
-          <span class="text-accent font-mono text-xs select-none">•</span>
-          <p><strong class="text-foreground font-medium">Model Context Protocol (MCP)</strong>：支持通过标准 MCP 协议动态为助手挂载第三方数据源与自定义工具。</p>
-        </div>
-      </div>
-    </section>
-  </div>
-  <div v-else class="py-12 text-center text-xs text-muted-foreground font-mono">正在加载助手引擎配置...</div>
+      </section>
+    </div>
+    <div v-else class="page-scroll-body">
+      <el-skeleton :rows="3" />
+    </div>
+  </section>
 </template>
+
+<style scoped>
+.engine-panel {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+/* L2 勾选行里的标签与说明：与开关行同一字阶，只是控件换成 el-checkbox。 */
+.platform-tool-checkbox {
+  height: auto;
+}
+
+.roadmap-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.roadmap-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--text-size-12);
+  line-height: 1.6;
+}
+
+.roadmap-list li::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  flex: none;
+  border-radius: 9999px;
+  background: var(--color-accent);
+}
+
+.roadmap-term {
+  font-weight: 500;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.roadmap-desc {
+  color: var(--color-text-muted);
+}
+</style>

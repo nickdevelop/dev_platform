@@ -125,166 +125,172 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="proxy-settings space-y-4" aria-label="服务代理设置">
-    <header class="settings-page-head">
-      <h1 class="settings-page-title">服务代理</h1>
-      <p class="settings-page-desc">
+  <section class="proxy-settings flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--color-bg)]" aria-label="服务代理设置">
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">服务代理</h1>
+        </div>
+        <p class="page-subtitle">
         将服务器上的静态构建目录或本地端口 HTTP 服务以平台端口的独立二级路径（<code>/proxy/:alias/</code>）
         直接暴露访问，支持免登录分享与 WebSocket HMR 热更新
-      </p>
+        </p>
+      </div>
     </header>
+    <div class="page-scroll-body">
 
-    <section class="settings-panel" aria-labelledby="proxy-list-title">
-      <header class="settings-panel-head settings-panel-head-split">
-        <div>
-          <h2 id="proxy-list-title" class="settings-panel-title">代理规则</h2>
-          <p class="settings-panel-desc">按 <code>/proxy/别名/</code> 暴露的访问路径与其映射目标</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <el-button :loading="loading" :icon="Refresh" data-test="btn-refresh-proxy" @click="fetchProxies">
-            刷新
-          </el-button>
-          <el-button type="primary" :icon="Plus" data-test="btn-create-proxy" @click="openCreateDialog">
-            新建代理
-          </el-button>
-        </div>
-      </header>
+      <section class="surface-card" aria-labelledby="proxy-list-title">
+        <header class="surface-card-head">
+          <div>
+            <h2 id="proxy-list-title" class="surface-card-title">代理规则</h2>
+            <p class="surface-card-desc">按 <code>/proxy/别名/</code> 暴露的访问路径与其映射目标</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <el-button :loading="loading" :icon="Refresh" data-test="btn-refresh-proxy" @click="fetchProxies">
+              刷新
+            </el-button>
+            <el-button type="primary" :icon="Plus" data-test="btn-create-proxy" @click="openCreateDialog">
+              新建代理
+            </el-button>
+          </div>
+        </header>
 
-      <el-table :data="proxies" row-key="id" data-test="proxy-table">
-        <el-table-column label="代理名称" min-width="130" show-overflow-tooltip>
-          <template #default="{ row }">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="font-medium">{{ row.name }}</span>
-              <span class="id-chip font-mono">#{{ row.id }}</span>
-            </div>
-          </template>
-        </el-table-column>
+        <el-table :data="proxies" row-key="id" data-test="proxy-table">
+          <el-table-column label="代理名称" min-width="130" show-overflow-tooltip>
+            <template #default="{ row }">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-medium">{{ row.name }}</span>
+                <span class="id-chip font-mono">#{{ row.id }}</span>
+              </div>
+            </template>
+          </el-table-column>
 
-        <el-table-column label="类型" width="84">
-          <template #default="{ row }">
-            <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" disable-transitions>
-              {{ row.type === 'directory' ? '静态目录' : '端口反代' }}
-            </el-tag>
-          </template>
-        </el-table-column>
+          <el-table-column label="类型" width="84">
+            <template #default="{ row }">
+              <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" disable-transitions>
+                {{ row.type === 'directory' ? '静态目录' : '端口反代' }}
+              </el-tag>
+            </template>
+          </el-table-column>
 
-        <!-- 列宽预算：设置中心画布扣除侧栏与内边距后只有 ~985px，八列加起来
-             必须装得下，否则 el-table 开横向滚动 + fixed="right" 会把中间的列
-             盖到固定列后面（芯片被切一半、「启用 / 更新时间」直接看不见）。
-             所以路径只留芯片，复制与打开改成图标链接（title / aria-label 说清范围）。 -->
-        <el-table-column label="访问路径" min-width="150">
-          <template #default="{ row }">
-            <div class="flex items-center gap-1 min-w-0">
-              <code class="path-code truncate" :title="getFullUrl(row.alias)">
-                /proxy/{{ row.alias }}/
-              </code>
-              <el-button
-                link
-                type="primary"
-                size="small"
-                :icon="CopyDocument"
-                title="复制访问链接"
-                aria-label="复制访问链接"
-                :data-test="`btn-copy-proxy-${row.id}`"
-                @click="copyUrl(row as ServiceProxy)"
+          <!-- 列宽预算：设置中心画布扣除侧栏与内边距后只有 ~985px，八列加起来
+               必须装得下，否则 el-table 开横向滚动 + fixed="right" 会把中间的列
+               盖到固定列后面（芯片被切一半、「启用 / 更新时间」直接看不见）。
+               所以路径只留芯片，复制与打开改成图标链接（title / aria-label 说清范围）。 -->
+          <el-table-column label="访问路径" min-width="150">
+            <template #default="{ row }">
+              <div class="flex items-center gap-1 min-w-0">
+                <code class="path-code truncate" :title="getFullUrl(row.alias)">
+                  /proxy/{{ row.alias }}/
+                </code>
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  :icon="CopyDocument"
+                  title="复制访问链接"
+                  aria-label="复制访问链接"
+                  :data-test="`btn-copy-proxy-${row.id}`"
+                  @click="copyUrl(row as ServiceProxy)"
+                />
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  :icon="Link"
+                  title="在新窗口打开"
+                  aria-label="在新窗口打开"
+                  :disabled="!row.enabled"
+                  :data-test="`btn-open-proxy-${row.id}`"
+                  @click="openUrl(row as ServiceProxy)"
+                />
+              </div>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="映射目标" min-width="130" show-overflow-tooltip>
+            <template #default="{ row }">
+              <code class="path-code">{{ row.type === 'directory' ? row.target : `127.0.0.1:${row.target}` }}</code>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="端口状态" width="76">
+            <template #default="{ row }">
+              <el-tag
+                v-if="row.type === 'port'"
+                :type="row.online ? 'success' : 'info'"
+                disable-transitions
+              >
+                {{ row.online ? '监听中' : '未连接' }}
+              </el-tag>
+              <span v-else class="text-platform-text-muted">—</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="启用" width="64" align="center">
+            <template #default="{ row }">
+              <el-switch
+                :model-value="row.enabled"
+                :loading="togglingId === row.id"
+                :disabled="togglingId !== null"
+                aria-label="启用此代理"
+                :data-test="`proxy-enabled-${row.id}`"
+                @change="handleToggle(row as ServiceProxy)"
               />
-              <el-button
-                link
-                type="primary"
-                size="small"
-                :icon="Link"
-                title="在新窗口打开"
-                aria-label="在新窗口打开"
-                :disabled="!row.enabled"
-                :data-test="`btn-open-proxy-${row.id}`"
-                @click="openUrl(row as ServiceProxy)"
-              />
-            </div>
-          </template>
-        </el-table-column>
+            </template>
+          </el-table-column>
 
-        <el-table-column label="映射目标" min-width="130" show-overflow-tooltip>
-          <template #default="{ row }">
-            <code class="path-code">{{ row.type === 'directory' ? row.target : `127.0.0.1:${row.target}` }}</code>
-          </template>
-        </el-table-column>
+          <el-table-column label="更新时间" width="120" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="font-mono">{{ formatListTime(row.updatedAt) }}</span>
+            </template>
+          </el-table-column>
 
-        <el-table-column label="端口状态" width="76">
-          <template #default="{ row }">
-            <el-tag
-              v-if="row.type === 'port'"
-              :type="row.online ? 'success' : 'info'"
-              disable-transitions
+          <el-table-column label="操作" width="100" align="right" fixed="right">
+            <template #default="{ row }">
+              <div class="inline-flex items-center gap-1">
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  :data-test="`btn-edit-proxy-${row.id}`"
+                  @click="openEditDialog(row as ServiceProxy)"
+                >
+                  编辑
+                </el-button>
+                <el-button
+                  link
+                  type="danger"
+                  size="small"
+                  :data-test="`btn-delete-proxy-${row.id}`"
+                  @click="removeProxy(row as ServiceProxy)"
+                >
+                  删除
+                </el-button>
+              </div>
+            </template>
+          </el-table-column>
+
+          <template #empty>
+            <ListEmptyState
+              :state="loading ? 'loading' : 'empty'"
+              :icon="Share"
+              title="暂无服务代理规则"
+              hint="可以将服务器上的网页产物目录或本地运行的 Web 端口（如 Vite 5173、后端 8080）暴露为独立的 ContextPath，直接通过浏览器访问或分享。"
             >
-              {{ row.online ? '监听中' : '未连接' }}
-            </el-tag>
-            <span v-else class="text-platform-text-muted">—</span>
+              <el-button type="primary" :icon="Plus" @click="openCreateDialog">创建第一个代理</el-button>
+            </ListEmptyState>
           </template>
-        </el-table-column>
+        </el-table>
+      </section>
 
-        <el-table-column label="启用" width="64" align="center">
-          <template #default="{ row }">
-            <el-switch
-              :model-value="row.enabled"
-              :loading="togglingId === row.id"
-              :disabled="togglingId !== null"
-              aria-label="启用此代理"
-              :data-test="`proxy-enabled-${row.id}`"
-              @change="handleToggle(row as ServiceProxy)"
-            />
-          </template>
-        </el-table-column>
-
-        <el-table-column label="更新时间" width="120" show-overflow-tooltip>
-          <template #default="{ row }">
-            <span class="font-mono">{{ formatListTime(row.updatedAt) }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="操作" width="100" align="right" fixed="right">
-          <template #default="{ row }">
-            <div class="inline-flex items-center gap-1">
-              <el-button
-                link
-                type="primary"
-                size="small"
-                :data-test="`btn-edit-proxy-${row.id}`"
-                @click="openEditDialog(row as ServiceProxy)"
-              >
-                编辑
-              </el-button>
-              <el-button
-                link
-                type="danger"
-                size="small"
-                :data-test="`btn-delete-proxy-${row.id}`"
-                @click="removeProxy(row as ServiceProxy)"
-              >
-                删除
-              </el-button>
-            </div>
-          </template>
-        </el-table-column>
-
-        <template #empty>
-          <ListEmptyState
-            :state="loading ? 'loading' : 'empty'"
-            :icon="Share"
-            title="暂无服务代理规则"
-            hint="可以将服务器上的网页产物目录或本地运行的 Web 端口（如 Vite 5173、后端 8080）暴露为独立的 ContextPath，直接通过浏览器访问或分享。"
-          >
-            <el-button type="primary" :icon="Plus" @click="openCreateDialog">创建第一个代理</el-button>
-          </ListEmptyState>
-        </template>
-      </el-table>
-    </section>
-
-    <ProxyEditDialog
-      v-if="isDialogOpen"
-      :proxy="activeProxy"
-      @close="isDialogOpen = false"
-      @saved="onDialogSaved"
-    />
+      <ProxyEditDialog
+        v-if="isDialogOpen"
+        :proxy="activeProxy"
+        @close="isDialogOpen = false"
+        @saved="onDialogSaved"
+      />
+    </div>
   </section>
 </template>
 

@@ -81,155 +81,169 @@ async function onQuickAssistantChange(checked: boolean) {
 </script>
 
 <template>
-  <section class="appearance-settings space-y-4" aria-label="外观设置">
-    <header class="settings-page-head">
-      <h1 class="settings-page-title">外观</h1>
-      <p class="settings-page-desc">
-        自定义工作台的主题配色、显示字号以及 PlantUML 架构图渲染方式
-      </p>
-    </header>
-
-    <!-- Theme Palette -->
-    <section class="settings-panel" aria-labelledby="appearance-theme-title">
-      <header class="settings-panel-head">
-        <h2 id="appearance-theme-title" class="settings-panel-title">主题配色</h2>
-        <p class="settings-panel-desc">选择符合您视觉习惯的配色体系，支持明亮浅色与低眩光暖冷色系</p>
-      </header>
-
-      <el-radio-group
-        class="theme-grid flex flex-wrap gap-2"
-        :model-value="themeKey"
-        @change="onThemeChange"
-      >
-        <el-radio
-          v-for="theme in themes"
-          :key="theme.key"
-          :value="theme.key"
-          border
-          class="option-card theme-card"
-          :data-theme-option="theme.key"
-        >
-          <div class="theme-body">
-            <!-- Live swatch preview: the palette itself, not a decoration. -->
-            <div
-              class="swatch-preview"
-              :style="{
-                background: theme.previewGradient || theme.colors.bg,
-                borderColor: theme.colors.borderStrong,
-              }"
-            >
-              <div class="swatch-top">
-                <span
-                  class="swatch-glyph"
-                  :style="{ color: theme.colors.text, background: theme.colors.surface }"
-                >
-                  Aa
-                </span>
-                <span class="swatch-dot" :style="{ background: theme.colors.primary }"></span>
-              </div>
-              <span class="swatch-rule" :style="{ background: theme.colors.border }"></span>
-            </div>
-            <span class="theme-label">{{ theme.label }}</span>
-          </div>
-        </el-radio>
-      </el-radio-group>
-    </section>
-
-    <!-- Font Size -->
-    <section class="settings-panel" aria-labelledby="appearance-font-title">
-      <header class="settings-panel-head">
-        <h2 id="appearance-font-title" class="settings-panel-title">字号</h2>
-        <p class="settings-panel-desc">控制全平台界面字体基准大小，各区域文本会按比例缩放</p>
-      </header>
-
-      <el-radio-group
-        class="font-size-row w-full"
-        data-font-size
-        :model-value="fontSizeKey"
-        @change="onFontSizeChange"
-      >
-        <el-radio
-          v-for="opt in fontSizes"
-          :key="opt.key"
-          :value="opt.key"
-          border
-          class="option-card font-size-option"
-          :data-font-size-option="opt.key"
-        >
-          {{ opt.label }}
-        </el-radio>
-      </el-radio-group>
-    </section>
-
-    <!-- PlantUML Rendering Mode -->
-    <section class="settings-panel" aria-labelledby="appearance-plantuml-title">
-      <header class="settings-panel-head">
-        <h2 id="appearance-plantuml-title" class="settings-panel-title">PlantUML 渲染模式</h2>
-        <p class="settings-panel-desc">
-          对话或文档中的时序图与架构图渲染引擎设置，支持内建本地离线生成或私有服务器
-        </p>
-      </header>
-
-      <el-radio-group
-        class="mode-row w-full"
-        :model-value="plantumlMode"
-        @change="onPlantumlModeChange"
-      >
-        <el-radio
-          v-for="mode in PLANTUML_MODES"
-          :key="mode.value"
-          :value="mode.value"
-          border
-          class="option-card mode-option"
-          :data-plantuml-mode="mode.value"
-        >
-          <div class="mode-body">
-            <span class="mode-label">{{ mode.label }}</span>
-            <span class="mode-desc">{{ mode.desc }}</span>
-          </div>
-        </el-radio>
-      </el-radio-group>
-
-      <div
-        v-if="appearance.plantumlMode === 'online'"
-        class="plantuml-url-field pt-1"
-      >
-        <el-input
-          data-plantuml-url
-          :model-value="appearance.plantumlServerUrl || DEFAULT_PLANTUML_SERVER_URL"
-          placeholder="https://www.plantuml.com/plantuml"
-          @change="onPlantumlServerUrlChange"
-        />
-        <p class="settings-field-hint">
-          支持填入企业内网自建 PlantUML 服务地址，默认使用官方安全渲染端点
-        </p>
-      </div>
-    </section>
-
-    <!-- Quick Assistant Switch -->
-    <section class="settings-panel" aria-labelledby="appearance-quick-title">
-      <header class="settings-panel-head">
-        <h2 id="appearance-quick-title" class="settings-panel-title">快捷助手</h2>
-      </header>
-
-      <div class="settings-switch-row">
-        <div class="min-w-0">
-          <div class="settings-switch-title">显示快捷助手漂浮按钮</div>
-          <p class="settings-switch-desc">
-            开启后，平台右上角将常驻快捷悬浮球，支持随时唤起 AI 提问；对话历史自动同步至 Chat「快捷助手」分组
-          </p>
+  <section class="appearance-settings flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--color-bg)]" aria-label="外观设置">
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">外观</h1>
         </div>
-
-        <el-switch
-          class="shrink-0"
-          :model-value="quickAssistant.enabled"
-          :disabled="quickAssistantSaving || quickAssistantLoading"
-          aria-label="显示快捷助手漂浮按钮"
-          data-test="quick-assistant-toggle"
-          @change="onQuickAssistantChange($event as boolean)"
-        />
+        <p class="page-subtitle">
+        自定义工作台的主题配色、显示字号以及 PlantUML 架构图渲染方式
+        </p>
       </div>
-    </section>
+    </header>
+    <div class="page-scroll-body">
+
+      <!-- Theme Palette -->
+      <section class="surface-card" aria-labelledby="appearance-theme-title">
+        <header class="surface-card-head">
+          <h2 id="appearance-theme-title" class="surface-card-title">主题配色</h2>
+          <p class="surface-card-desc">选择符合您视觉习惯的配色体系，支持明亮浅色与低眩光暖冷色系</p>
+        </header>
+        <div class="form-measure">
+
+          <el-radio-group
+            class="theme-grid flex flex-wrap gap-2"
+            :model-value="themeKey"
+            @change="onThemeChange"
+          >
+            <el-radio
+              v-for="theme in themes"
+              :key="theme.key"
+              :value="theme.key"
+              border
+              class="option-card theme-card"
+              :data-theme-option="theme.key"
+            >
+              <div class="theme-body">
+                <!-- Live swatch preview: the palette itself, not a decoration. -->
+                <div
+                  class="swatch-preview"
+                  :style="{
+                    background: theme.previewGradient || theme.colors.bg,
+                    borderColor: theme.colors.borderStrong,
+                  }"
+                >
+                  <div class="swatch-top">
+                    <span
+                      class="swatch-glyph"
+                      :style="{ color: theme.colors.text, background: theme.colors.surface }"
+                    >
+                      Aa
+                    </span>
+                    <span class="swatch-dot" :style="{ background: theme.colors.primary }"></span>
+                  </div>
+                  <span class="swatch-rule" :style="{ background: theme.colors.border }"></span>
+                </div>
+                <span class="theme-label">{{ theme.label }}</span>
+              </div>
+            </el-radio>
+          </el-radio-group>
+        </div>
+      </section>
+
+      <!-- Font Size -->
+      <section class="surface-card" aria-labelledby="appearance-font-title">
+        <header class="surface-card-head">
+          <h2 id="appearance-font-title" class="surface-card-title">字号</h2>
+          <p class="surface-card-desc">控制全平台界面字体基准大小，各区域文本会按比例缩放</p>
+        </header>
+        <div class="form-measure">
+
+          <el-radio-group
+            class="font-size-row w-full"
+            data-font-size
+            :model-value="fontSizeKey"
+            @change="onFontSizeChange"
+          >
+            <el-radio
+              v-for="opt in fontSizes"
+              :key="opt.key"
+              :value="opt.key"
+              border
+              class="option-card font-size-option"
+              :data-font-size-option="opt.key"
+            >
+              {{ opt.label }}
+            </el-radio>
+          </el-radio-group>
+        </div>
+      </section>
+
+      <!-- PlantUML Rendering Mode -->
+      <section class="surface-card" aria-labelledby="appearance-plantuml-title">
+        <header class="surface-card-head">
+          <h2 id="appearance-plantuml-title" class="surface-card-title">PlantUML 渲染模式</h2>
+          <p class="surface-card-desc">
+            对话或文档中的时序图与架构图渲染引擎设置，支持内建本地离线生成或私有服务器
+          </p>
+        </header>
+        <div class="form-measure">
+
+          <el-radio-group
+            class="mode-row w-full"
+            :model-value="plantumlMode"
+            @change="onPlantumlModeChange"
+          >
+            <el-radio
+              v-for="mode in PLANTUML_MODES"
+              :key="mode.value"
+              :value="mode.value"
+              border
+              class="option-card mode-option"
+              :data-plantuml-mode="mode.value"
+            >
+              <div class="mode-body">
+                <span class="mode-label">{{ mode.label }}</span>
+                <span class="mode-desc">{{ mode.desc }}</span>
+              </div>
+            </el-radio>
+          </el-radio-group>
+
+          <div
+            v-if="appearance.plantumlMode === 'online'"
+            class="plantuml-url-field pt-1"
+          >
+            <el-input
+              data-plantuml-url
+              :model-value="appearance.plantumlServerUrl || DEFAULT_PLANTUML_SERVER_URL"
+              placeholder="https://www.plantuml.com/plantuml"
+              @change="onPlantumlServerUrlChange"
+            />
+            <p class="field-hint">
+              支持填入企业内网自建 PlantUML 服务地址，默认使用官方安全渲染端点
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quick Assistant Switch -->
+      <section class="surface-card" aria-labelledby="appearance-quick-title">
+        <header class="surface-card-head">
+          <h2 id="appearance-quick-title" class="surface-card-title">快捷助手</h2>
+        </header>
+        <div class="form-measure">
+
+          <div class="inset-switch-row">
+            <div class="min-w-0">
+              <div class="inset-switch-title">显示快捷助手漂浮按钮</div>
+              <p class="inset-switch-desc">
+                开启后，平台右上角将常驻快捷悬浮球，支持随时唤起 AI 提问；对话历史自动同步至 Chat「快捷助手」分组
+              </p>
+            </div>
+
+            <el-switch
+              class="shrink-0"
+              :model-value="quickAssistant.enabled"
+              :disabled="quickAssistantSaving || quickAssistantLoading"
+              aria-label="显示快捷助手漂浮按钮"
+              data-test="quick-assistant-toggle"
+              @change="onQuickAssistantChange($event as boolean)"
+            />
+          </div>
+        </div>
+      </section>
+    </div>
   </section>
 </template>
 

@@ -1,3 +1,5 @@
+// EnginesView: the flex slot the shell hands to the routed engine section. The page
+// itself owns the full-bleed .page-header and the L0 .page-scroll-body under it.
 <script setup lang="ts">
 // Engines central wrapper view hosting the active engine sub-section.
 import { onMounted } from 'vue'
@@ -15,40 +17,32 @@ onMounted(() => {
 
 <template>
   <div class="engines-view-container">
-    <div class="engines-view-canvas">
-      <RouterView v-slot="{ Component }">
+    <RouterView v-slot="{ Component }">
         <transition name="engines-fade" mode="out-in">
           <component :is="Component" />
         </transition>
       </RouterView>
-    </div>
   </div>
 </template>
 
 <style scoped>
 .engines-view-container {
+  /* Iron law 1: the historical centred canvas is retired. This slot is handed
+     straight to the routed page, which owns the full-bleed .page-header and the
+     L0 .page-scroll-body sitting on it. */
   min-width: 0;
-  width: 100%;
-  min-height: 100%;
-  padding: 24px 32px 64px;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--color-bg);
-}
-
-.engines-view-canvas {
-  max-width: 1080px;
-  margin: 0 auto;
-  width: 100%;
-}
-
-@media (max-width: 768px) {
-  .engines-view-container {
-    padding: 16px 16px 40px;
-  }
 }
 
 .engines-fade-enter-active,
 .engines-fade-leave-active {
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition: opacity 0.12s ease-out, transform 0.12s ease-out;
 }
 
 .engines-fade-enter-from {

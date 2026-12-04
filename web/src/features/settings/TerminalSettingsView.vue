@@ -293,397 +293,407 @@ async function onDialogSaved() {
 </script>
 
 <template>
-  <section class="terminal-settings-view space-y-4" aria-label="终端服务器设置">
-    <header class="settings-page-head">
-      <h1 class="settings-page-title">终端服务器</h1>
-      <p class="settings-page-desc">
+  <section class="terminal-settings-view flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--color-bg)]" aria-label="终端服务器设置">
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">终端服务器</h1>
+        </div>
+        <p class="page-subtitle">
         管理本地终端环境与远程 SSH 服务器连接配置，支持快速发起终端会话及服务连通性测试
-      </p>
+        </p>
+      </div>
     </header>
+    <div class="page-scroll-body">
 
-    <!-- 终端字体 -->
-    <section class="settings-panel" aria-labelledby="terminal-font-title">
-      <header class="settings-panel-head settings-panel-head-split">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <h2 id="terminal-font-title" class="settings-panel-title">终端字体</h2>
-            <el-tag
-              :type="terminalStore.fontFamily ? 'primary' : 'info'"
-              disable-transitions
-            >
-              {{ terminalStore.fontFamily ? '自定义字体' : '平台统一字体' }}
-            </el-tag>
-          </div>
-          <p class="settings-panel-desc">
-            默认采用平台统一字体（Google Sans Code + Noto Sans SC），也可选择或手动指定本机已安装的等宽字体。
-          </p>
-        </div>
-      </header>
-
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label class="field-label" for="terminal-font-preset">常用等宽字体</label>
-          <el-select
-            id="terminal-font-preset"
-            :model-value="fontPreset"
-            placeholder="自定义（不在预设内）"
-            class="w-full"
-            data-test="font-preset-select"
-            @change="onFontPresetChange"
-          >
-            <el-option
-              v-for="preset in fontOptions"
-              :key="preset.value"
-              :label="preset.label"
-              :value="preset.value"
-              :data-test="`font-preset-${preset.value === PLATFORM_FONT ? 'default' : preset.value}`"
-            />
-          </el-select>
-        </div>
-
-        <div class="sm:col-span-2">
-          <label class="field-label" for="terminal-font-input">字体族名称（Font Family）</label>
-          <div class="flex items-center gap-2">
-            <el-input
-              id="terminal-font-input"
-              v-model="customFontFamily"
-              class="entity-mono-input flex-1"
-              placeholder="留空即使用平台统一字体，或输入如：JetBrains Mono、Fira Code"
-              data-test="terminal-font-input"
-            />
-            <el-button
-              type="primary"
-              :loading="terminalStore.fontSaving"
-              data-test="save-font-btn"
-              @click="onSaveFont"
-            >
-              保存字体
-            </el-button>
-            <el-button
-              :disabled="terminalStore.fontSaving || (!terminalStore.fontFamily && !customFontFamily)"
-              data-test="reset-font-btn"
-              @click="onResetFont"
-            >
-              恢复默认
-            </el-button>
-          </div>
-        </div>
-      </div>
-
-      <div class="pt-3">
-        <span class="field-label">字体效果实时预览</span>
-        <!-- 预览跟随主题，而不是把终端写死成深色：终端本身也随预设翻色，
-             写死 #121316 在浅色预设下反而与真实效果不符。 -->
-        <div
-          class="font-preview font-mono"
-          :style="{ fontFamily: terminalStore.effectiveFontFamily }"
-          data-test="terminal-font-preview"
-        >
-          <div>$ echo "Hello 平台终端" &amp;&amp; git status</div>
-          <div class="font-preview-ok">✓ 字符集测试: 0123456789 ABCDEF abcdef != &lt;= &gt;= -&gt; =&gt; // 中文字符正常显示</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 本地宿主环境 -->
-    <section class="settings-panel" aria-labelledby="terminal-local-title">
-      <header class="settings-panel-head settings-panel-head-split">
-        <div class="flex items-center gap-2 flex-wrap min-w-0">
-          <h2 id="terminal-local-title" class="settings-panel-title">本地宿主环境</h2>
-          <span class="id-chip font-mono">{{ terminalStore.status?.os || 'unknown' }}</span>
-          <el-tag
-            :type="terminalStore.isSupported ? 'success' : 'warning'"
-            disable-transitions
-          >
-            {{ terminalStore.isSupported ? 'PTY 引擎就绪' : '不支持本地 PTY' }}
-          </el-tag>
-        </div>
-        <el-button
-          :disabled="!terminalStore.isSupported"
-          :icon="SetUp"
-          class="shrink-0"
-          data-test="open-local-term-btn"
-          @click="openTerminalForServer(localServer || { id: 0, name: '本机 (Localhost)', host: 'localhost', port: 0, username: 'local', auth_type: 'local', is_local: true, has_secret: false })"
-        >
-          打开本机终端
-        </el-button>
-      </header>
-
-      <el-alert
-        v-if="!terminalStore.isSupported"
-        type="warning"
-        :closable="false"
-        show-icon
-        title="当前操作系统环境不支持本地 PTY 终端"
-        :description="terminalStore.status?.message || '您仍可添加并连接远程 SSH 服务器。'"
-      />
-
-      <div v-else class="space-y-3">
-        <div class="shell-summary">
+      <!-- 终端字体 -->
+      <section class="surface-card" aria-labelledby="terminal-font-title">
+        <header class="surface-card-head">
           <div class="min-w-0">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-platform-text-muted">当前生效 Shell</span>
-              <span class="font-medium">{{ terminalStore.localShell?.name || '默认终端' }}</span>
-              <el-tag v-if="terminalStore.localShell?.is_recommended" type="success" disable-transitions>
-                推荐
-              </el-tag>
+            <div class="flex items-center gap-2">
+              <h2 id="terminal-font-title" class="surface-card-title">终端字体</h2>
               <el-tag
-                class="entity-chip"
-                :class="terminalStore.localShell?.is_custom ? 'entity-chip--custom' : 'entity-chip--default'"
+                :type="terminalStore.fontFamily ? 'primary' : 'info'"
                 disable-transitions
               >
-                {{ terminalStore.localShell?.is_custom ? '自定义配置' : '系统默认' }}
+                {{ terminalStore.fontFamily ? '自定义字体' : '平台统一字体' }}
               </el-tag>
             </div>
-            <p class="shell-path font-mono">
-              {{ terminalStore.localShell?.path || '-' }}
-              <span v-if="terminalStore.localShell?.args?.length">
-                · 参数 {{ terminalStore.localShell.args.join(' ') }}
-              </span>
+            <p class="surface-card-desc">
+              默认采用平台统一字体（Google Sans Code + Noto Sans SC），也可选择或手动指定本机已安装的等宽字体。
             </p>
           </div>
-          <el-button
-            :loading="terminalStore.scanningShells"
-            :icon="Search"
-            class="shrink-0"
-            data-test="scan-shells-btn"
-            @click="onScanShells"
-          >
-            扫描本地 Shell
-          </el-button>
-        </div>
+        </header>
+        <div class="form-measure">
 
-        <!-- 候选 Shell：单选语义，用 el-radio 承载卡片，选中即填入下方表单。 -->
-        <div v-if="terminalStore.discoveredShells.length > 0">
-          <p class="field-label">已探测到的本地 Shell 候选</p>
-          <el-radio-group
-            class="shell-grid"
-            :model-value="customShellPath"
-            @change="onShellPicked($event as string)"
-          >
-            <el-radio
-              v-for="sh in terminalStore.discoveredShells"
-              :key="sh.id + sh.path"
-              :value="sh.path"
-              border
-              class="option-card shell-card"
-              :data-test="`shell-card-${sh.id}`"
-            >
-              <div class="shell-card-body">
-                <div class="flex items-center gap-1.5">
-                  <span class="font-medium truncate">{{ sh.name }}</span>
-                  <el-tag v-if="sh.isRecommended" type="success" disable-transitions>推荐</el-tag>
-                </div>
-                <span class="shell-card-path font-mono truncate" :title="sh.path">{{ sh.path }}</span>
-                <span v-if="sh.args?.length" class="shell-card-args">参数 {{ sh.args.join(' ') }}</span>
-              </div>
-            </el-radio>
-          </el-radio-group>
-        </div>
-
-        <div class="space-y-3 pt-1">
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div class="sm:col-span-2">
-              <label class="field-label" for="shell-path-input">可执行文件绝对路径</label>
-              <el-input
-                id="shell-path-input"
-                v-model="customShellPath"
-                class="entity-mono-input"
-                placeholder="例如 C:\Program Files\Git\bin\bash.exe 或 /bin/bash"
-                data-test="shell-path-input"
-              />
-            </div>
             <div>
-              <label class="field-label" for="shell-args-input">启动参数（空格分隔）</label>
-              <el-input
-                id="shell-args-input"
-                v-model="customShellArgs"
-                class="entity-mono-input"
-                placeholder="例如 --login -i"
-                data-test="shell-args-input"
-              />
+              <label class="field-label" for="terminal-font-preset">常用等宽字体</label>
+              <el-select
+                id="terminal-font-preset"
+                :model-value="fontPreset"
+                placeholder="自定义（不在预设内）"
+                class="w-full"
+                data-test="font-preset-select"
+                @change="onFontPresetChange"
+              >
+                <el-option
+                  v-for="preset in fontOptions"
+                  :key="preset.value"
+                  :label="preset.label"
+                  :value="preset.value"
+                  :data-test="`font-preset-${preset.value === PLATFORM_FONT ? 'default' : preset.value}`"
+                />
+              </el-select>
+            </div>
+
+            <div class="sm:col-span-2">
+              <label class="field-label" for="terminal-font-input">字体族名称（Font Family）</label>
+              <div class="flex items-center gap-2">
+                <el-input
+                  id="terminal-font-input"
+                  v-model="customFontFamily"
+                  class="entity-mono-input flex-1"
+                  placeholder="留空即使用平台统一字体，或输入如：JetBrains Mono、Fira Code"
+                  data-test="terminal-font-input"
+                />
+                <el-button
+                  type="primary"
+                  :loading="terminalStore.fontSaving"
+                  data-test="save-font-btn"
+                  @click="onSaveFont"
+                >
+                  保存字体
+                </el-button>
+                <el-button
+                  :disabled="terminalStore.fontSaving || (!terminalStore.fontFamily && !customFontFamily)"
+                  data-test="reset-font-btn"
+                  @click="onResetFont"
+                >
+                  恢复默认
+                </el-button>
+              </div>
             </div>
           </div>
 
-          <div class="flex items-center justify-between flex-wrap gap-2">
-            <div class="flex items-center gap-2">
-              <el-button
-                type="primary"
-                :loading="isSavingShell"
-                :disabled="!customShellPath.trim()"
-                data-test="save-shell-btn"
-                @click="onSaveShell"
-              >
-                保存配置
-              </el-button>
-              <el-button
-                :loading="isValidatingShell"
-                :disabled="!customShellPath.trim()"
-                data-test="validate-shell-btn"
-                @click="onValidateShell"
-              >
-                校验路径
-              </el-button>
-              <el-button
-                :disabled="isSavingShell || !terminalStore.localShell?.is_custom"
-                data-test="reset-shell-btn"
-                @click="onResetShell"
-              >
-                恢复默认
-              </el-button>
+          <div class="pt-3">
+            <span class="field-label">字体效果实时预览</span>
+            <!-- 预览跟随主题，而不是把终端写死成深色：终端本身也随预设翻色，
+                 写死 #121316 在浅色预设下反而与真实效果不符。 -->
+            <div
+              class="font-preview font-mono"
+              :style="{ fontFamily: terminalStore.effectiveFontFamily }"
+              data-test="terminal-font-preview"
+            >
+              <div>$ echo "Hello 平台终端" &amp;&amp; git status</div>
+              <div class="font-preview-ok">✓ 字符集测试: 0123456789 ABCDEF abcdef != &lt;= &gt;= -&gt; =&gt; // 中文字符正常显示</div>
             </div>
           </div>
-
-          <el-alert
-            v-if="shellValidation"
-            :type="shellValidation.ok ? 'success' : 'error'"
-            :closable="false"
-            show-icon
-            :title="shellValidation.message"
-            data-test="shell-validation"
-          />
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- 远程 SSH 服务器 -->
-    <section class="settings-panel" aria-labelledby="terminal-remote-title">
-      <header class="settings-panel-head settings-panel-head-split">
-        <div>
-          <h2 id="terminal-remote-title" class="settings-panel-title">远程 SSH 服务器</h2>
-          <p class="settings-panel-desc">配置用于远程维护、跨机部署与脚本调试的 SSH 节点。</p>
-        </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <el-input
-            v-model="searchKeyword"
-            :prefix-icon="Search"
-            placeholder="名称 / 主机 / 用户"
-            clearable
-            class="ssh-search"
-            data-test="ssh-search"
-          />
-          <el-button :loading="loading" :icon="Refresh" data-test="refresh-servers-btn" @click="fetchData">
-            刷新
-          </el-button>
-          <el-button type="primary" :icon="Plus" data-test="create-server-btn" @click="openCreateDialog">
-            新增服务器
-          </el-button>
-        </div>
-      </header>
-
-      <el-table :data="remoteServers" row-key="id" data-test="server-list">
-        <el-table-column label="服务器名称" min-width="140" show-overflow-tooltip>
-          <template #default="{ row }">
-            <div class="flex items-center gap-2 min-w-0">
-              <el-icon class="row-glyph" :size="14"><Monitor /></el-icon>
-              <span class="font-medium truncate">{{ row.name }}</span>
-            </div>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="主机与端口" width="150">
-          <template #default="{ row }">
-            <code class="path-code font-mono">{{ row.host }}:{{ row.port }}</code>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="登录用户" width="96" show-overflow-tooltip>
-          <template #default="{ row }">
-            <span class="font-mono">{{ row.username }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="认证方式" width="84">
-          <template #default="{ row }">
-            <el-tag class="entity-chip" :class="`entity-chip--${row.auth_type}`" disable-transitions>
-              {{ row.auth_type === 'key' ? '私钥' : '密码' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="连通性" min-width="130">
-          <template #default="{ row }">
-            <span v-if="testingServerId === row.id" class="text-platform-text-muted">检测中…</span>
+      <!-- 本地宿主环境 -->
+      <section class="surface-card" aria-labelledby="terminal-local-title">
+        <header class="surface-card-head">
+          <div class="flex items-center gap-2 flex-wrap min-w-0">
+            <h2 id="terminal-local-title" class="surface-card-title">本地宿主环境</h2>
+            <span class="id-chip font-mono">{{ terminalStore.status?.os || 'unknown' }}</span>
             <el-tag
-              v-else-if="testResults[row.id]"
-              :type="testResults[row.id].ok ? 'success' : 'danger'"
+              :type="terminalStore.isSupported ? 'success' : 'warning'"
               disable-transitions
             >
-              {{ testResults[row.id].message }}
+              {{ terminalStore.isSupported ? 'PTY 引擎就绪' : '不支持本地 PTY' }}
             </el-tag>
-            <span v-else class="text-platform-text-muted">未测试</span>
-          </template>
-        </el-table-column>
+          </div>
+          <el-button
+            :disabled="!terminalStore.isSupported"
+            :icon="SetUp"
+            class="shrink-0"
+            data-test="open-local-term-btn"
+            @click="openTerminalForServer(localServer || { id: 0, name: '本机 (Localhost)', host: 'localhost', port: 0, username: 'local', auth_type: 'local', is_local: true, has_secret: false })"
+          >
+            打开本机终端
+          </el-button>
+        </header>
+        <div class="form-measure">
 
-        <el-table-column label="操作" width="200" align="right" fixed="right">
-          <template #default="{ row }">
-            <div class="inline-flex items-center gap-1">
+          <el-alert
+            v-if="!terminalStore.isSupported"
+            type="warning"
+            :closable="false"
+            show-icon
+            title="当前操作系统环境不支持本地 PTY 终端"
+            :description="terminalStore.status?.message || '您仍可添加并连接远程 SSH 服务器。'"
+          />
+
+          <div v-else class="space-y-3">
+            <div class="shell-summary">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-platform-text-muted">当前生效 Shell</span>
+                  <span class="font-medium">{{ terminalStore.localShell?.name || '默认终端' }}</span>
+                  <el-tag v-if="terminalStore.localShell?.is_recommended" type="success" disable-transitions>
+                    推荐
+                  </el-tag>
+                  <el-tag
+                    class="entity-chip"
+                    :class="terminalStore.localShell?.is_custom ? 'entity-chip--custom' : 'entity-chip--default'"
+                    disable-transitions
+                  >
+                    {{ terminalStore.localShell?.is_custom ? '自定义配置' : '系统默认' }}
+                  </el-tag>
+                </div>
+                <p class="shell-path font-mono">
+                  {{ terminalStore.localShell?.path || '-' }}
+                  <span v-if="terminalStore.localShell?.args?.length">
+                    · 参数 {{ terminalStore.localShell.args.join(' ') }}
+                  </span>
+                </p>
+              </div>
               <el-button
-                link
-                type="primary"
-                size="small"
-                data-test="open-server-term-btn"
-                @click="openTerminalForServer(row as TerminalServer)"
+                :loading="terminalStore.scanningShells"
+                :icon="Search"
+                class="shrink-0"
+                data-test="scan-shells-btn"
+                @click="onScanShells"
               >
-                终端
-              </el-button>
-              <el-button
-                link
-                type="primary"
-                size="small"
-                :disabled="testingServerId !== null"
-                data-test="test-server-btn"
-                @click="onTestServer(row as TerminalServer)"
-              >
-                测试
-              </el-button>
-              <el-button
-                link
-                type="primary"
-                size="small"
-                data-test="edit-server-btn"
-                @click="openEditDialog(row as TerminalServer)"
-              >
-                编辑
-              </el-button>
-              <el-button
-                link
-                type="danger"
-                size="small"
-                data-test="delete-server-btn"
-                @click="removeServer(row as TerminalServer)"
-              >
-                删除
+                扫描本地 Shell
               </el-button>
             </div>
-          </template>
-        </el-table-column>
 
-        <template #empty>
-          <ListEmptyState
-            :state="emptyState"
-            :icon="Box"
-            :title="emptyState === 'filtered' ? '没有匹配的服务器' : '暂无配置的远程 SSH 服务器'"
-            :hint="emptyState === 'filtered'
-              ? `没有名称、主机或用户名包含「${searchKeyword}」的服务器。`
-              : '添加服务器后，可直接在平台内通过 SSH 发起独立或多标签终端会话。'"
-            :reset-label="emptyState === 'filtered' ? '清空搜索' : ''"
-            @reset="searchKeyword = ''"
-          >
-            <el-button type="primary" :icon="Plus" data-test="create-first-server" @click="openCreateDialog">
-              添加第一个远程服务器
+            <!-- 候选 Shell：单选语义，用 el-radio 承载卡片，选中即填入下方表单。 -->
+            <div v-if="terminalStore.discoveredShells.length > 0">
+              <p class="field-label">已探测到的本地 Shell 候选</p>
+              <el-radio-group
+                class="shell-grid"
+                :model-value="customShellPath"
+                @change="onShellPicked($event as string)"
+              >
+                <el-radio
+                  v-for="sh in terminalStore.discoveredShells"
+                  :key="sh.id + sh.path"
+                  :value="sh.path"
+                  border
+                  class="option-card shell-card"
+                  :data-test="`shell-card-${sh.id}`"
+                >
+                  <div class="shell-card-body">
+                    <div class="flex items-center gap-1.5">
+                      <span class="font-medium truncate">{{ sh.name }}</span>
+                      <el-tag v-if="sh.isRecommended" type="success" disable-transitions>推荐</el-tag>
+                    </div>
+                    <span class="shell-card-path font-mono truncate" :title="sh.path">{{ sh.path }}</span>
+                    <span v-if="sh.args?.length" class="shell-card-args">参数 {{ sh.args.join(' ') }}</span>
+                  </div>
+                </el-radio>
+              </el-radio-group>
+            </div>
+
+            <div class="space-y-3 pt-1">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="sm:col-span-2">
+                  <label class="field-label" for="shell-path-input">可执行文件绝对路径</label>
+                  <el-input
+                    id="shell-path-input"
+                    v-model="customShellPath"
+                    class="entity-mono-input"
+                    placeholder="例如 C:\Program Files\Git\bin\bash.exe 或 /bin/bash"
+                    data-test="shell-path-input"
+                  />
+                </div>
+                <div>
+                  <label class="field-label" for="shell-args-input">启动参数（空格分隔）</label>
+                  <el-input
+                    id="shell-args-input"
+                    v-model="customShellArgs"
+                    class="entity-mono-input"
+                    placeholder="例如 --login -i"
+                    data-test="shell-args-input"
+                  />
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between flex-wrap gap-2">
+                <div class="flex items-center gap-2">
+                  <el-button
+                    type="primary"
+                    :loading="isSavingShell"
+                    :disabled="!customShellPath.trim()"
+                    data-test="save-shell-btn"
+                    @click="onSaveShell"
+                  >
+                    保存配置
+                  </el-button>
+                  <el-button
+                    :loading="isValidatingShell"
+                    :disabled="!customShellPath.trim()"
+                    data-test="validate-shell-btn"
+                    @click="onValidateShell"
+                  >
+                    校验路径
+                  </el-button>
+                  <el-button
+                    :disabled="isSavingShell || !terminalStore.localShell?.is_custom"
+                    data-test="reset-shell-btn"
+                    @click="onResetShell"
+                  >
+                    恢复默认
+                  </el-button>
+                </div>
+              </div>
+
+              <el-alert
+                v-if="shellValidation"
+                :type="shellValidation.ok ? 'success' : 'error'"
+                :closable="false"
+                show-icon
+                :title="shellValidation.message"
+                data-test="shell-validation"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 远程 SSH 服务器 -->
+      <section class="surface-card" aria-labelledby="terminal-remote-title">
+        <header class="surface-card-head">
+          <div>
+            <h2 id="terminal-remote-title" class="surface-card-title">远程 SSH 服务器</h2>
+            <p class="surface-card-desc">配置用于远程维护、跨机部署与脚本调试的 SSH 节点。</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <el-input
+              v-model="searchKeyword"
+              :prefix-icon="Search"
+              placeholder="名称 / 主机 / 用户"
+              clearable
+              class="ssh-search"
+              data-test="ssh-search"
+            />
+            <el-button :loading="loading" :icon="Refresh" data-test="refresh-servers-btn" @click="fetchData">
+              刷新
             </el-button>
-          </ListEmptyState>
-        </template>
-      </el-table>
-    </section>
+            <el-button type="primary" :icon="Plus" data-test="create-server-btn" @click="openCreateDialog">
+              新增服务器
+            </el-button>
+          </div>
+        </header>
 
-    <ServerDialog
-      v-if="showDialog"
-      :server="editingServer"
-      @close="showDialog = false"
-      @saved="onDialogSaved"
-    />
+        <el-table :data="remoteServers" row-key="id" data-test="server-list">
+          <el-table-column label="服务器名称" min-width="140" show-overflow-tooltip>
+            <template #default="{ row }">
+              <div class="flex items-center gap-2 min-w-0">
+                <el-icon class="row-glyph" :size="14"><Monitor /></el-icon>
+                <span class="font-medium truncate">{{ row.name }}</span>
+              </div>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="主机与端口" width="150">
+            <template #default="{ row }">
+              <code class="path-code font-mono">{{ row.host }}:{{ row.port }}</code>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="登录用户" width="96" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="font-mono">{{ row.username }}</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="认证方式" width="84">
+            <template #default="{ row }">
+              <el-tag class="entity-chip" :class="`entity-chip--${row.auth_type}`" disable-transitions>
+                {{ row.auth_type === 'key' ? '私钥' : '密码' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="连通性" min-width="130">
+            <template #default="{ row }">
+              <span v-if="testingServerId === row.id" class="text-platform-text-muted">检测中…</span>
+              <el-tag
+                v-else-if="testResults[row.id]"
+                :type="testResults[row.id].ok ? 'success' : 'danger'"
+                disable-transitions
+              >
+                {{ testResults[row.id].message }}
+              </el-tag>
+              <span v-else class="text-platform-text-muted">未测试</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="操作" width="200" align="right" fixed="right">
+            <template #default="{ row }">
+              <div class="inline-flex items-center gap-1">
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  data-test="open-server-term-btn"
+                  @click="openTerminalForServer(row as TerminalServer)"
+                >
+                  终端
+                </el-button>
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  :disabled="testingServerId !== null"
+                  data-test="test-server-btn"
+                  @click="onTestServer(row as TerminalServer)"
+                >
+                  测试
+                </el-button>
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  data-test="edit-server-btn"
+                  @click="openEditDialog(row as TerminalServer)"
+                >
+                  编辑
+                </el-button>
+                <el-button
+                  link
+                  type="danger"
+                  size="small"
+                  data-test="delete-server-btn"
+                  @click="removeServer(row as TerminalServer)"
+                >
+                  删除
+                </el-button>
+              </div>
+            </template>
+          </el-table-column>
+
+          <template #empty>
+            <ListEmptyState
+              :state="emptyState"
+              :icon="Box"
+              :title="emptyState === 'filtered' ? '没有匹配的服务器' : '暂无配置的远程 SSH 服务器'"
+              :hint="emptyState === 'filtered'
+                ? `没有名称、主机或用户名包含「${searchKeyword}」的服务器。`
+                : '添加服务器后，可直接在平台内通过 SSH 发起独立或多标签终端会话。'"
+              :reset-label="emptyState === 'filtered' ? '清空搜索' : ''"
+              @reset="searchKeyword = ''"
+            >
+              <el-button type="primary" :icon="Plus" data-test="create-first-server" @click="openCreateDialog">
+                添加第一个远程服务器
+              </el-button>
+            </ListEmptyState>
+          </template>
+        </el-table>
+      </section>
+
+      <ServerDialog
+        v-if="showDialog"
+        :server="editingServer"
+        @close="showDialog = false"
+        @saved="onDialogSaved"
+      />
+    </div>
   </section>
 </template>
 

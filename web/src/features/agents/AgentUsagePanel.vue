@@ -56,14 +56,14 @@ function tagType(fraction: number): 'success' | 'warning' | 'danger' {
 
 <template>
   <div
-    class="agent-usage-panel p-4 rounded-md bg-platform-surface-muted/40 border border-platform-border/80 space-y-4"
+    class="agent-usage-panel l2-inset space-y-4"
     :data-test="`agent-usage-panel-${props.backend}`"
   >
     <!-- Header -->
-    <div class="flex items-center justify-between pb-2 border-b border-platform-border/40 flex-wrap gap-2">
+    <div class="panel-block-head flex-wrap gap-2">
       <div>
         <div class="flex items-center gap-2">
-          <strong class="text-xs font-semibold text-platform-text">使用量与配额查询</strong>
+          <strong class="panel-block-title">使用量与配额查询</strong>
           <span v-if="report?.updatedAt" class="text-2xs text-platform-text-muted tabular-nums">
             上次更新：{{ formatTime(report.updatedAt) }}
           </span>
@@ -119,7 +119,7 @@ function tagType(fraction: number): 'success' | 'warning' | 'danger' {
         :data-test="`usage-group-${group.name}`"
       >
         <div class="flex items-center justify-between flex-wrap gap-1">
-          <span class="text-xs font-semibold text-platform-text">{{ group.name }}</span>
+          <span class="panel-block-title">{{ group.name }}</span>
           <span v-if="group.description" class="text-2xs text-platform-text-muted">{{ group.description }}</span>
         </div>
 
@@ -147,7 +147,7 @@ function tagType(fraction: number): 'success' | 'warning' | 'danger' {
 
             <!-- Footer / details -->
             <div class="flex items-center justify-between text-2xs text-platform-text-muted pt-0.5 flex-wrap gap-1">
-              <span v-if="bucket.description" class="truncate max-w-[200px]" :title="bucket.description">
+              <span v-if="bucket.description" class="bucket-desc truncate" :title="bucket.description">
                 {{ bucket.description }}
               </span>
               <span v-if="bucket.resetTime" class="tabular-nums">
@@ -175,3 +175,36 @@ function tagType(fraction: number): 'success' | 'warning' | 'danger' {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* L2 nested inset block inside an L1 white card (§1.3 三层表面：muted 底 + 1px 发丝线). */
+.l2-inset {
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+
+/* Sub-panel head: 12px/600 title with a hairline under it, 11px muted desc. */
+.panel-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.bucket-desc {
+  min-width: 0;
+  max-width: 200px;
+}
+
+.panel-block-title {
+  display: block;
+  font-size: var(--text-size-12);
+  font-weight: 600;
+  color: var(--color-text);
+}
+</style>

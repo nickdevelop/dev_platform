@@ -112,10 +112,10 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="p-4 rounded-md bg-platform-surface-muted/40 border border-platform-border/80 space-y-3" :data-test="`agent-data-panel-${props.backend}`">
-    <div class="flex items-center justify-between pb-2 border-b border-platform-border/40">
+  <div class="l2-inset space-y-3" :data-test="`agent-data-panel-${props.backend}`">
+    <div class="panel-block-head">
       <div>
-        <strong class="text-xs font-semibold text-platform-text block" data-test="agent-data-title">{{ label(props.backend) }}</strong>
+        <strong class="panel-block-title" data-test="agent-data-title">{{ label(props.backend) }}</strong>
         <span class="text-2xs text-platform-text-muted">该 Agent 的会话数据保存在平台数据库中，可在此查看与删除</span>
       </div>
       <div class="flex items-center gap-2">
@@ -155,9 +155,9 @@ onMounted(load)
               <span class="text-xs font-medium text-platform-text truncate" :title="row.title">
                 {{ row.title || '(未命名会话)' }}
               </span>
-              <code class="text-2xs font-mono text-platform-text-muted shrink-0">{{ row.sessionId.slice(0, 8) }}</code>
+              <code class="font-mono text-platform-text-muted shrink-0">{{ row.sessionId.slice(0, 8) }}</code>
             </div>
-            <div class="flex items-center gap-2.5 mt-0.5 text-2xs text-platform-text-muted min-w-0">
+            <div class="flex items-center gap-2.5 mt-0.5 text-platform-text-muted min-w-0">
               <span class="truncate" :title="row.directory">{{ row.directory }}</span>
               <span v-if="row.model" class="shrink-0">{{ row.model }}</span>
               <span class="shrink-0 tabular-nums">{{ row.messageCount }} 条记录</span>
@@ -166,7 +166,7 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="更新时间" width="150">
           <template #default="{ row }">
-            <span class="text-2xs text-platform-text-muted tabular-nums" :title="formatTime(row.createdAt)">
+            <span class="text-platform-text-muted tabular-nums" :title="formatTime(row.createdAt)">
               {{ formatTime(row.updatedAt) }}
             </span>
           </template>
@@ -201,3 +201,31 @@ onMounted(load)
     </div>
   </div>
 </template>
+
+<style scoped>
+/* L2 nested inset block inside an L1 white card (§1.3 三层表面：muted 底 + 1px 发丝线). */
+.l2-inset {
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+
+/* Sub-panel head: 12px/600 title with a hairline under it, 11px muted desc. */
+.panel-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.panel-block-title {
+  display: block;
+  font-size: var(--text-size-12);
+  font-weight: 600;
+  color: var(--color-text);
+}
+</style>

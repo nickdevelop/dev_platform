@@ -445,35 +445,38 @@ async function askStop(backend: string) {
 </script>
 
 <template>
-  <section class="agents-settings w-full space-y-6" aria-label="Agent 设置">
-    <!-- Header row -->
-    <header class="panel-header pb-4 border-b border-platform-border/70">
-      <div class="flex items-center gap-2.5">
-        <h1 class="text-xl font-semibold tracking-tight text-platform-text">
-          {{ selectedBackend === 'general' ? '全局设置' : (activeAgent ? label(activeAgent.backend) : 'Agent 配置') }}
-        </h1>
-        <span class="text-xs px-2 py-0.5 rounded border border-platform-border bg-platform-surface-muted text-platform-text-muted font-mono">Infrastructure</span>
+  <section class="agents-settings" aria-label="Agent 设置">
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">
+            {{ selectedBackend === 'general' ? '全局设置' : (activeAgent ? label(activeAgent.backend) : 'Agent 配置') }}
+          </h1>
+          <span class="entity-id-chip font-mono">Infrastructure</span>
+        </div>
+        <p class="page-subtitle">
+          {{
+            selectedBackend === 'general'
+              ? '配置跨所有 AI Coding Agent（OpenCode、Pi、DeepSeek 等）生效的通用规则与系统指令。'
+              : '管理该 Agent 后端的可执行文件路径、模型目录、空闲断开策略与后台服务守护进程。'
+          }}
+        </p>
       </div>
-      <p class="text-xs text-platform-text-muted mt-1">
-        {{
-          selectedBackend === 'general'
-            ? '配置跨所有 AI Coding Agent（OpenCode、Pi、DeepSeek 等）生效的通用规则与系统指令。'
-            : '管理该 Agent 后端的可执行文件路径、模型目录、空闲断开策略与后台服务守护进程。'
-        }}
-      </p>
     </header>
+
+    <div class="page-scroll-body">
 
     <!-- General Settings -->
     <article
       v-if="selectedBackend === 'general'"
-      class="agent-card p-5 rounded-lg bg-platform-surface-muted/40 border border-platform-border/80 space-y-5"
+      class="surface-card space-y-4"
       data-agent="general"
       data-test="agent-card-general"
     >
-          <header class="flex items-center justify-between pb-3.5 border-b border-platform-border/40">
+          <header class="surface-card-head">
             <div>
-              <strong class="text-base text-platform-text font-semibold">全局通用配置</strong>
-              <p class="text-xs text-platform-text-muted mt-0.5">
+              <h2 class="surface-card-title">全局通用配置</h2>
+              <p class="surface-card-desc">
                 配置跨所有 AI Coding Agent（OpenCode、Pi、DeepSeek 等）生效的通用规则与系统指令。
               </p>
             </div>
@@ -535,15 +538,15 @@ async function askStop(backend: string) {
       <article
         v-for="agent in [activeAgent]"
         :key="agent.backend"
-        class="agent-card p-5 rounded-lg bg-platform-surface-muted/40 border border-platform-border/80 space-y-5"
+        class="surface-card space-y-4"
         :data-agent="agent.backend"
       >
           <!-- Backend Card Header -->
-          <header class="flex items-center justify-between pb-3.5 border-b border-platform-border/40">
+          <header class="surface-card-head">
             <div class="flex items-center gap-3">
               <BackendIcon :backend="agent.backend" />
-              <strong class="text-base text-platform-text font-semibold">{{ label(agent.backend) }}</strong>
-              <code class="text-2xs font-mono text-platform-text-muted">{{ agent.backend }}</code>
+              <h2 class="surface-card-title">{{ label(agent.backend) }}</h2>
+              <code class="entity-id-chip font-mono">{{ agent.backend }}</code>
             </div>
             <div class="flex items-center gap-2">
               <el-switch
@@ -630,7 +633,7 @@ async function askStop(backend: string) {
           <!-- Idle Timeout Settings (specifically for dsh / deepseek or backends with idle reclamation) -->
           <div
             v-if="supportsIdleTimeout(agent.backend)"
-            class="idle-timeout-block p-4 rounded-md bg-platform-bg/60 border border-platform-border/70 space-y-3"
+            class="idle-timeout-block inset-block"
             :data-test="`agent-idle-timeout-${agent.backend}`"
           >
             <div class="flex items-center justify-between pb-2 border-b border-platform-border/40">
@@ -690,7 +693,7 @@ async function askStop(backend: string) {
           <!-- Agent available models catalog -->
           <div
             v-if="supportsModels(agent.backend)"
-            class="models p-4 rounded-md bg-platform-bg/60 border border-platform-border/70 space-y-3"
+            class="models inset-block"
             :data-test="`agent-models-${agent.backend}`"
           >
             <div class="models-head flex items-center justify-between pb-2 border-b border-platform-border/40">
@@ -778,12 +781,12 @@ async function askStop(backend: string) {
                     <span class="model-name text-xs font-medium text-platform-text truncate">{{ row.name || row.id }}</span>
                   </div>
                   <div class="flex items-center gap-2 text-2xs text-platform-text-muted min-w-0 mt-0.5">
-                    <code class="model-id font-mono truncate max-w-[160px]">{{ row.id }}</code>
+                    <code class="model-id font-mono truncate">{{ row.id }}</code>
                     <span v-if="row.contextLimit" class="tabular-nums whitespace-nowrap">
                       {{ Math.round(row.contextLimit / 1000) }}k 上下文
                     </span>
                     <span v-if="row.supportsImages" class="text-platform-primary whitespace-nowrap">图片</span>
-                    <span v-if="row.variants && row.variants.length" class="model-variants truncate max-w-[160px]">
+                    <span v-if="row.variants && row.variants.length" class="model-variants truncate">
                       变体：{{ row.variants.join(' / ') }}
                     </span>
                   </div>
@@ -851,7 +854,7 @@ async function askStop(backend: string) {
           <!-- Service daemon controller -->
           <div
             v-if="showsService(agent.backend)"
-            class="service-block p-4 rounded-md bg-platform-bg/60 border border-platform-border/70 space-y-3"
+            class="service-block inset-block"
           >
             <div class="flex items-center justify-between pb-2 border-b border-platform-border/40">
               <div class="flex items-center gap-2 text-xs">
@@ -952,10 +955,32 @@ async function askStop(backend: string) {
           </el-collapse>
         </article>
     </template>
+    </div>
   </section>
 </template>
 
 <style scoped>
+/* The shell hands this slot over; the page owns the full-bleed header and the
+   L0 scrolling canvas underneath it (§2.3). */
+.agents-settings {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+/* L2 nested inset inside an L1 white card — never the other way round. */
+.inset-block {
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+
 /* 库部件的样式干预只能写在 theme/element-tokens.css；这里只碰原生元素。 */
 .agent-general-prompt :deep(textarea) {
   font-family: var(--font-mono);

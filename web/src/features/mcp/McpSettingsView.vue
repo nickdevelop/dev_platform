@@ -264,14 +264,16 @@ function statusLabel(status: string): string {
 
 <template>
   <div class="mcp-settings-view" data-test="mcp-settings-view">
-    <header class="settings-page-head settings-page-head-split">
-      <div>
-        <h1 class="settings-page-title">{{ SECTION_META[activeSection].title }}</h1>
-        <p class="settings-page-desc">
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">{{ SECTION_META[activeSection].title }}</h1>
+        </div>
+        <p class="page-subtitle">
           {{ SECTION_META[activeSection].desc }}
         </p>
       </div>
-      <div class="head-actions">
+      <div class="page-header-actions">
         <el-button :icon="Refresh" :loading="mcpStore.loading" @click="mcpStore.loadOverview()">
           刷新状态
         </el-button>
@@ -287,354 +289,363 @@ function statusLabel(status: string): string {
       </div>
     </header>
 
-    <!-- 1. 统一 MCP 网关 -->
-    <section v-if="activeSection === 'gateway'" class="settings-panel" data-test="mcp-gateway-panel">
-      <div class="settings-panel-head settings-panel-head-split">
-        <div>
-          <h2 class="settings-panel-title">统一对外 MCP 网关</h2>
-          <p class="settings-panel-desc">
-            平台将内置 MCP 能力与已启用的外部 MCP 聚合为单个 Streamable HTTP 网关与 Stdio 桥接入口。
-          </p>
-        </div>
-        <el-button
-          type="primary"
-          size="small"
-          :loading="mcpStore.savingGateway"
-          data-test="btn-save-mcp-gateway"
-          @click="saveGateway"
-        >
-          保存网关设置
-        </el-button>
-      </div>
-
-      <div class="gateway-grid">
-        <div class="settings-switch-row">
+    <div class="page-scroll-body">
+      <!-- 1. 统一 MCP 网关 -->
+      <section v-if="activeSection === 'gateway'" class="surface-card" data-test="mcp-gateway-panel">
+        <div class="surface-card-head">
           <div>
-            <div class="settings-switch-title">启用统一 MCP 网关</div>
-            <div class="settings-switch-desc">
-              开启后，外部编码 Agent 与外部 MCP 客户端可通过 Bearer Token 访问平台聚合网关。
-            </div>
+            <h2 class="surface-card-title">统一对外 MCP 网关</h2>
+            <p class="surface-card-desc">
+              平台将内置 MCP 能力与已启用的外部 MCP 聚合为单个 Streamable HTTP 网关与 Stdio 桥接入口。
+            </p>
           </div>
-          <el-switch v-model="gatewayEnabled" data-test="switch-gateway-enabled" />
-        </div>
-
-        <div class="settings-switch-row">
-          <div>
-            <div class="settings-switch-title">自动同步配置至外部编码 Agent</div>
-            <div class="settings-switch-desc">
-              当 MCP 服务增删改或轮换网关 Token 时，自动更新本机 OpenCode、Pi、Antigravity 的 MCP 配置。
-            </div>
-          </div>
-          <el-switch v-model="autoSyncAgents" data-test="switch-auto-sync-agents" />
-        </div>
-      </div>
-
-      <div v-if="overview" class="gateway-endpoints">
-        <div class="endpoint-row">
-          <span class="endpoint-label">HTTP 网关端点</span>
-          <code class="endpoint-code font-mono">{{ overview.gatewayUrl }}</code>
           <el-button
+            type="primary"
             size="small"
-            :icon="CopyDocument"
-            @click="copyText(overview.gatewayUrl, '网关 URL')"
+            :loading="mcpStore.savingGateway"
+            data-test="btn-save-mcp-gateway"
+            @click="saveGateway"
           >
-            复制
+            保存网关设置
           </el-button>
         </div>
+        <div class="form-measure">
 
-        <div class="endpoint-row">
-          <span class="endpoint-label">Bearer Token</span>
-          <code class="endpoint-code font-mono" data-test="gateway-token-display">{{ displayedToken }}</code>
-          <div class="endpoint-actions">
-            <el-button size="small" :icon="View" @click="handleRevealToken">查看</el-button>
-            <el-button size="small" :icon="CopyDocument" @click="handleCopyToken">复制</el-button>
-            <el-button size="small" :icon="RefreshRight" @click="handleRotateToken">轮换</el-button>
-          </div>
-        </div>
-
-        <div class="endpoint-row">
-          <span class="endpoint-label">Stdio 桥接命令</span>
-          <code class="endpoint-code font-mono">{{ overview.stdioBridgeCommand }}</code>
-          <el-button
-            size="small"
-            :icon="CopyDocument"
-            @click="copyText(overview.stdioBridgeCommand, 'Stdio 桥接命令')"
-          >
-            复制
-          </el-button>
-        </div>
-      </div>
-    </section>
-
-    <!-- 2. 外部 Agent 自动挂载同步 -->
-    <section v-if="activeSection === 'agent-sync'" class="settings-panel" data-test="mcp-agent-sync-panel">
-      <div class="settings-panel-head">
-        <h2 class="settings-panel-title">外部编码 Agent 自动配置状态</h2>
-        <p class="settings-panel-desc">
-          所有已启用的编码 Agent 会自动挂载平台统一网关（dev_platform）；无原生 MCP 配置文件的后端如实标记为不支持。
-        </p>
-      </div>
-
-      <div class="agent-sync-grid">
-        <div
-          v-for="agent in mcpStore.agents"
-          :key="agent.backend"
-          class="agent-sync-card"
-          :data-test="`mcp-agent-card-${agent.backend}`"
-        >
-          <div class="agent-sync-top">
-            <div class="agent-sync-name-wrap">
-              <span class="agent-sync-name">{{ agent.label }}</span>
-              <span class="agent-sync-backend font-mono">{{ agent.backend }}</span>
+          <div class="gateway-grid">
+            <div class="inset-switch-row">
+              <div>
+                <div class="inset-switch-title">启用统一 MCP 网关</div>
+                <div class="inset-switch-desc">
+                  开启后，外部编码 Agent 与外部 MCP 客户端可通过 Bearer Token 访问平台聚合网关。
+                </div>
+              </div>
+              <el-switch v-model="gatewayEnabled" data-test="switch-gateway-enabled" />
             </div>
-            <el-tag
-              v-if="!agent.supportsMcp"
-              type="info"
-              effect="light"
-              disable-transitions
-            >
-              不支持 MCP
-            </el-tag>
-            <el-tag
-              v-else
-              :type="agent.status.synced ? 'success' : 'warning'"
-              effect="light"
-              disable-transitions
-            >
-              {{ agent.status.synced ? '已挂载' : '未同步' }}
-            </el-tag>
+
+            <div class="inset-switch-row">
+              <div>
+                <div class="inset-switch-title">自动同步配置至外部编码 Agent</div>
+                <div class="inset-switch-desc">
+                  当 MCP 服务增删改或轮换网关 Token 时，自动更新本机 OpenCode、Pi、Antigravity 的 MCP 配置。
+                </div>
+              </div>
+              <el-switch v-model="autoSyncAgents" data-test="switch-auto-sync-agents" />
+            </div>
           </div>
 
-          <p class="agent-sync-detail">
-            {{ agent.status.lastError || agent.status.detail || (agent.supportsMcp ? '准备就绪' : '该后端暂无原生 MCP 配置机制') }}
-          </p>
-          <p v-if="agent.status.configPath" class="agent-sync-path font-mono" :title="agent.status.configPath">
-            {{ agent.status.configPath }}
-          </p>
+          <div v-if="overview" class="gateway-endpoints">
+            <div class="endpoint-row">
+              <span class="endpoint-label">HTTP 网关端点</span>
+              <code class="endpoint-code font-mono">{{ overview.gatewayUrl }}</code>
+              <el-button
+                size="small"
+                :icon="CopyDocument"
+                @click="copyText(overview.gatewayUrl, '网关 URL')"
+              >
+                复制
+              </el-button>
+            </div>
 
-          <div v-if="agent.supportsMcp" class="agent-sync-actions">
-            <el-button
-              size="small"
-              type="primary"
-              :loading="mcpStore.syncingBackend === agent.backend"
-              :data-test="`btn-sync-agent-${agent.backend}`"
-              @click="handleSyncAgent(agent.backend, agent.label)"
-            >
-              {{ agent.status.synced ? '重新同步' : '一键同步' }}
-            </el-button>
-            <el-button
-              v-if="agent.status.synced"
-              size="small"
-              :loading="mcpStore.syncingBackend === agent.backend"
-              @click="handleUnsyncAgent(agent.backend, agent.label)"
-            >
-              移除配置
-            </el-button>
+            <div class="endpoint-row">
+              <span class="endpoint-label">Bearer Token</span>
+              <code class="endpoint-code font-mono" data-test="gateway-token-display">{{ displayedToken }}</code>
+              <div class="endpoint-actions">
+                <el-button size="small" :icon="View" @click="handleRevealToken">查看</el-button>
+                <el-button size="small" :icon="CopyDocument" @click="handleCopyToken">复制</el-button>
+                <el-button size="small" :icon="RefreshRight" @click="handleRotateToken">轮换</el-button>
+              </div>
+            </div>
+
+            <div class="endpoint-row">
+              <span class="endpoint-label">Stdio 桥接命令</span>
+              <code class="endpoint-code font-mono">{{ overview.stdioBridgeCommand }}</code>
+              <el-button
+                size="small"
+                :icon="CopyDocument"
+                @click="copyText(overview.stdioBridgeCommand, 'Stdio 桥接命令')"
+              >
+                复制
+              </el-button>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- 3. 平台内置 MCP 能力 -->
-    <section v-if="activeSection === 'builtin'" class="settings-panel" data-test="mcp-builtin-panel">
-      <div class="settings-panel-head settings-panel-head-split">
-        <div>
-          <h2 class="settings-panel-title">平台内置 MCP 能力</h2>
-          <p class="settings-panel-desc">
-            平台原生提供的 MCP 工具，默认暴露于内置 Agent 与统一网关，并可在 AI 助手与消息渠道中按需勾选。
+      <!-- 2. 外部 Agent 自动挂载同步 -->
+      <section v-if="activeSection === 'agent-sync'" class="surface-card" data-test="mcp-agent-sync-panel">
+        <div class="surface-card-head">
+          <h2 class="surface-card-title">外部编码 Agent 自动配置状态</h2>
+          <p class="surface-card-desc">
+            所有已启用的编码 Agent 会自动挂载平台统一网关（dev_platform）；无原生 MCP 配置文件的后端如实标记为不支持。
           </p>
         </div>
-        <el-button size="small" @click="router.push('/org/memories')">管理记忆库</el-button>
-      </div>
+        <div class="form-measure">
 
-      <div class="builtin-list">
-        <div
-          v-for="srv in mcpStore.internalServers"
-          :key="srv.slug"
-          class="builtin-card"
-          :data-test="`mcp-builtin-${srv.slug}`"
+          <div class="agent-sync-grid">
+            <div
+              v-for="agent in mcpStore.agents"
+              :key="agent.backend"
+              class="agent-sync-card"
+              :data-test="`mcp-agent-card-${agent.backend}`"
+            >
+              <div class="agent-sync-top">
+                <div class="agent-sync-name-wrap">
+                  <span class="agent-sync-name">{{ agent.label }}</span>
+                  <span class="agent-sync-backend font-mono">{{ agent.backend }}</span>
+                </div>
+                <el-tag
+                  v-if="!agent.supportsMcp"
+                  type="info"
+                  effect="light"
+                  disable-transitions
+                >
+                  不支持 MCP
+                </el-tag>
+                <el-tag
+                  v-else
+                  :type="agent.status.synced ? 'success' : 'warning'"
+                  effect="light"
+                  disable-transitions
+                >
+                  {{ agent.status.synced ? '已挂载' : '未同步' }}
+                </el-tag>
+              </div>
+
+              <p class="agent-sync-detail">
+                {{ agent.status.lastError || agent.status.detail || (agent.supportsMcp ? '准备就绪' : '该后端暂无原生 MCP 配置机制') }}
+              </p>
+              <p v-if="agent.status.configPath" class="agent-sync-path font-mono" :title="agent.status.configPath">
+                {{ agent.status.configPath }}
+              </p>
+
+              <div v-if="agent.supportsMcp" class="agent-sync-actions">
+                <el-button
+                  size="small"
+                  type="primary"
+                  :loading="mcpStore.syncingBackend === agent.backend"
+                  :data-test="`btn-sync-agent-${agent.backend}`"
+                  @click="handleSyncAgent(agent.backend, agent.label)"
+                >
+                  {{ agent.status.synced ? '重新同步' : '一键同步' }}
+                </el-button>
+                <el-button
+                  v-if="agent.status.synced"
+                  size="small"
+                  :loading="mcpStore.syncingBackend === agent.backend"
+                  @click="handleUnsyncAgent(agent.backend, agent.label)"
+                >
+                  移除配置
+                </el-button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 平台内置 MCP 能力 -->
+      <section v-if="activeSection === 'builtin'" class="surface-card" data-test="mcp-builtin-panel">
+        <div class="surface-card-head">
+          <div>
+            <h2 class="surface-card-title">平台内置 MCP 能力</h2>
+            <p class="surface-card-desc">
+              平台原生提供的 MCP 工具，默认暴露于内置 Agent 与统一网关，并可在 AI 助手与消息渠道中按需勾选。
+            </p>
+          </div>
+          <el-button size="small" @click="router.push('/org/memories')">管理记忆库</el-button>
+        </div>
+        <div class="form-measure">
+
+          <div class="builtin-list">
+            <div
+              v-for="srv in mcpStore.internalServers"
+              :key="srv.slug"
+              class="builtin-card"
+              :data-test="`mcp-builtin-${srv.slug}`"
+            >
+              <div class="builtin-card-head">
+                <div class="builtin-title-group">
+                  <span class="builtin-title">{{ srv.name }}</span>
+                  <el-tag class="entity-chip entity-chip--mcp-internal" effect="light" disable-transitions>
+                    内置 · {{ srv.slug }}
+                  </el-tag>
+                  <el-tag
+                    :type="statusTagType(srv.status)"
+                    effect="light"
+                    disable-transitions
+                  >
+                    {{ statusLabel(srv.status) }}
+                  </el-tag>
+                </div>
+                <div class="builtin-head-actions">
+                  <span class="builtin-count font-mono">
+                    {{ srv.enabledToolCount ?? srv.toolCount }} / {{ srv.toolCount }} 个工具
+                  </span>
+                  <el-button link type="primary" size="small" @click="toggleBuiltinTools(srv.slug)">
+                    {{ expandedBuiltinSlugs[srv.slug] ? '收起工具列表' : '管理与查看工具' }}
+                  </el-button>
+                </div>
+              </div>
+              <p class="surface-card-desc">{{ srv.description }}</p>
+              <McpToolList v-if="expandedBuiltinSlugs[srv.slug]" :server="srv" />
+              <div v-else class="builtin-tools">
+                <el-tooltip
+                  v-for="tool in srv.tools"
+                  :key="tool.rawName"
+                  :content="tool.description || tool.name"
+                  placement="top"
+                >
+                  <el-tag
+                    :type="tool.enabled ? undefined : 'info'"
+                    effect="plain"
+                    disable-transitions
+                  >
+                    {{ tool.name }}
+                  </el-tag>
+                </el-tooltip>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. 外部 MCP 服务 -->
+      <section v-if="activeSection === 'external'" class="surface-card" data-test="mcp-external-panel">
+        <div class="surface-card-head">
+          <div>
+            <h2 class="surface-card-title">外部 MCP 服务</h2>
+            <p class="surface-card-desc">
+              管理通过 Stdio 或 Streamable HTTP 接入的第三方 MCP 服务；工具名将自动以 Slug 命名空间隔离。
+            </p>
+          </div>
+        </div>
+
+        <el-table
+          ref="serversTableRef"
+          :data="mcpStore.externalServers"
+          row-key="id"
+          data-test="mcp-servers-table"
+          @expand-change="handleServerExpandChange"
         >
-          <div class="builtin-card-head">
-            <div class="builtin-title-group">
-              <span class="builtin-title">{{ srv.name }}</span>
-              <el-tag class="entity-chip entity-chip--mcp-internal" effect="light" disable-transitions>
-                内置 · {{ srv.slug }}
-              </el-tag>
+          <el-table-column type="expand" width="40">
+            <template #default="{ row }">
+              <McpToolList :server="row as McpServer" />
+            </template>
+          </el-table-column>
+
+          <el-table-column label="服务名称" min-width="170">
+            <template #default="{ row }">
+              <div class="srv-name-cell">
+                <span class="srv-name">{{ row.name }}</span>
+                <span class="srv-slug font-mono">{{ row.slug }}</span>
+              </div>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="协议" width="80">
+            <template #default="{ row }">
               <el-tag
-                :type="statusTagType(srv.status)"
+                :class="['entity-chip', row.transport === 'http' ? 'entity-chip--transport-http' : 'entity-chip--transport-stdio']"
                 effect="light"
                 disable-transitions
               >
-                {{ statusLabel(srv.status) }}
+                {{ row.transport === 'http' ? 'HTTP' : 'Stdio' }}
               </el-tag>
-            </div>
-            <div class="builtin-head-actions">
-              <span class="builtin-count font-mono">
-                {{ srv.enabledToolCount ?? srv.toolCount }} / {{ srv.toolCount }} 个工具
+            </template>
+          </el-table-column>
+
+          <el-table-column label="接入目标" min-width="180" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="font-mono text-platform-text-muted">
+                {{ row.transport === 'http' ? row.url : `${row.command || ''} ${(row.args || []).join(' ')}`.trim() || '—' }}
               </span>
-              <el-button link type="primary" size="small" @click="toggleBuiltinTools(srv.slug)">
-                {{ expandedBuiltinSlugs[srv.slug] ? '收起工具列表' : '管理与查看工具' }}
-              </el-button>
-            </div>
-          </div>
-          <p class="settings-panel-desc">{{ srv.description }}</p>
-          <McpToolList v-if="expandedBuiltinSlugs[srv.slug]" :server="srv" />
-          <div v-else class="builtin-tools">
-            <el-tooltip
-              v-for="tool in srv.tools"
-              :key="tool.rawName"
-              :content="tool.description || tool.name"
-              placement="top"
-            >
-              <el-tag
-                :type="tool.enabled ? undefined : 'info'"
-                effect="plain"
-                disable-transitions
-              >
-                {{ tool.name }}
-              </el-tag>
-            </el-tooltip>
-          </div>
-        </div>
-      </div>
-    </section>
+            </template>
+          </el-table-column>
 
-    <!-- 4. 外部 MCP 服务 -->
-    <section v-if="activeSection === 'external'" class="settings-panel" data-test="mcp-external-panel">
-      <div class="settings-panel-head settings-panel-head-split">
-        <div>
-          <h2 class="settings-panel-title">外部 MCP 服务</h2>
-          <p class="settings-panel-desc">
-            管理通过 Stdio 或 Streamable HTTP 接入的第三方 MCP 服务；工具名将自动以 Slug 命名空间隔离。
-          </p>
-        </div>
-      </div>
+          <el-table-column label="状态" width="84">
+            <template #default="{ row }">
+              <el-tooltip :disabled="!row.lastError" :content="row.lastError" placement="top">
+                <el-tag
+                  :type="statusTagType(row.status)"
+                  effect="light"
+                  disable-transitions
+                >
+                  {{ statusLabel(row.status) }}
+                </el-tag>
+              </el-tooltip>
+            </template>
+          </el-table-column>
 
-      <el-table
-        ref="serversTableRef"
-        :data="mcpStore.externalServers"
-        row-key="id"
-        data-test="mcp-servers-table"
-        @expand-change="handleServerExpandChange"
-      >
-        <el-table-column type="expand" width="40">
-          <template #default="{ row }">
-            <McpToolList :server="row as McpServer" />
-          </template>
-        </el-table-column>
-
-        <el-table-column label="服务名称" min-width="170">
-          <template #default="{ row }">
-            <div class="srv-name-cell">
-              <span class="srv-name">{{ row.name }}</span>
-              <span class="srv-slug font-mono">{{ row.slug }}</span>
-            </div>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="协议" width="80">
-          <template #default="{ row }">
-            <el-tag
-              :class="['entity-chip', row.transport === 'http' ? 'entity-chip--transport-http' : 'entity-chip--transport-stdio']"
-              effect="light"
-              disable-transitions
-            >
-              {{ row.transport === 'http' ? 'HTTP' : 'Stdio' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="接入目标" min-width="180" show-overflow-tooltip>
-          <template #default="{ row }">
-            <span class="font-mono text-platform-text-muted">
-              {{ row.transport === 'http' ? row.url : `${row.command || ''} ${(row.args || []).join(' ')}`.trim() || '—' }}
-            </span>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="状态" width="84">
-          <template #default="{ row }">
-            <el-tooltip :disabled="!row.lastError" :content="row.lastError" placement="top">
-              <el-tag
-                :type="statusTagType(row.status)"
-                effect="light"
-                disable-transitions
-              >
-                {{ statusLabel(row.status) }}
-              </el-tag>
-            </el-tooltip>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="工具数" width="86" align="right">
-          <template #default="{ row }">
-            <el-button link size="small"
-              type="primary"
-              class="font-mono"
-              @click="toggleExternalRow(row as McpServer)"
-            >
-              {{ row.enabledToolCount ?? row.toolCount ?? 0 }}/{{ row.toolCount ?? 0 }}
-            </el-button>
-          </template>
-        </el-table-column>
-
-        <el-table-column label="操作" width="200" align="right">
-          <template #default="{ row }">
-            <div class="inline-flex items-center">
+          <el-table-column label="工具数" width="86" align="right">
+            <template #default="{ row }">
               <el-button link size="small"
                 type="primary"
-                :loading="testingId === row.id"
-                @click="handleTestExisting(row as McpServer)"
+                class="font-mono"
+                @click="toggleExternalRow(row as McpServer)"
               >
-                测试
+                {{ row.enabledToolCount ?? row.toolCount ?? 0 }}/{{ row.toolCount ?? 0 }}
               </el-button>
-              <el-button link size="small"
-                type="primary"
-                :loading="mcpStore.reconnectingId === row.id"
-                @click="handleReconnect(row as McpServer)"
-              >
-                重连
-              </el-button>
-              <el-button link size="small" type="primary" @click="openEdit(row as McpServer)">编辑</el-button>
-              <el-button link size="small" type="danger" @click="handleDelete(row as McpServer)">删除</el-button>
-            </div>
+            </template>
+          </el-table-column>
+
+          <el-table-column label="操作" width="200" align="right">
+            <template #default="{ row }">
+              <div class="inline-flex items-center">
+                <el-button link size="small"
+                  type="primary"
+                  :loading="testingId === row.id"
+                  @click="handleTestExisting(row as McpServer)"
+                >
+                  测试
+                </el-button>
+                <el-button link size="small"
+                  type="primary"
+                  :loading="mcpStore.reconnectingId === row.id"
+                  @click="handleReconnect(row as McpServer)"
+                >
+                  重连
+                </el-button>
+                <el-button link size="small" type="primary" @click="openEdit(row as McpServer)">编辑</el-button>
+                <el-button link size="small" type="danger" @click="handleDelete(row as McpServer)">删除</el-button>
+              </div>
+            </template>
+          </el-table-column>
+
+          <template #empty>
+            <ListEmptyState
+              :state="mcpStore.loading ? 'loading' : 'empty'"
+              :icon="Connection"
+              title="暂未配置外部 MCP 服务"
+              hint="可接入 GitHub、文件系统、数据库或自建 MCP 服务，启用后自动聚合到统一网关与智能体工具中。"
+              :rows="4"
+            >
+              <el-button type="primary" :icon="Plus" @click="openCreate">新增外部 MCP</el-button>
+            </ListEmptyState>
           </template>
-        </el-table-column>
+        </el-table>
+      </section>
 
-        <template #empty>
-          <ListEmptyState
-            :state="mcpStore.loading ? 'loading' : 'empty'"
-            :icon="Connection"
-            title="暂未配置外部 MCP 服务"
-            hint="可接入 GitHub、文件系统、数据库或自建 MCP 服务，启用后自动聚合到统一网关与智能体工具中。"
-            :rows="4"
-          >
-            <el-button type="primary" :icon="Plus" @click="openCreate">新增外部 MCP</el-button>
-          </ListEmptyState>
-        </template>
-      </el-table>
-    </section>
-
-    <McpServerDialog
-      v-if="showDialog"
-      :server="editingServer"
-      @cancel="showDialog = false"
-      @saved="showDialog = false"
-    />
+      <McpServerDialog
+        v-if="showDialog"
+        :server="editingServer"
+        @cancel="showDialog = false"
+        @saved="showDialog = false"
+      />
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* The shell hands this slot over; the page owns the full-bleed header and the
+   L0 scrolling canvas underneath it (§2.3). */
 .mcp-settings-view {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-}
-
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  overflow: hidden;
+  background: var(--color-bg);
 }
 
 .gateway-grid {
