@@ -87,7 +87,8 @@ describe('TasksSidebar Component', () => {
       mockTask({ id: 2, title: '未匹配任务', taskType: 'other' as any }),
     ])
 
-    await wrapper.find('.filter-select.type-filter').setValue('standard')
+    // el-select owns its own box: the filter is driven through its model.
+    wrapper.findAllComponents({ name: 'ElSelect' })[1].vm.$emit('update:modelValue', 'standard')
     await flushPromises()
 
     const cards = wrapper.findAll('.task-card')

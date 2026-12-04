@@ -1,5 +1,6 @@
 // Task status and type helpers for UI display
 import type { RunStatus, ScheduleType, TaskStatus, TaskType } from '../../api/tasks'
+import { formatListTime } from '../../shared/format'
 
 export function getTaskTypeLabel(type: TaskType): string {
   switch (type) {
@@ -23,16 +24,21 @@ export function getScheduleTypeLabel(type: ScheduleType): string {
   }
 }
 
-export function getRunStatusBadgeClass(status?: RunStatus | string): string {
+// The el-tag palette is the platform's only status vocabulary (§1.3): running
+// reads as `primary`, a finished run as `success` / `danger`, an idle one as
+// `info`. Hand-tinted `bg-amber-50 dark:bg-amber-950/40` chips are not allowed.
+export function getRunStatusTagType(
+  status?: RunStatus | string,
+): 'primary' | 'success' | 'danger' | 'info' {
   switch (status) {
     case 'running':
-      return 'badge-running'
+      return 'primary'
     case 'success':
-      return 'badge-success'
+      return 'success'
     case 'failed':
-      return 'badge-failed'
+      return 'danger'
     default:
-      return 'badge-idle'
+      return 'info'
   }
 }
 
@@ -49,21 +55,7 @@ export function getRunStatusLabel(status?: RunStatus | string): string {
   }
 }
 
+// The one list-time writing shared with every other table column (§1.1).
 export function formatDateTime(dateStr?: string): string {
-  if (!dateStr) return '-'
-  try {
-    const d = new Date(dateStr)
-    if (isNaN(d.getTime())) return dateStr
-    return d.toLocaleString('zh-CN', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    })
-  } catch {
-    return dateStr
-  }
+  return formatListTime(dateStr)
 }

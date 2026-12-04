@@ -1,16 +1,16 @@
 <script setup lang="ts">
-// Login view: collects the shared platform password. On first run from localhost
-// when no password is set, prompts the user to initialize the platform password.
-// On success the router guard lets the user through to the home view.
-// Unslopped per craft guidelines:
-// - 4px grid rhythm, quiet chrome, zero resting shadows
-// - Clean typography, crisp 1px borders, no text below 11px
-// - Authentic developer terminal identity
+// LoginView (Type 05 · 独立聚焦页): the platform's password gate.
+//
+// This is one of only two screens allowed to centre a single card outside the
+// workbench shell (§2.6): `.focused-stage` is the L0 canvas, `.focused-card` the
+// L1 sheet with an L2 `.focused-card-head`. It is also the only form on the
+// platform permitted to use `size="large"` (32px) controls with a full-width
+// primary button. Everything else — 3px radius, 1px rules, zero resting shadow,
+// token-only colour — is the same skin every other page wears.
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { describeApiError } from '../api/client'
 import { useAuthStore } from '../stores/auth'
-import { UiButton, UiInput, UiAlert } from '../shared/ui'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -53,87 +53,145 @@ async function submit() {
 </script>
 
 <template>
-  <div class="login-wrapper min-h-screen w-full flex flex-col items-center justify-center p-6 bg-platform-bg text-platform-text">
-    <main class="login w-full max-w-sm rounded-xl border border-platform-border bg-platform-surface overflow-hidden">
-      <!-- Card Header with Brand / Logo -->
-      <header class="px-6 pt-8 pb-6 text-center border-b border-platform-border/60 bg-platform-surface-muted/30">
-        <div class="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-surface border border-border text-foreground mb-3.5 shadow-none">
-          <svg viewBox="0 0 24 24" class="w-5 h-5 text-accent" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <div class="focused-stage">
+    <main class="focused-card login">
+      <header class="focused-card-head">
+        <span class="login-glyph" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="4 17 10 11 4 5" />
             <line x1="12" y1="19" x2="20" y2="19" />
           </svg>
-        </div>
-        <h1 class="text-base font-semibold tracking-tight text-platform-text">AI 开发项目管理平台</h1>
-        <p v-if="auth.needsSetup" class="text-xs text-platform-text-muted mt-1 leading-relaxed">
-          检测到首次在本机启动，请设置初始访问密码
-        </p>
-        <p v-else class="text-xs text-platform-text-muted mt-1 leading-relaxed">
-          工程工作台与智能体协同环境
+        </span>
+        <h1 class="login-title">AI 开发项目管理平台</h1>
+        <p class="login-subtitle">
+          {{ auth.needsSetup ? '检测到首次在本机启动，请设置初始访问密码' : '工程工作台与智能体协同环境' }}
         </p>
       </header>
 
-      <!-- Card Form -->
-      <div class="p-6">
-        <form class="login-form flex flex-col gap-4 text-left" @submit.prevent="submit">
-          <div class="flex flex-col gap-2">
-            <label for="login-password" class="text-xs font-medium text-platform-text">
-              {{ auth.needsSetup ? '设置平台密码' : '平台密码' }}
-            </label>
-            <UiInput
-              id="login-password"
-              v-model="password"
-              type="password"
-              :autocomplete="auth.needsSetup ? 'new-password' : 'current-password'"
-              :disabled="submitting"
-              required
-              block
-              :placeholder="auth.needsSetup ? '请输入新的平台密码' : '请输入平台密码'"
-            />
-          </div>
+      <div class="focused-card-body">
+        <form class="login-form" @submit.prevent="submit">
+          <el-form label-position="top" size="large">
+            <el-form-item :label="auth.needsSetup ? '设置平台密码' : '平台密码'">
+              <el-input
+                id="login-password"
+                v-model="password"
+                type="password"
+                show-password
+                :autocomplete="auth.needsSetup ? 'new-password' : 'current-password'"
+                :disabled="submitting"
+                :placeholder="auth.needsSetup ? '请输入新的平台密码' : '请输入平台密码'"
+              />
+            </el-form-item>
 
-          <template v-if="auth.needsSetup">
-            <div class="flex flex-col gap-2">
-              <label for="login-confirm-password" class="text-xs font-medium text-platform-text">
-                确认密码
-              </label>
-              <UiInput
+            <el-form-item v-if="auth.needsSetup" label="确认密码">
+              <el-input
                 id="login-confirm-password"
                 v-model="confirmPassword"
                 type="password"
+                show-password
                 autocomplete="new-password"
                 :disabled="submitting"
-                required
-                block
                 placeholder="请再次输入平台密码"
               />
-            </div>
-          </template>
+            </el-form-item>
+          </el-form>
 
-          <UiButton
-            type="submit"
-            variant="primary"
-            block
-            :disabled="submitting || password === '' || (auth.needsSetup && confirmPassword === '')"
+          <el-button
+            type="primary"
+            size="large"
+            class="login-submit"
+            native-type="submit"
             :loading="submitting"
-            class="mt-1 font-medium"
+            :disabled="submitting || password === '' || (auth.needsSetup && confirmPassword === '')"
           >
             {{ auth.needsSetup ? '设置密码并登录' : '登录' }}
-          </UiButton>
+          </el-button>
 
-          <UiAlert v-if="errorMessage" variant="error" class="login-error text-xs">
-            {{ errorMessage }}
-          </UiAlert>
+          <p v-if="errorMessage" class="login-error form-error-msg" role="alert">{{ errorMessage }}</p>
         </form>
       </div>
 
-      <!-- Card Subtle Footer -->
-      <footer class="px-6 py-3 border-t border-platform-border/60 bg-platform-surface-muted/20 flex items-center justify-between text-2xs text-platform-text-muted font-mono">
+      <footer class="login-foot">
         <span>服务状态</span>
-        <span class="inline-flex items-center gap-1.5 text-foreground">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
+        <span class="login-status">
+          <span class="status-dot-sm" aria-hidden="true"></span>
           本地服务就绪
         </span>
       </footer>
     </main>
   </div>
 </template>
+
+<style scoped>
+/* 34px hairline glyph block on the L2 head — the same terminal identity every
+   other page carries, at the Type 05 scale. */
+.login-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-accent);
+}
+
+.login-title {
+  margin: 0;
+  font-size: var(--text-size-14);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+}
+
+.login-subtitle {
+  margin: 4px 0 0;
+  font-size: var(--text-size-12);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+
+/* The one place a full-width large primary button is allowed (§2.6). */
+.login-submit {
+  width: 100%;
+}
+
+.login-error {
+  margin: 0;
+  text-align: left;
+  font-size: var(--text-size-11);
+  line-height: 1.4;
+  color: var(--color-danger);
+}
+
+/* L2 footer band: the service readout, on the same muted inset as every other
+   card footer in the platform. */
+.login-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  font-size: var(--text-size-11);
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+}
+
+.login-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text);
+}
+</style>

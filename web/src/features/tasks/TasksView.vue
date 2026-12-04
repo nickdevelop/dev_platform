@@ -2,12 +2,12 @@
 // Task workspace view: coordinates task creation, task detail display,
 // and empty state guidance based on the active route.
 import { computed, onMounted, watch } from 'vue'
+import { ArrowRight, Calendar, Clock, Comment } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectsStore } from '../../stores/projects'
 import { useTasksStore } from '../../stores/tasks'
 import TaskCreatePanel from './TaskCreatePanel.vue'
 import TaskDetailView from './TaskDetailView.vue'
-import { UiButton } from '../../shared/ui'
 
 const route = useRoute()
 const router = useRouter()
@@ -81,89 +81,134 @@ function onCancelCreate() {
       />
     </template>
 
-    <!-- 3. Empty Workbench Guidance -->
+    <!-- 3. Empty workbench: the Type 05 focused card on the L0 stage -->
     <template v-else>
-      <div class="empty-workbench flex items-center justify-center h-full p-6 md:p-12 overflow-y-auto" data-test="empty-workbench">
-        <div class="max-w-2xl w-full bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius,6px)] p-8 md:p-10 flex flex-col gap-8">
-          <!-- Header info -->
-          <div class="space-y-2">
-            <div class="inline-flex items-center gap-2 text-xs font-medium text-[var(--color-text-muted)] bg-[var(--color-surface-muted)] px-2.5 py-1 rounded border border-[var(--color-border)]">
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <div class="focused-stage" data-test="empty-workbench">
+        <div class="focused-card focused-card--wide">
+          <header class="focused-card-head">
+            <span class="stage-glyph" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
                 <circle cx="8" cy="8" r="6" />
                 <polyline points="8 4.5 8 8 10.5 9.5" />
               </svg>
-              <span>自动化会话中枢</span>
-            </div>
-            <h1 class="text-xl md:text-2xl font-semibold text-[var(--color-text)] tracking-tight">
-              任务中心
-            </h1>
-            <p class="text-sm text-[var(--color-text-muted)] leading-relaxed max-w-xl">
+            </span>
+            <span class="stage-tag">自动化会话中枢</span>
+            <h1 class="stage-title">任务中心</h1>
+            <p class="stage-desc">
               任务模块支持将 Agent 会话配置为可复用的模板，支持手动触发、未来时间点定时执行或标准 Cron 周期性自动化循环运行。
             </p>
-          </div>
+          </header>
 
-          <!-- Feature trio -->
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div class="p-4 rounded border border-[var(--color-border)] bg-[var(--color-surface-muted)] flex flex-col gap-2">
-              <span class="text-xs font-semibold text-[var(--color-text)] flex items-center gap-1.5">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" class="text-[var(--color-primary)]">
-                  <rect x="2.5" y="2.5" width="11" height="11" rx="1.5" />
-                  <line x1="5.5" y1="6" x2="10.5" y2="6" />
-                  <line x1="5.5" y1="9" x2="8.5" y2="9" />
-                </svg>
-                会话模板化
-              </span>
-              <p class="text-xs text-[var(--color-text-muted)] leading-relaxed">
-                预设项目环境、模型与提示词规则，保障多轮执行的稳定性与一致性。
-              </p>
-            </div>
-
-            <div class="p-4 rounded border border-[var(--color-border)] bg-[var(--color-surface-muted)] flex flex-col gap-2">
-              <span class="text-xs font-semibold text-[var(--color-text)] flex items-center gap-1.5">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" class="text-[var(--color-primary)]">
-                  <circle cx="8" cy="8" r="6" />
-                  <polyline points="8 4.5 8 8 10.5 9.5" />
-                </svg>
-                灵活调度策略
-              </span>
-              <p class="text-xs text-[var(--color-text-muted)] leading-relaxed">
-                支持手动单次、指定未来时刻运行，或按 Cron 表达式定期巡检。
-              </p>
-            </div>
-
-            <div class="p-4 rounded border border-[var(--color-border)] bg-[var(--color-surface-muted)] flex flex-col gap-2">
-              <span class="text-xs font-semibold text-[var(--color-text)] flex items-center gap-1.5">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" class="text-[var(--color-primary)]">
-                  <path d="M2.5 4h11v7H5l-2.5 2.5V4z" />
-                </svg>
-                独立运行记录
-              </span>
-              <p class="text-xs text-[var(--color-text-muted)] leading-relaxed">
-                每次执行自动生成完整对话历史与状态沉淀，随时回溯与介入操作。
-              </p>
+          <div class="focused-card-body">
+            <div class="option-card-grid feature-grid">
+              <div class="option-card-item feature-card">
+                <span class="feature-title"><el-icon :size="13"><Calendar /></el-icon>会话模板化</span>
+                <p class="feature-desc">预设项目环境、模型与提示词规则，保障多轮执行的稳定性与一致性。</p>
+              </div>
+              <div class="option-card-item feature-card">
+                <span class="feature-title"><el-icon :size="13"><Clock /></el-icon>灵活调度策略</span>
+                <p class="feature-desc">支持手动单次、指定未来时刻运行，或按 Cron 表达式定期巡检。</p>
+              </div>
+              <div class="option-card-item feature-card">
+                <span class="feature-title"><el-icon :size="13"><Comment /></el-icon>独立运行记录</span>
+                <p class="feature-desc">每次执行自动生成完整对话历史与状态沉淀，随时回溯与介入操作。</p>
+              </div>
             </div>
           </div>
 
-          <!-- Bottom Action -->
-          <div class="pt-2 border-t border-[var(--color-border)] flex items-center justify-between gap-4 flex-wrap">
-            <span class="text-xs text-[var(--color-text-muted)]">
-              创建后即可在列表中直接执行与排期监控。
-            </span>
-            <UiButton
-              variant="primary"
-              class="btn-new-task-cta px-4 py-2 font-medium text-xs"
-              data-test="btn-create-first-task"
-              @click="router.push({ name: 'task-new' })"
-            >
-              + 创建第一个任务
-            </UiButton>
-          </div>
+          <footer class="stage-footer">
+            <span>创建后即可在列表中直接执行与排期监控</span>
+            <el-button type="primary" size="small" :icon="ArrowRight" data-test="btn-create-first-task" @click="router.push({ name: 'task-new' })">
+              创建第一个任务
+            </el-button>
+          </footer>
         </div>
       </div>
     </template>
+
   </main>
 </template>
 
 <style scoped>
 @import './tasks-view.css';
+
+/* The L2 head of the focused card: glyph, tag, 20px title, 12px desc. */
+.stage-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-accent);
+}
+
+.stage-tag {
+  display: block;
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.stage-title {
+  margin: 8px 0 0;
+  font-size: var(--text-size-20);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1.3;
+  color: var(--color-text);
+}
+
+.stage-desc {
+  margin: 4px 0 0;
+  font-size: var(--text-size-12);
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+/* The feature trio rides the shared 3-column option-card grid. */
+.feature-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.feature-card {
+  gap: 6px;
+}
+
+.feature-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-size-12);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.feature-desc {
+  margin: 0;
+  font-size: var(--text-size-11);
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+.stage-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 960px) {
+  .feature-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

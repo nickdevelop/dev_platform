@@ -1,5 +1,13 @@
 <script setup lang="ts">
+// EmptyWorkspace (Type 05 · 独立聚焦页): the workbench with nothing open yet.
+//
+// The second and last screen allowed to centre a card outside the shell (§2.6),
+// so it takes the same `.focused-stage` / `.focused-card--wide` skeleton as the
+// login gate: L2 head with the workbench tag and a `success` readiness chip,
+// L1 body with the 20px title and the primary/secondary navigation pair. Flat,
+// 3px radius, 1px rules, zero resting shadow.
 import { useRouter } from 'vue-router'
+import { Monitor, ArrowRight } from '@element-plus/icons-vue'
 
 const router = useRouter()
 
@@ -13,221 +21,124 @@ function goToTerminal() {
 </script>
 
 <template>
-  <section class="empty-workspace" aria-label="未选择内容">
-    <div class="terminal-card">
-      <div class="terminal-header">
-        <div class="header-glyph">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <section class="focused-stage" aria-label="未选择内容">
+    <div class="focused-card focused-card--wide empty-workspace">
+      <header class="focused-card-head">
+        <span class="stage-glyph" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="4 17 10 11 4 5" />
             <line x1="12" y1="19" x2="20" y2="19" />
           </svg>
-        </div>
-        <span class="header-tag">工程工作台</span>
-        <span class="header-status">
-          <span class="status-dot" aria-hidden="true"></span>
-          就绪
         </span>
-      </div>
+        <span class="stage-tag">工程工作台</span>
+        <el-tag class="stage-status" type="success" disable-transitions>就绪</el-tag>
+      </header>
 
-      <div class="terminal-body">
+      <div class="focused-card-body">
         <h1 class="main-title">工作台就绪</h1>
         <p class="subtitle">从左侧选择一个项目或会话，或通过快捷方式直接开启协作</p>
 
         <div class="quick-actions">
-          <button type="button" class="action-btn primary" @click="goToNewSession">
-            <span class="action-symbol">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-            </span>
-            <span class="action-label">新建 Agent 会话</span>
+          <el-button type="primary" :icon="ArrowRight" class="action-btn" @click="goToNewSession">
+            新建 Agent 会话
             <kbd class="key-hint">Ctrl+N</kbd>
-          </button>
-          <button type="button" class="action-btn" @click="goToTerminal">
-            <span class="action-symbol">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="4 17 10 11 4 5" />
-                <line x1="12" y1="19" x2="20" y2="19" />
-              </svg>
-            </span>
-            <span class="action-label">打开系统终端</span>
+          </el-button>
+          <el-button :icon="Monitor" class="action-btn" @click="goToTerminal">
+            打开系统终端
             <kbd class="key-hint">PTY</kbd>
-          </button>
+          </el-button>
         </div>
       </div>
 
-      <div class="terminal-footer">
-        <span class="meta-item">快捷键</span>
-        <span class="meta-divider">·</span>
-        <span class="meta-item">Ctrl+N 新建会话</span>
-        <span class="meta-divider">·</span>
-        <span class="meta-item">多智能体协同就绪</span>
-      </div>
+      <footer class="stage-footer">
+        <span>快捷键</span>
+        <span class="meta-divider" aria-hidden="true">·</span>
+        <span>Ctrl+N 新建会话</span>
+        <span class="meta-divider" aria-hidden="true">·</span>
+        <span>多智能体协同就绪</span>
+      </footer>
     </div>
   </section>
 </template>
 
 <style scoped>
-.empty-workspace {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1.5rem;
-  background: var(--color-bg);
-  user-select: none;
-}
-
-.terminal-card {
-  width: min(32rem, 100%);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-surface);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-  overflow: hidden;
-  transition: border-color 0.15s ease;
-}
-
-.terminal-card:hover {
-  border-color: var(--color-border-strong);
-}
-
-.terminal-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.65rem 1rem;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface-muted);
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
-}
-
-.header-glyph {
-  display: flex;
-  align-items: center;
-  color: var(--color-primary);
-}
-
-.header-tag {
-  font-weight: 500;
-  color: var(--color-text);
-  font-size: var(--text-size-12);
-}
-
-.header-status {
-  margin-left: auto;
+/* The L2 head carries the workbench identity, not a decorative banner. */
+.stage-glyph {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: var(--text-size-meta);
-  font-weight: 500;
-  color: var(--color-text-muted);
-  padding: 1px 6px;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 10px;
   border: 1px solid var(--color-border);
-  border-radius: 4px;
+  border-radius: var(--radius);
   background: var(--color-surface);
+  color: var(--color-accent);
 }
 
-.status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-success);
-  display: inline-block;
+.stage-tag {
+  display: block;
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  color: var(--color-text);
 }
 
-.terminal-body {
-  padding: 1.5rem 1.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
+.stage-status {
+  margin-top: 8px;
 }
 
 .main-title {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: var(--text-size-20);
   font-weight: 600;
-  color: var(--color-text);
+  letter-spacing: -0.012em;
   line-height: 1.3;
+  color: var(--color-text);
 }
 
 .subtitle {
   margin: 0;
-  font-size: 0.875rem;
-  color: var(--color-text-muted);
+  font-size: var(--text-size-12);
   line-height: 1.5;
+  color: var(--color-text-muted);
 }
 
 .quick-actions {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  margin-top: 0.35rem;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .action-btn {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.65rem 0.95rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.875rem;
-  text-align: left;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.action-btn:hover {
-  background: var(--color-surface-muted);
-  border-color: var(--color-border-strong);
-}
-
-.action-btn:active {
-  background: var(--color-border);
-}
-
-.action-symbol {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-muted);
-  width: 1.2rem;
-  flex-shrink: 0;
-  transition: color 0.15s ease;
-}
-
-.action-btn:hover .action-symbol {
-  color: var(--color-primary);
-}
-
-.action-label {
-  flex: 1;
-  font-weight: 500;
+  justify-content: flex-start;
+  width: 100%;
 }
 
 .key-hint {
-  font-size: var(--text-size-11);
-  font-family: var(--font-mono, monospace);
-  padding: 2px 6px;
+  margin-left: 8px;
+  padding: 0 5px;
+  height: 16px;
+  line-height: 14px;
   border: 1px solid var(--color-border);
-  border-radius: 4px;
+  border-radius: var(--radius);
   background: var(--color-surface-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-size-10);
   color: var(--color-text-muted);
 }
 
-.terminal-footer {
+.stage-footer {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 1rem;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
   border-top: 1px solid var(--color-border);
   background: var(--color-surface-muted);
-  font-size: var(--text-size-meta);
+  font-family: var(--font-mono);
+  font-size: var(--text-size-11);
   color: var(--color-text-muted);
 }
 

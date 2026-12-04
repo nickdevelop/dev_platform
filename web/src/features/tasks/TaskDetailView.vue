@@ -2,20 +2,21 @@
 // Task Detail View: displays session template info, allows manual execution,
 // shows key execution metrics in a KPI strip, and presents run history as a clean table.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { CaretRight, Clock, CopyDocument, Delete, Edit, Refresh, VideoPlay } from '@element-plus/icons-vue'
 import type { Task, TaskRun } from '../../api/tasks'
 import BackendTag from '../../shared/components/BackendTag.vue'
 import { useProjectsStore } from '../../stores/projects'
 import { useTasksStore } from '../../stores/tasks'
 import {
   formatDateTime,
-  getRunStatusBadgeClass,
   getRunStatusLabel,
+  getRunStatusTagType,
   getScheduleTypeLabel,
   getTaskTypeLabel,
 } from './status'
 import TaskChatDialog from './TaskChatDialog.vue'
 import TaskManageDialog from './TaskManageDialog.vue'
-import { UiButton, UiBadge, UiAlert, UiConfirmDialog } from '../../shared/ui'
 
 const props = defineProps<{
   taskId: number
@@ -29,10 +30,6 @@ const tasksStore = useTasksStore()
 const projectsStore = useProjectsStore()
 
 const triggering = ref(false)
-const actionError = ref('')
-const pendingDelete = ref<Task | null>(null)
-const deleting = ref(false)
-const deleteError = ref('')
 const showEditDialog = ref(false)
 const copiedTemplate = ref(false)
 
@@ -99,7 +96,6 @@ watch(
   () => props.taskId,
   async (newId) => {
     if (newId) {
-      actionError.value = ''
       await refreshData()
     }
   },
@@ -122,14 +118,13 @@ onBeforeUnmount(() => {
 async function handleManualTrigger() {
   if (!task.value || triggering.value) return
   triggering.value = true
-  actionError.value = ''
   try {
     const res = await tasksStore.triggerExecution(task.value.id, 'manual')
     if (res.run) {
       openRunSession(res.run)
     }
   } catch (err: any) {
-    actionError.value = err.message || '手动执行失败'
+    ElMessage.error(err.message || '手动执行失败')
   } finally {
     triggering.value = false
   }
@@ -141,25 +136,33 @@ function openRunSession(run: TaskRun) {
   showChatDialog.value = true
 }
 
-function handleDelete() {
-  if (!task.value) return
-  deleteError.value = ''
-  pendingDelete.value = task.value
+// el-table's scoped slots hand the row over untyped (`DefaultRow`); the
+// table's `row-key="id"` guarantees it is a `TaskRun`, so this is the one cast.
+function asRun(row: unknown): TaskRun {
+  return row as TaskRun
 }
 
-async function confirmDelete() {
-  if (!pendingDelete.value || deleting.value) return
-  const target = pendingDelete.value
-  deleting.value = true
-  deleteError.value = ''
+function onRowClick(row: unknown) {
+  openRunSession(asRun(row))
+}
+
+async function handleDelete() {
+  if (!task.value) return
+  const target = task.value
+  try {
+    await ElMessageBox.confirm(
+      `确定要删除任务「${target.title}」吗？任务配置与全部执行记录将被删除，且无法恢复。`,
+      '删除任务',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' },
+    )
+  } catch {
+    return
+  }
   try {
     await tasksStore.deleteTask(target.id)
-    pendingDelete.value = null
     emit('deleted')
   } catch (err: any) {
-    deleteError.value = err.message || '删除任务失败'
-  } finally {
-    deleting.value = false
+    ElMessage.error(err.message || '删除任务失败')
   }
 }
 
@@ -192,306 +195,200 @@ async function copyPromptTemplate() {
 </script>
 
 <template>
-  <div v-if="task" class="task-detail-wrapper h-full min-h-0 overflow-hidden flex flex-col bg-[var(--color-bg)]">
-    <div
-      class="task-detail-container flex-1 min-h-0 overflow-y-auto p-6 md:p-8 space-y-6 bg-[var(--color-bg)]"
-      data-test="task-detail-view"
-    >
-      <!-- 1. Header Summary Panel -->
-      <header class="detail-header p-6 rounded-[var(--radius,6px)] bg-[var(--color-surface)] border border-[var(--color-border)] flex items-start justify-between gap-6 flex-wrap">
-        <div class="header-main flex-1 min-w-[280px] space-y-3">
-          <!-- Badges row -->
-          <div class="badge-row flex items-center gap-2 flex-wrap">
-            <span class="type-pill" :class="task.taskType">
-              {{ getTaskTypeLabel(task.taskType) }}
-            </span>
-            <span
-              class="status-badge"
-              :class="getRunStatusBadgeClass(task.lastRunStatus)"
-            >
-              {{ getRunStatusLabel(task.lastRunStatus) }}
-            </span>
-            <span v-if="task.scheduleEnabled" class="inline-flex items-center gap-1.5 text-xs px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
-              <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <circle cx="8" cy="8" r="6" />
-                <polyline points="8 4.5 8 8 10.5 9.5" />
-              </svg>
-              <span>{{ getScheduleTypeLabel(task.scheduleType) }}已激活</span>
-            </span>
+  <div v-if="task" class="task-detail" data-test="task-detail-view">
+    <!-- 1. The one full-bleed page header (§2.4): 20px title, status chips, actions -->
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title task-title">{{ task.title }}</h1>
+          <el-tag class="type-pill" type="info" disable-transitions>{{ getTaskTypeLabel(task.taskType) }}</el-tag>
+          <el-tag :type="getRunStatusTagType(task.lastRunStatus)" disable-transitions>
+            {{ getRunStatusLabel(task.lastRunStatus) }}
+          </el-tag>
+          <el-tag v-if="task.scheduleEnabled" type="primary" :icon="Clock" disable-transitions>
+            {{ getScheduleTypeLabel(task.scheduleType) }}已激活
+          </el-tag>
+        </div>
+        <p v-if="task.description" class="page-subtitle">{{ task.description }}</p>
+
+        <!-- 关联项目 / Agent / 运行模型 / 调度类型 on one 4-column grid (§2.4) -->
+        <dl class="meta-grid-4 task-meta-grid">
+          <div class="task-meta-cell">
+            <dt class="meta-label">关联项目</dt>
+            <dd class="meta-val truncate">{{ projectName }}</dd>
           </div>
-
-          <!-- Task title & description -->
-          <div>
-            <h1 class="task-title text-xl md:text-2xl font-semibold text-[var(--color-text)] tracking-tight">
-              {{ task.title }}
-            </h1>
-            <p v-if="task.description" class="task-desc text-xs md:text-sm text-[var(--color-text-muted)] mt-1 leading-relaxed">
-              {{ task.description }}
-            </p>
+          <div class="task-meta-cell">
+            <dt class="meta-label">Agent</dt>
+            <dd class="meta-val"><BackendTag :backend="task.backend" /></dd>
           </div>
-
-          <!-- Meta info row -->
-          <div class="meta-row flex items-center gap-5 text-xs text-[var(--color-text-muted)] pt-1 flex-wrap">
-            <div class="meta-item flex items-center gap-1.5">
-              <span class="text-slate-400">关联项目:</span>
-              <span class="font-medium text-[var(--color-text)]">{{ projectName }}</span>
-            </div>
-            <div class="meta-item flex items-center gap-1.5">
-              <span class="text-slate-400">Agent:</span>
-              <BackendTag :backend="task.backend" />
-            </div>
-            <div class="meta-item flex items-center gap-1.5">
-              <span class="text-slate-400">运行模型:</span>
-              <code class="px-1.5 py-0.5 bg-[var(--color-surface-muted)] text-[var(--color-text)] rounded border border-[var(--color-border)] font-mono text-2xs">{{ task.model }}</code>
-            </div>
-            <div class="meta-item flex items-center gap-1.5">
-              <span class="text-slate-400">调度类型:</span>
-              <span class="font-medium text-[var(--color-text)]">{{ getScheduleTypeLabel(task.scheduleType) }}</span>
-            </div>
+          <div class="task-meta-cell">
+            <dt class="meta-label">运行模型</dt>
+            <dd class="meta-val model-val font-mono truncate">{{ task.model }}</dd>
           </div>
-        </div>
-
-        <!-- Action buttons -->
-        <div class="header-actions flex items-center gap-2.5 shrink-0">
-          <UiButton
-            variant="primary"
-            class="btn-trigger px-3.5 py-1.5 text-xs font-medium"
-            :disabled="triggering"
-            :loading="triggering"
-            data-test="btn-trigger-task"
-            @click="handleManualTrigger"
-          >
-            <svg v-if="!triggering" class="mr-1.5 inline-block" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <polygon points="5 3 13 8 5 13 5 3" />
-            </svg>
-            {{ triggering ? '启动执行中…' : '手动执行' }}
-          </UiButton>
-          <UiButton
-            variant="secondary"
-            class="btn-edit px-3 py-1.5 text-xs"
-            data-test="btn-edit-task"
-            @click="showEditDialog = true"
-          >
-            编辑配置
-          </UiButton>
-          <UiButton
-            variant="danger"
-            class="btn-delete px-3 py-1.5 text-xs"
-            data-test="btn-delete-task"
-            @click="handleDelete"
-          >
-            删除
-          </UiButton>
-        </div>
-      </header>
-
-    <!-- Error Alert banner if present -->
-    <UiAlert v-if="actionError" variant="error" class="action-error-bar">
-      {{ actionError }}
-    </UiAlert>
-
-    <!-- 2. KPI Metrics Strip (app-screens §5: 4-part divided strip, tabular-nums) -->
-    <section class="task-kpi-strip" aria-label="执行概览指标">
-      <div class="kpi-cell">
-        <span class="kpi-label">累计运行次数</span>
-        <span class="kpi-value">{{ totalRunsCount }}</span>
-        <span class="kpi-sub">历史所有执行</span>
-      </div>
-      <div class="kpi-cell">
-        <span class="kpi-label">执行成功率</span>
-        <span class="kpi-value">{{ successRate }}</span>
-        <span class="kpi-sub">已完成任务比例</span>
-      </div>
-      <div class="kpi-cell">
-        <span class="kpi-label">最近执行耗时</span>
-        <span class="kpi-value">{{ lastDurationText }}</span>
-        <span class="kpi-sub">最新一次执行消耗</span>
-      </div>
-      <div class="kpi-cell">
-        <span class="kpi-label">计划调度状态</span>
-        <span class="kpi-value text-sm md:text-base font-medium truncate">
-          {{ task.scheduleEnabled ? (task.scheduleType === 'cron' ? task.cronExpr : '定时等待中') : '未开启自动调度' }}
-        </span>
-        <span class="kpi-sub truncate">
-          {{ task.nextRunAt ? `下次: ${formatDateTime(task.nextRunAt)}` : '仅支持手动触发' }}
-        </span>
-      </div>
-    </section>
-
-    <!-- 3. Session Template & Execution Configuration -->
-    <section class="section-card p-6 rounded-[var(--radius,6px)] bg-[var(--color-surface)] border border-[var(--color-border)] space-y-4">
-      <div class="section-head pb-3 border-b border-[var(--color-border)] flex items-center justify-between gap-4">
-        <div class="flex items-center gap-2">
-          <svg class="text-[var(--color-text-muted)]" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-            <rect x="2.5" y="2.5" width="11" height="11" rx="1.5" />
-            <line x1="5.5" y1="6" x2="10.5" y2="6" />
-            <line x1="5.5" y1="9" x2="8.5" y2="9" />
-          </svg>
-          <h2 class="text-sm font-semibold text-[var(--color-text)]">会话执行模板</h2>
-        </div>
-        <button
-          type="button"
-          class="text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text)] inline-flex items-center gap-1 transition-colors"
-          title="复制模板内容"
-          @click="copyPromptTemplate"
-        >
-          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-            <rect x="5" y="5" width="8" height="8" rx="1" />
-            <path d="M3 11V3h8" />
-          </svg>
-          <span>{{ copiedTemplate ? '已复制' : '复制模板' }}</span>
-        </button>
+          <div class="task-meta-cell">
+            <dt class="meta-label">调度类型</dt>
+            <dd class="meta-val">{{ getScheduleTypeLabel(task.scheduleType) }}</dd>
+          </div>
+        </dl>
       </div>
 
-      <div class="template-box space-y-1.5">
-        <div class="template-header text-xs text-[var(--color-text-muted)] font-medium">
-          提示词模板内容（启动会话时自动发送给 Agent）
-        </div>
-        <pre class="template-content p-4 rounded-[var(--radius,6px)] bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-xs font-mono whitespace-pre-wrap leading-relaxed text-[var(--color-text)] overflow-x-auto select-text">{{ task.promptTemplate }}</pre>
-      </div>
-
-      <!-- Scheduling Details if configured -->
-      <div v-if="task.scheduleType !== 'manual'" class="schedule-summary-bar pt-3 border-t border-[var(--color-border)] text-xs text-[var(--color-text-muted)] flex items-center justify-between gap-4 flex-wrap">
-        <div v-if="task.scheduleType === 'once'" class="flex items-center gap-2">
-          <span class="font-medium text-[var(--color-text)]">定时执行时间：</span>
-          <span class="text-[var(--color-text)] tabular-nums">{{ formatDateTime(task.scheduledAt) }}</span>
-          <span class="status-badge" :class="task.scheduleEnabled ? 'badge-running' : 'badge-idle'">
-            {{ task.scheduleEnabled ? '等待触发' : '已完成 / 已停用' }}
-          </span>
-        </div>
-        <div v-else-if="task.scheduleType === 'cron'" class="flex items-center gap-2 flex-wrap">
-          <span class="font-medium text-[var(--color-text)]">Cron 周期表达式：</span>
-          <code class="px-2 py-0.5 bg-[var(--color-surface-muted)] text-[var(--color-text)] rounded border border-[var(--color-border)] font-mono">{{ task.cronExpr }}</code>
-          <span class="status-badge" :class="task.scheduleEnabled ? 'badge-success' : 'badge-idle'">
-            {{ task.scheduleEnabled ? '持续调度中' : '已停用' }}
-          </span>
-          <span v-if="task.nextRunAt" class="text-slate-400 text-2xs tabular-nums">
-            (预计下次运行: {{ formatDateTime(task.nextRunAt) }})
-          </span>
-        </div>
-      </div>
-    </section>
-
-    <!-- 4. Execution History Table (app-screens §7: sentence-case, right-aligned numbers, no zebra) -->
-    <section class="section-card history-section p-6 rounded-[var(--radius,6px)] bg-[var(--color-surface)] border border-[var(--color-border)] space-y-4">
-      <div class="section-head flex items-center justify-between pb-3 border-b border-[var(--color-border)]">
-        <div class="flex items-center gap-2">
-          <svg class="text-[var(--color-text-muted)]" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-            <circle cx="8" cy="8" r="6" />
-            <polyline points="8 4.5 8 8 10.5 9.5" />
-          </svg>
-          <h2 class="text-sm font-semibold text-[var(--color-text)]">任务执行历史</h2>
-        </div>
-        <div class="head-right flex items-center gap-3">
-          <span class="count-tag text-xs text-[var(--color-text-muted)] tabular-nums">共 {{ taskRuns.length }} 次记录</span>
-          <UiButton size="sm" variant="ghost" class="btn-refresh text-xs" title="刷新历史记录" @click="refreshData">
-            <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M14 8A6 6 0 1 1 9.5 2.5" />
-              <polyline points="14 2.5 14 6 10.5 6" />
-            </svg>
-            <span class="ml-1">刷新</span>
-          </UiButton>
-        </div>
-      </div>
-
-      <!-- Empty state -->
-      <div v-if="taskRuns.length === 0" class="empty-runs-box py-10 text-center flex flex-col items-center justify-center gap-3">
-        <div class="w-10 h-10 rounded-full bg-[var(--color-surface-muted)] border border-[var(--color-border)] flex items-center justify-center text-[var(--color-text-muted)]">
-          <svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5">
-            <circle cx="8" cy="8" r="6" />
-            <polyline points="8 4.5 8 8 10.5 9.5" />
-          </svg>
-        </div>
-        <div class="space-y-1">
-          <p class="text-sm font-medium text-[var(--color-text)]">暂无执行记录</p>
-          <p class="text-xs text-[var(--color-text-muted)] max-w-sm">
-            点击上方或下方的「手动执行」，系统将立即使用该模板启动一次独立的 Agent 会话。
-          </p>
-        </div>
-        <UiButton
-          variant="primary"
-          size="sm"
-          class="btn-trigger-inline mt-1 text-xs"
-          :disabled="triggering"
+      <div class="page-header-actions">
+        <el-button
+          type="primary"
+          :icon="CaretRight"
+          :loading="triggering"
+          data-test="btn-trigger-task"
+          class="btn-trigger"
           @click="handleManualTrigger"
         >
-          立即开启首次执行
-        </UiButton>
+          {{ triggering ? '启动执行中…' : '手动执行' }}
+        </el-button>
+        <el-button :icon="Edit" data-test="btn-edit-task" @click="showEditDialog = true">编辑配置</el-button>
+        <el-button type="danger" plain :icon="Delete" data-test="btn-delete-task" @click="handleDelete">删除</el-button>
       </div>
+    </header>
 
-      <!-- Data table -->
-      <div v-else class="table-responsive overflow-x-auto rounded-[var(--radius,6px)] border border-[var(--color-border)]">
-        <table class="history-table w-full text-left text-xs border-collapse" data-test="task-runs-table">
-          <thead class="bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] font-medium border-b border-[var(--color-border)]">
-            <tr>
-              <th class="py-2.5 px-3.5 text-left font-medium" style="width: 80px;">序号</th>
-              <th class="py-2.5 px-3.5 text-left font-medium" style="width: 110px;">触发方式</th>
-              <th class="py-2.5 px-3.5 text-left font-medium" style="width: 110px;">运行状态</th>
-              <th class="py-2.5 px-3.5 text-left font-medium">触发时间</th>
-              <th class="py-2.5 px-3.5 text-right font-medium num" style="width: 100px;">耗时</th>
-              <th class="py-2.5 px-3.5 text-left font-medium">会话 ID</th>
-              <th class="py-2.5 px-3.5 text-right font-medium" style="width: 110px;">操作</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-[var(--color-border)] text-[var(--color-text)]">
-            <tr
-              v-for="run in taskRuns"
-              :key="run.id"
-              class="run-row hover:bg-[var(--color-surface-muted)] transition-colors cursor-pointer select-none"
-              data-test="task-run-row"
-              @click="openRunSession(run)"
-            >
-              <td class="col-id py-2.5 px-3.5 tabular-nums text-[var(--color-text-muted)]">#{{ run.id }}</td>
-              <td class="py-2.5 px-3.5">
-                <span class="inline-flex text-2xs font-medium text-[var(--color-text-muted)]">
-                  {{
-                    run.triggerType === 'cron'
-                      ? '周期触发'
-                      : run.triggerType === 'once'
-                      ? '定时触发'
-                      : '手动触发'
-                  }}
-                </span>
-              </td>
-              <td class="py-2.5 px-3.5">
-                <span
-                  class="status-badge"
-                  :class="getRunStatusBadgeClass(run.status)"
-                >
-                  <span v-if="run.status === 'running'" class="w-1.5 h-1.5 rounded-full bg-accent"></span>
-                  {{ getRunStatusLabel(run.status) }}
-                </span>
-              </td>
-              <td class="col-time py-2.5 px-3.5 text-[var(--color-text-muted)] tabular-nums">
-                {{ formatDateTime(run.triggeredAt) }}
-              </td>
-              <td class="col-duration py-2.5 px-3.5 text-right text-[var(--color-text-muted)] tabular-nums num">
-                {{ calculateDuration(run) }}
-              </td>
-              <td class="col-session py-2.5 px-3.5">
-                <code class="session-id-text font-mono text-2xs text-[var(--color-text-muted)] bg-[var(--color-surface-muted)] px-1.5 py-0.5 rounded border border-[var(--color-border)]">{{ run.sessionId }}</code>
-              </td>
-              <td class="col-actions py-2.5 px-3.5 text-right" style="text-align: right;">
-                <UiButton
-                  size="sm"
-                  variant="ghost"
-                  class="btn-view-session text-xs text-[var(--color-primary)] hover:bg-[var(--color-surface)]"
-                  data-test="btn-view-session"
-                  @click.stop="openRunSession(run)"
-                >
-                  <svg class="inline-block mr-1" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-                    <path d="M2.5 4h11v7H5l-2.5 2.5V4z" />
-                  </svg>
-                  <span>查看会话</span>
-                </UiButton>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <!-- 2. L0 scrolling canvas -->
+    <div class="page-scroll-body">
+      <!-- KPI strip: the 4-part divided bar with a single accent focus -->
+      <section class="task-kpi-strip" aria-label="执行概览指标">
+        <div class="kpi-cell">
+          <span class="kpi-label">累计运行次数</span>
+          <span class="kpi-value font-mono">{{ totalRunsCount }}</span>
+          <span class="kpi-sub">历史所有执行</span>
+        </div>
+        <div class="kpi-cell is-focus">
+          <span class="kpi-label">执行成功率</span>
+          <span class="kpi-value font-mono">{{ successRate }}</span>
+          <span class="kpi-sub">已完成任务比例</span>
+        </div>
+        <div class="kpi-cell">
+          <span class="kpi-label">最近执行耗时</span>
+          <span class="kpi-value font-mono">{{ lastDurationText }}</span>
+          <span class="kpi-sub">最新一次执行消耗</span>
+        </div>
+        <div class="kpi-cell">
+          <span class="kpi-label">计划调度状态</span>
+          <span class="kpi-value kpi-value--text truncate">
+            {{ task.scheduleEnabled ? (task.scheduleType === 'cron' ? task.cronExpr : '定时等待中') : '未开启自动调度' }}
+          </span>
+          <span class="kpi-sub truncate">
+            {{ task.nextRunAt ? `下次: ${formatDateTime(task.nextRunAt)}` : '仅支持手动触发' }}
+          </span>
+        </div>
+      </section>
 
-    <!-- Modals -->
+      <!-- 3. Session template & scheduling summary -->
+      <section class="surface-card" aria-labelledby="task-template-title">
+        <header class="surface-card-head surface-card-head-split">
+          <h2 id="task-template-title" class="surface-card-title">会话执行模板</h2>
+          <el-button link size="small" :icon="CopyDocument" @click="copyPromptTemplate">
+            {{ copiedTemplate ? '已复制' : '复制模板' }}
+          </el-button>
+        </header>
+
+        <div class="template-box">
+          <span class="field-hint">提示词模板内容（启动会话时自动发送给 Agent）</span>
+          <pre class="template-content code-pre">{{ task.promptTemplate }}</pre>
+        </div>
+
+        <div v-if="task.scheduleType !== 'manual'" class="schedule-summary-bar">
+          <div v-if="task.scheduleType === 'once'" class="summary-line">
+            <span class="summary-term">定时执行时间：</span>
+            <span class="font-mono tabular-nums">{{ formatDateTime(task.scheduledAt) }}</span>
+            <el-tag :type="task.scheduleEnabled ? 'primary' : 'info'" disable-transitions>
+              {{ task.scheduleEnabled ? '等待触发' : '已完成 / 已停用' }}
+            </el-tag>
+          </div>
+          <div v-else class="summary-line">
+            <span class="summary-term">Cron 周期表达式：</span>
+            <code class="cron-chip font-mono">{{ task.cronExpr }}</code>
+            <el-tag :type="task.scheduleEnabled ? 'success' : 'info'" disable-transitions>
+              {{ task.scheduleEnabled ? '持续调度中' : '已停用' }}
+            </el-tag>
+            <span v-if="task.nextRunAt" class="field-hint font-mono tabular-nums">
+              (预计下次运行: {{ formatDateTime(task.nextRunAt) }})
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Execution history: the L1 card holding the band table (§3.2) -->
+      <section class="surface-card surface-card--flush" aria-labelledby="task-history-title">
+        <header class="surface-card-head surface-card-head-split">
+          <h2 id="task-history-title" class="surface-card-title">任务执行历史</h2>
+          <div class="head-actions">
+            <span class="field-hint font-mono tabular-nums">共 {{ taskRuns.length }} 次记录</span>
+            <el-button link size="small" :icon="Refresh" title="刷新历史记录" @click="refreshData">刷新</el-button>
+          </div>
+        </header>
+
+        <el-table
+          v-if="taskRuns.length"
+          :data="taskRuns"
+          row-key="id"
+          class="history-table"
+          data-test="task-runs-table"
+          @row-click="onRowClick"
+        >
+          <el-table-column label="序号" width="80">
+            <template #default="{ row }">
+              <span data-test="task-run-row" class="font-mono tabular-nums cell-muted">#{{ asRun(row).id }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="触发方式" width="110">
+            <template #default="{ row }">
+              {{
+                asRun(row).triggerType === 'cron'
+                  ? '周期触发'
+                  : asRun(row).triggerType === 'once'
+                  ? '定时触发'
+                  : '手动触发'
+              }}
+            </template>
+          </el-table-column>
+          <el-table-column label="运行状态" width="120">
+            <template #default="{ row }">
+              <el-tag :type="getRunStatusTagType(asRun(row).status)" disable-transitions>
+                {{ getRunStatusLabel(asRun(row).status) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="触发时间" min-width="150">
+            <template #default="{ row }">
+              <span class="font-mono tabular-nums cell-muted">{{ formatDateTime(asRun(row).triggeredAt) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="耗时" width="100" align="right">
+            <template #default="{ row }">
+              <span class="font-mono tabular-nums cell-muted">{{ calculateDuration(asRun(row)) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="会话 ID" min-width="160">
+            <template #default="{ row }">
+              <code class="session-id-chip font-mono">{{ asRun(row).sessionId }}</code>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="110" align="right">
+            <template #default="{ row }">
+              <el-button link size="small" type="primary" data-test="btn-view-session" @click.stop="openRunSession(asRun(row))">
+                查看会话
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <!-- Empty runs: guidance copy plus one primary action, no large illustration -->
+        <div v-else class="empty-runs-box">
+          <p class="empty-title">暂无执行记录</p>
+          <p class="empty-desc">点击上方或下方的「手动执行」，系统将立即使用该模板启动一次独立的 Agent 会话。</p>
+          <el-button type="primary" size="small" :icon="VideoPlay" :loading="triggering" @click="handleManualTrigger">
+            立即开启首次执行
+          </el-button>
+        </div>
+      </section>
+    </div>
+
     <TaskManageDialog
       v-if="showEditDialog"
       :task="task"
@@ -499,31 +396,213 @@ async function copyPromptTemplate() {
       @saved="() => { showEditDialog = false; refreshData() }"
     />
 
-      <TaskChatDialog
-        v-if="showChatDialog && activeSessionId && task"
-        :title="`任务会话 [${viewingRun?.triggerType || '执行'}] - ${task.title}`"
-        :project-id="task.projectId"
-        :session-id="activeSessionId"
-        :backend="task.backend"
-        :model="task.model"
-        @close="showChatDialog = false"
-      />
-
-      <UiConfirmDialog
-        v-if="pendingDelete"
-        title="删除任务"
-        :message="`确定要删除任务「${pendingDelete.title}」吗？`"
-        detail="任务配置与全部执行记录将被删除，且无法恢复。"
-        confirm-label="删除"
-        :loading="deleting"
-        :error="deleteError"
-        @close="pendingDelete = null"
-        @confirm="confirmDelete"
-      />
-    </div>
+    <TaskChatDialog
+      v-if="showChatDialog && activeSessionId && task"
+      :title="`任务会话 [${viewingRun?.triggerType || '执行'}] - ${task.title}`"
+      :project-id="task.projectId"
+      :session-id="activeSessionId"
+      :backend="task.backend"
+      :model="task.model"
+      @close="showChatDialog = false"
+    />
   </div>
 </template>
 
 <style scoped>
-@import './tasks-view.css';
+/* The route hands this slot over; the page owns the full-bleed header and the
+   L0 canvas underneath it (§2.4). */
+.task-detail {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+/* The detail header's 4-column metadata shares .meta-grid-4; the label/value
+   pair sits on the 12px rhythm the grid already defines. */
+.task-meta-grid {
+  margin: 8px 0 0;
+  max-width: 720px;
+}
+
+.task-meta-cell {
+  min-width: 0;
+}
+
+.task-meta-cell .meta-val {
+  display: flex;
+  align-items: center;
+}
+
+.model-val {
+  font-size: var(--text-size-12);
+}
+
+/* KPI 分隔条：4 格等分 + 1px 竖分隔线，仅一格以 accent 强调。 */
+.task-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+
+.kpi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 16px;
+  border-right: 1px solid var(--color-border);
+}
+
+.kpi-cell:last-child {
+  border-right: none;
+}
+
+.kpi-label {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+}
+
+.kpi-value {
+  font-size: var(--text-size-20);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+}
+
+.kpi-value--text {
+  font-size: var(--text-size-13);
+  font-weight: 500;
+}
+
+.kpi-cell.is-focus .kpi-value {
+  color: var(--color-accent);
+}
+
+.kpi-sub {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.template-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* The prompt body is a preview block: L2 muted ground, 1px rule, mono 12px. */
+.template-content {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.schedule-summary-bar {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.summary-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--text-size-12);
+}
+
+.summary-term {
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.cron-chip {
+  padding: 0 6px;
+  height: 18px;
+  line-height: 16px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  font-size: var(--text-size-11);
+  color: var(--color-text);
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cell-muted {
+  color: var(--color-text-muted);
+}
+
+.session-id-chip {
+  padding: 0 6px;
+  height: 18px;
+  line-height: 16px;
+  display: inline-block;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  font-size: var(--text-size-12);
+  color: var(--color-text-muted);
+}
+
+.empty-runs-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.empty-title {
+  margin: 0;
+  font-size: var(--text-size-13);
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.empty-desc {
+  margin: 0;
+  max-width: 420px;
+  font-size: var(--text-size-12);
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+/* 960px 以下：KPI 条与元数据格折为 2 列（与 .option-card-grid 同律）。 */
+@media (max-width: 960px) {
+  .task-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kpi-cell:nth-child(2) {
+    border-right: none;
+  }
+
+  .kpi-cell:nth-child(3) {
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .task-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 </style>
