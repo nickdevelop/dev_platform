@@ -177,145 +177,151 @@ const emptyHint = computed(() =>
 
 <template>
   <div class="h-full flex flex-col min-h-0 bg-[var(--color-bg)] overflow-hidden" data-test="team-list">
-    <header class="list-page-header">
-      <h1 class="list-page-title">AI 团队</h1>
-      <p class="list-page-desc">
-        中控大脑调度与专职 AI 员工组成的多 Agent 协同作战单元。
-      </p>
-
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">AI 团队</h1>
+        </div>
+        <p class="page-subtitle">
+          中控大脑调度与专职 AI 员工组成的多 Agent 协同作战单元。
+        </p>
+      </div>
+      <!-- 标准单列表：页面级动作槽留空，计数走枚举下拉「全部 (N)」。 -->
     </header>
 
-    <div class="list-page-panel" data-test="team-panel">
-      <div class="list-panel-toolbar">
-        <ListToolbar
-          v-model:keyword="keywordDraft"
-          placeholder="搜索团队…"
-          hint="搜索团队名称、描述或大脑模型…"
-          search-test="btn-search-team"
-          reset-test="btn-reset-team"
-          @search="applySearch"
-          @reset="resetSearch"
-        >
-          <template #actions>
-            <el-button
-              type="primary"
-              :icon="Plus"
-              data-test="btn-create-team"
-              @click="openCreate"
-            >
-              新建 AI 团队
-            </el-button>
-            <span v-if="loadingDetail" class="loading-hint">正在加载团队详情…</span>
-          </template>
-        </ListToolbar>
-      </div>
-
-      <div class="list-panel-table">
-        <el-table
-          :data="pagedTeams"
-          row-key="id"
-          height="100%"
-          data-test="team-table"
-        >
-          <el-table-column label="AI 团队" min-width="240" show-overflow-tooltip>
-            <template #default="{ row }">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <span class="team-mark" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8">
-                    <circle cx="12" cy="5" r="3" />
-                    <circle cx="5" cy="19" r="3" />
-                    <circle cx="19" cy="19" r="3" />
-                    <path d="M12 8v4M7.5 17.5 10 13.5M16.5 17.5 14 13.5" />
-                  </svg>
-                </span>
-                <span class="font-medium text-foreground truncate">{{ row.name }}</span>
-                <span class="id-chip font-mono">#{{ row.id }}</span>
-              </div>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="团队定位" min-width="220" show-overflow-tooltip>
-            <template #default="{ row }">
-              <span class="text-platform-text-muted">{{ row.description || '暂无团队描述' }}</span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="中控调度大脑" width="200" show-overflow-tooltip>
-            <template #default="{ row }">
-              <span class="font-mono">{{ row.orchestratorModel || '默认调度模型' }}</span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="编制员工" width="110" align="right">
-            <template #default="{ row }">
-              <span class="font-mono">{{ row.memberCount || 0 }} 名</span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="协作任务" width="100" align="right">
-            <template #default="{ row }">
-              <span class="font-mono text-platform-text-muted">{{ row.taskCount || 0 }} 项</span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="操作" width="124" align="right" fixed="right">
-            <template #default="{ row }">
-              <div class="inline-flex items-center gap-1">
-                <el-button
-                  link
-                  type="primary"
-                  size="small"
-                  :disabled="loadingDetail"
-                  :data-test="`btn-edit-team-${row.id}`"
-                  @click="openEdit(row as Group)"
-                >
-                  编辑
-                </el-button>
-                <el-button
-                  link
-                  type="danger"
-                  size="small"
-                  :data-test="`btn-delete-team-${row.id}`"
-                  @click="removeTeam(row as Group)"
-                >
-                  删除
-                </el-button>
-              </div>
-            </template>
-          </el-table-column>
-
-          <template #empty>
-            <ListEmptyState
-              :state="emptyState"
-              :icon="Connection"
-              :title="emptyTitle"
-              :hint="emptyHint"
-              @reset="resetSearch"
-            >
+    <div class="page-list-body" data-test="team-panel">
+      <section class="surface-card surface-card--flush">
+        <div class="list-band-toolbar">
+          <ListToolbar
+            v-model:keyword="keywordDraft"
+            placeholder="搜索团队…"
+            hint="搜索团队名称、描述或大脑模型…"
+            search-test="btn-search-team"
+            reset-test="btn-reset-team"
+            @search="applySearch"
+            @reset="resetSearch"
+          >
+            <template #actions>
               <el-button
                 type="primary"
                 :icon="Plus"
-                data-test="btn-new-team"
+                data-test="btn-create-team"
                 @click="openCreate"
               >
                 新建 AI 团队
               </el-button>
-            </ListEmptyState>
-          </template>
-        </el-table>
-      </div>
+              <span v-if="loadingDetail" class="loading-hint">正在加载团队详情…</span>
+            </template>
+          </ListToolbar>
+        </div>
 
-      <div class="list-panel-footer" data-test="team-pagination">
-        <el-pagination
-          v-model:current-page="page"
-          v-model:page-size="pageSize"
-          :total="totalRows"
-          :page-sizes="pageSizes"
-          size="small"
-          background
-          layout="total, sizes, prev, pager, next"
-        />
-      </div>
+        <div class="list-band-table">
+          <el-table
+            :data="pagedTeams"
+            row-key="id"
+            height="100%"
+            data-test="team-table"
+          >
+            <el-table-column label="AI 团队" min-width="240" show-overflow-tooltip>
+              <template #default="{ row }">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <span class="team-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <circle cx="12" cy="5" r="3" />
+                      <circle cx="5" cy="19" r="3" />
+                      <circle cx="19" cy="19" r="3" />
+                      <path d="M12 8v4M7.5 17.5 10 13.5M16.5 17.5 14 13.5" />
+                    </svg>
+                  </span>
+                  <span class="font-medium text-foreground truncate">{{ row.name }}</span>
+                  <span class="id-chip font-mono">#{{ row.id }}</span>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="团队定位" min-width="220" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span class="text-platform-text-muted">{{ row.description || '暂无团队描述' }}</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="中控调度大脑" width="200" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span class="font-mono">{{ row.orchestratorModel || '默认调度模型' }}</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="编制员工" width="110" align="right">
+              <template #default="{ row }">
+                <span class="font-mono">{{ row.memberCount || 0 }} 名</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="协作任务" width="100" align="right">
+              <template #default="{ row }">
+                <span class="font-mono text-platform-text-muted">{{ row.taskCount || 0 }} 项</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="操作" width="124" align="right" fixed="right">
+              <template #default="{ row }">
+                <div class="inline-flex items-center gap-1">
+                  <el-button
+                    link
+                    type="primary"
+                    size="small"
+                    :disabled="loadingDetail"
+                    :data-test="`btn-edit-team-${row.id}`"
+                    @click="openEdit(row as Group)"
+                  >
+                    编辑
+                  </el-button>
+                  <el-button
+                    link
+                    type="danger"
+                    size="small"
+                    :data-test="`btn-delete-team-${row.id}`"
+                    @click="removeTeam(row as Group)"
+                  >
+                    删除
+                  </el-button>
+                </div>
+              </template>
+            </el-table-column>
+
+            <template #empty>
+              <ListEmptyState
+                :state="emptyState"
+                :icon="Connection"
+                :title="emptyTitle"
+                :hint="emptyHint"
+                @reset="resetSearch"
+              >
+                <el-button
+                  type="primary"
+                  :icon="Plus"
+                  data-test="btn-new-team"
+                  @click="openCreate"
+                >
+                  新建 AI 团队
+                </el-button>
+              </ListEmptyState>
+            </template>
+          </el-table>
+        </div>
+
+        <div class="list-band-footer" data-test="team-pagination">
+          <el-pagination
+            v-model:current-page="page"
+            v-model:page-size="pageSize"
+            :total="totalRows"
+            :page-sizes="pageSizes"
+            size="small"
+            background
+            layout="total, sizes, prev, pager, next"
+          />
+        </div>
+      </section>
     </div>
 
     <TeamEditDialog

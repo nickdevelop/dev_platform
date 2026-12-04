@@ -100,8 +100,7 @@ onMounted(() => {
 
     <div class="dir-picker-body">
       <div class="dir-path-bar">
-        <el-button
-          link
+        <el-button link size="small"
           type="primary"
           :icon="ArrowLeft"
           :disabled="!parentPath || loading"

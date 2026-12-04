@@ -76,10 +76,10 @@ function openEdit(tool: McpToolSummary) {
           <div class="tool-name-cell">
             <div class="tool-name-line">
               <code class="font-mono tool-exposed-name">{{ row.name }}</code>
-              <el-tag v-if="row.alias" size="small" type="warning" effect="light" disable-transitions>
+              <el-tag v-if="row.alias" type="warning" effect="light" disable-transitions>
                 别称
               </el-tag>
-              <el-tag v-if="row.readOnly" size="small" type="info" effect="plain" disable-transitions>
+              <el-tag v-if="row.readOnly" type="info" effect="plain" disable-transitions>
                 只读
               </el-tag>
             </div>
@@ -99,16 +99,14 @@ function openEdit(tool: McpToolSummary) {
       <el-table-column label="操作" width="132" align="right">
         <template #default="{ row }">
           <div class="inline-flex items-center">
-            <el-button
-              link
+            <el-button link size="small"
               type="primary"
               :data-test="`btn-view-tool-${row.rawName}`"
               @click="openSchema(row as McpToolSummary)"
             >
               查看定义
             </el-button>
-            <el-button
-              link
+            <el-button link size="small"
               type="primary"
               :data-test="`btn-edit-tool-${row.rawName}`"
               @click="openEdit(row as McpToolSummary)"

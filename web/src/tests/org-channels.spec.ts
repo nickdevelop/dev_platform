@@ -317,7 +317,7 @@ describe('Message Channels under Organization Center', () => {
 
     await flushPromises()
 
-    expect(wrapper.find('h1.list-page-title').text()).toBe('消息渠道')
+    expect(wrapper.find('h1.page-title').text()).toBe('消息渠道')
     expect(wrapper.find('[data-test="list-toolbar"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="channel-table"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="channel-pagination"]').exists()).toBe(true)

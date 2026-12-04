@@ -582,7 +582,7 @@ async function askStop(backend: string) {
             </div>
 
             <div class="status flex items-center gap-3 text-xs text-platform-text-muted pt-0.5">
-              <el-tag :type="agent.available ? 'success' : 'info'" size="small">
+              <el-tag :type="agent.available ? 'success' : 'info'">
                 {{ agent.available ? '已检测到' : '未检测到' }}
               </el-tag>
               <span v-if="agent.version" class="tabular-nums text-2xs">版本 {{ agent.version }}</span>
@@ -772,7 +772,7 @@ async function askStop(backend: string) {
               <el-table-column label="模型" min-width="240">
                 <template #default="{ row }">
                   <div class="flex items-center gap-2 min-w-0">
-                    <el-tag :type="row.enabled !== false ? 'success' : 'info'" size="small">
+                    <el-tag :type="row.enabled !== false ? 'success' : 'info'">
                       {{ row.enabled !== false ? '已启用' : '已停用' }}
                     </el-tag>
                     <span class="model-name text-xs font-medium text-platform-text truncate">{{ row.name || row.id }}</span>
@@ -858,7 +858,6 @@ async function askStop(backend: string) {
                 <span class="font-medium text-platform-text">后台 service 守护进程:</span>
                 <el-tag
                   :type="serviceTagType(agent.backend)"
-                  size="small"
                   :data-test="`service-state-${agent.backend}`"
                 >
                   {{ stateLabel(agent.backend) }}
@@ -921,7 +920,7 @@ async function askStop(backend: string) {
               <template #title>
                 <div class="flex items-center gap-2 font-medium select-none">
                   <span>后端诊断信息</span>
-                  <el-tag size="small" :type="diagnosticsTagType(agent.backend)">
+                  <el-tag :type="diagnosticsTagType(agent.backend)">
                     {{ diagnosticsStatusLabel(agent.backend) }}
                   </el-tag>
                   <el-button

@@ -202,216 +202,221 @@ const defaultCreateScope = computed<MemoryScope>(() =>
     data-test="org-memories-view"
     aria-label="记忆库"
   >
-    <header class="list-page-header">
-      <h1 class="list-page-title">记忆库</h1>
-      <p class="list-page-desc">
-        统一管理跨会话的全局记忆与项目隔离记忆，供 AI 助手与编码 Agent 召回检索与持久化沉淀。
-      </p>
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">记忆库</h1>
+        </div>
+        <p class="page-subtitle">
+          统一管理跨会话的全局记忆与项目隔离记忆，供 AI 助手与编码 Agent 召回检索与持久化沉淀。
+        </p>
+      </div>
+      <!-- 标准单列表：页面级动作槽留空，计数走枚举下拉「全部 (N)」。 -->
     </header>
 
-    <div class="list-page-panel" data-test="memory-panel">
-      <div class="list-panel-toolbar">
-        <ListToolbar
-          v-model:keyword="keywordDraft"
-          placeholder="搜索记忆…"
-          hint="搜索记忆标题、正文或标签…"
-          search-test="btn-search-memories"
-          reset-test="btn-reset-memories"
-          @search="applySearch"
-          @reset="resetSearch"
-        >
-          <template #actions>
-            <el-button
-              type="primary"
-              :icon="Plus"
-              data-test="btn-create-memory"
-              @click="openCreateDialog"
-            >
-              新建记忆
-            </el-button>
-            <el-button
-              :icon="Setting"
-              data-test="btn-memory-policy"
-              @click="showPolicyDialog = true"
-            >
-              记忆策略
-            </el-button>
-            <el-button
-              :icon="Refresh"
-              :loading="memoriesStore.reindexing"
-              data-test="btn-reindex-memories"
-              @click="handleReindex"
-            >
-              重建索引
-            </el-button>
-          </template>
-
-          <template #filters>
-            <el-select
-              v-model="scopeFilter"
-              class="list-page-filter"
-              data-test="select-memory-scope-filter"
-              aria-label="按作用域筛选"
-            >
-              <el-option
-                v-for="opt in scopeOptions"
-                :key="opt.value"
-                :label="opt.label"
-                :value="opt.value"
-              />
-            </el-select>
-
-            <el-select
-              v-if="scopeFilter === 'project'"
-              v-model="projectFilter"
-              class="list-page-filter"
-              data-test="select-memory-project-filter"
-              aria-label="按项目筛选"
-            >
-              <el-option label="全部项目" :value="0" />
-              <el-option
-                v-for="proj in projectsStore.orderedProjects"
-                :key="proj.id"
-                :label="proj.name"
-                :value="proj.id"
-              />
-            </el-select>
-
-            <el-select
-              v-model="categoryFilter"
-              class="list-page-filter"
-              data-test="select-memory-category-filter"
-              aria-label="按分类筛选"
-            >
-              <el-option
-                v-for="opt in categoryOptions"
-                :key="opt.value"
-                :label="opt.label"
-                :value="opt.value"
-              />
-            </el-select>
-          </template>
-        </ListToolbar>
-      </div>
-
-      <div class="list-panel-table">
-        <el-table
-          :data="memoriesStore.memories"
-          row-key="id"
-          height="100%"
-          data-test="memory-table"
-        >
-          <el-table-column label="标题与摘要" min-width="260">
-            <template #default="{ row }">
-              <div class="mem-title-cell">
-                <span class="font-medium text-foreground" :data-test="`memory-title-${row.id}`">
-                  {{ row.title }}
-                </span>
-                <span class="mem-preview text-platform-text-muted">{{ row.content }}</span>
-              </div>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="作用域" width="136">
-            <template #default="{ row }">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <el-tag
-                  :class="['entity-chip', row.scope === 'project' ? 'entity-chip--scope-project' : 'entity-chip--scope-global']"
-                  size="small"
-                  effect="light"
-                  disable-transitions
-                >
-                  {{ row.scope === 'project' ? '项目' : '全局' }}
-                </el-tag>
-                <span
-                  v-if="row.scope === 'project'"
-                  class="truncate text-platform-text-muted"
-                  :title="row.projectName || `#${row.projectId}`"
-                >
-                  {{ row.projectName || `#${row.projectId}` }}
-                </span>
-              </div>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="分类" width="76">
-            <template #default="{ row }">
-              <el-tag
-                :class="['entity-chip', `entity-chip--cat-${row.category || 'fact'}`]"
-                size="small"
-                effect="light"
-                disable-transitions
-              >
-                {{ categoryLabel(row.category) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="重要度 / 命中" width="104" align="right">
-            <template #default="{ row }">
-              <span class="font-mono text-platform-text-muted">
-                P{{ row.importance }} · {{ row.hitCount }}次
-              </span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="来源 / 向量" width="128">
-            <template #default="{ row }">
-              <span class="text-platform-text-muted">
-                {{ sourceLabel(row.source) }} · {{ row.hasEmbedding ? '已向量化' : '文本' }}
-              </span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="更新时间" width="144" align="right">
-            <template #default="{ row }">
-              <span class="font-mono text-platform-text-muted">
-                {{ formatListTime(row.updatedAt || row.createdAt) }}
-              </span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="操作" width="124" align="right" fixed="right">
-            <template #default="{ row }">
-              <div class="inline-flex items-center">
-                <el-button link type="primary" @click="openEditDialog(row as MemoryItem)">编辑</el-button>
-                <el-button link type="danger" @click="removeMemory(row as MemoryItem)">删除</el-button>
-              </div>
-            </template>
-          </el-table-column>
-
-          <template #empty>
-            <ListEmptyState
-              :state="emptyState"
-              :icon="Collection"
-              :title="emptyTitle"
-              :hint="emptyHint"
-              @reset="resetSearch"
-            >
+    <div class="page-list-body" data-test="memory-panel">
+      <section class="surface-card surface-card--flush">
+        <div class="list-band-toolbar">
+          <ListToolbar
+            v-model:keyword="keywordDraft"
+            placeholder="搜索记忆…"
+            hint="搜索记忆标题、正文或标签…"
+            search-test="btn-search-memories"
+            reset-test="btn-reset-memories"
+            @search="applySearch"
+            @reset="resetSearch"
+          >
+            <template #actions>
               <el-button
                 type="primary"
                 :icon="Plus"
-                data-test="btn-create-memory-empty"
+                data-test="btn-create-memory"
                 @click="openCreateDialog"
               >
                 新建记忆
               </el-button>
-            </ListEmptyState>
-          </template>
-        </el-table>
-      </div>
+              <el-button
+                :icon="Setting"
+                data-test="btn-memory-policy"
+                @click="showPolicyDialog = true"
+              >
+                记忆策略
+              </el-button>
+              <el-button
+                :icon="Refresh"
+                :loading="memoriesStore.reindexing"
+                data-test="btn-reindex-memories"
+                @click="handleReindex"
+              >
+                重建索引
+              </el-button>
+            </template>
 
-      <div class="list-panel-footer" data-test="memory-pagination">
-        <el-pagination
-          v-model:current-page="page"
-          v-model:page-size="pageSize"
-          :total="memoriesStore.total"
-          :page-sizes="pageSizes"
-          size="small"
-          background
-          layout="total, sizes, prev, pager, next"
-        />
-      </div>
+            <template #filters>
+              <el-select
+                v-model="scopeFilter"
+                class="list-page-filter"
+                data-test="select-memory-scope-filter"
+                aria-label="按作用域筛选"
+              >
+                <el-option
+                  v-for="opt in scopeOptions"
+                  :key="opt.value"
+                  :label="opt.label"
+                  :value="opt.value"
+                />
+              </el-select>
+
+              <el-select
+                v-if="scopeFilter === 'project'"
+                v-model="projectFilter"
+                class="list-page-filter"
+                data-test="select-memory-project-filter"
+                aria-label="按项目筛选"
+              >
+                <el-option label="全部项目" :value="0" />
+                <el-option
+                  v-for="proj in projectsStore.orderedProjects"
+                  :key="proj.id"
+                  :label="proj.name"
+                  :value="proj.id"
+                />
+              </el-select>
+
+              <el-select
+                v-model="categoryFilter"
+                class="list-page-filter"
+                data-test="select-memory-category-filter"
+                aria-label="按分类筛选"
+              >
+                <el-option
+                  v-for="opt in categoryOptions"
+                  :key="opt.value"
+                  :label="opt.label"
+                  :value="opt.value"
+                />
+              </el-select>
+            </template>
+          </ListToolbar>
+        </div>
+
+        <div class="list-band-table">
+          <el-table
+            :data="memoriesStore.memories"
+            row-key="id"
+            height="100%"
+            data-test="memory-table"
+          >
+            <el-table-column label="标题与摘要" min-width="260">
+              <template #default="{ row }">
+                <div class="mem-title-cell">
+                  <span class="font-medium text-foreground" :data-test="`memory-title-${row.id}`">
+                    {{ row.title }}
+                  </span>
+                  <span class="mem-preview text-platform-text-muted">{{ row.content }}</span>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="作用域" width="136">
+              <template #default="{ row }">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <el-tag
+                    :class="['entity-chip', row.scope === 'project' ? 'entity-chip--scope-project' : 'entity-chip--scope-global']"
+                    effect="light"
+                    disable-transitions
+                  >
+                    {{ row.scope === 'project' ? '项目' : '全局' }}
+                  </el-tag>
+                  <span
+                    v-if="row.scope === 'project'"
+                    class="truncate text-platform-text-muted"
+                    :title="row.projectName || `#${row.projectId}`"
+                  >
+                    {{ row.projectName || `#${row.projectId}` }}
+                  </span>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="分类" width="76">
+              <template #default="{ row }">
+                <el-tag
+                  :class="['entity-chip', `entity-chip--cat-${row.category || 'fact'}`]"
+                  effect="light"
+                  disable-transitions
+                >
+                  {{ categoryLabel(row.category) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="重要度 / 命中" width="104" align="right">
+              <template #default="{ row }">
+                <span class="font-mono text-platform-text-muted">
+                  P{{ row.importance }} · {{ row.hitCount }}次
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="来源 / 向量" width="128">
+              <template #default="{ row }">
+                <span class="text-platform-text-muted">
+                  {{ sourceLabel(row.source) }} · {{ row.hasEmbedding ? '已向量化' : '文本' }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="更新时间" width="144" align="right">
+              <template #default="{ row }">
+                <span class="font-mono text-platform-text-muted">
+                  {{ formatListTime(row.updatedAt || row.createdAt) }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="操作" width="124" align="right" fixed="right">
+              <template #default="{ row }">
+                <div class="inline-flex items-center">
+                  <el-button link size="small" type="primary" @click="openEditDialog(row as MemoryItem)">编辑</el-button>
+                  <el-button link size="small" type="danger" @click="removeMemory(row as MemoryItem)">删除</el-button>
+                </div>
+              </template>
+            </el-table-column>
+
+            <template #empty>
+              <ListEmptyState
+                :state="emptyState"
+                :icon="Collection"
+                :title="emptyTitle"
+                :hint="emptyHint"
+                @reset="resetSearch"
+              >
+                <el-button
+                  type="primary"
+                  :icon="Plus"
+                  data-test="btn-create-memory-empty"
+                  @click="openCreateDialog"
+                >
+                  新建记忆
+                </el-button>
+              </ListEmptyState>
+            </template>
+          </el-table>
+        </div>
+
+        <div class="list-band-footer" data-test="memory-pagination">
+          <el-pagination
+            v-model:current-page="page"
+            v-model:page-size="pageSize"
+            :total="memoriesStore.total"
+            :page-sizes="pageSizes"
+            size="small"
+            background
+            layout="total, sizes, prev, pager, next"
+          />
+        </div>
+      </section>
     </div>
 
     <MemoryEditDialog

@@ -389,7 +389,6 @@ function statusLabel(status: string): string {
             </div>
             <el-tag
               v-if="!agent.supportsMcp"
-              size="small"
               type="info"
               effect="light"
               disable-transitions
@@ -398,7 +397,6 @@ function statusLabel(status: string): string {
             </el-tag>
             <el-tag
               v-else
-              size="small"
               :type="agent.status.synced ? 'success' : 'warning'"
               effect="light"
               disable-transitions
@@ -459,11 +457,10 @@ function statusLabel(status: string): string {
           <div class="builtin-card-head">
             <div class="builtin-title-group">
               <span class="builtin-title">{{ srv.name }}</span>
-              <el-tag class="entity-chip entity-chip--mcp-internal" size="small" effect="light" disable-transitions>
+              <el-tag class="entity-chip entity-chip--mcp-internal" effect="light" disable-transitions>
                 内置 · {{ srv.slug }}
               </el-tag>
               <el-tag
-                size="small"
                 :type="statusTagType(srv.status)"
                 effect="light"
                 disable-transitions
@@ -490,7 +487,6 @@ function statusLabel(status: string): string {
               placement="top"
             >
               <el-tag
-                size="small"
                 :type="tool.enabled ? undefined : 'info'"
                 effect="plain"
                 disable-transitions
@@ -540,7 +536,6 @@ function statusLabel(status: string): string {
           <template #default="{ row }">
             <el-tag
               :class="['entity-chip', row.transport === 'http' ? 'entity-chip--transport-http' : 'entity-chip--transport-stdio']"
-              size="small"
               effect="light"
               disable-transitions
             >
@@ -561,7 +556,6 @@ function statusLabel(status: string): string {
           <template #default="{ row }">
             <el-tooltip :disabled="!row.lastError" :content="row.lastError" placement="top">
               <el-tag
-                size="small"
                 :type="statusTagType(row.status)"
                 effect="light"
                 disable-transitions
@@ -574,8 +568,7 @@ function statusLabel(status: string): string {
 
         <el-table-column label="工具数" width="86" align="right">
           <template #default="{ row }">
-            <el-button
-              link
+            <el-button link size="small"
               type="primary"
               class="font-mono"
               @click="toggleExternalRow(row as McpServer)"
@@ -588,24 +581,22 @@ function statusLabel(status: string): string {
         <el-table-column label="操作" width="200" align="right">
           <template #default="{ row }">
             <div class="inline-flex items-center">
-              <el-button
-                link
+              <el-button link size="small"
                 type="primary"
                 :loading="testingId === row.id"
                 @click="handleTestExisting(row as McpServer)"
               >
                 测试
               </el-button>
-              <el-button
-                link
+              <el-button link size="small"
                 type="primary"
                 :loading="mcpStore.reconnectingId === row.id"
                 @click="handleReconnect(row as McpServer)"
               >
                 重连
               </el-button>
-              <el-button link type="primary" @click="openEdit(row as McpServer)">编辑</el-button>
-              <el-button link type="danger" @click="handleDelete(row as McpServer)">删除</el-button>
+              <el-button link size="small" type="primary" @click="openEdit(row as McpServer)">编辑</el-button>
+              <el-button link size="small" type="danger" @click="handleDelete(row as McpServer)">删除</el-button>
             </div>
           </template>
         </el-table-column>

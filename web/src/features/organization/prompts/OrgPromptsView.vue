@@ -21,6 +21,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { EditPen, Plus } from '@element-plus/icons-vue'
+import { formatListTime } from '../../../shared/format'
 import { usePromptsStore } from '../../../stores/prompts'
 import type { Prompt, PromptType } from '../../../api/prompts'
 import { PromptManageDialog } from '../../prompts'
@@ -174,19 +175,6 @@ async function removePrompt(prompt: Prompt) {
   }
 }
 
-function formatDate(iso: string): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  // Written out rather than left to `toLocaleString('zh-CN')`: that locale renders
-  // the date with slashes and the time with a comma (2026/11/03 10:29), which in
-  // a right-aligned mono column reads as two different formats glued together.
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-    `${pad(date.getHours())}:${pad(date.getMinutes())}`
-  )
-}
 
 // Three different silences, told apart: still loading, searched to nothing, and a
 // library with nothing in it. An enum filter alone is not「搜不到」——它是「这一类
@@ -229,138 +217,144 @@ const emptyHint = computed(() => {
     data-test="org-prompts-view"
     aria-label="AI 提示词"
   >
-    <header class="list-page-header">
-      <h1 class="list-page-title">AI 提示词</h1>
-      <p class="list-page-desc">
-        管理角色类人设与流程类协同提示词，供助手、数字员工与协同团队统一引用。
-      </p>
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">AI 提示词</h1>
+        </div>
+        <p class="page-subtitle">
+          管理角色类人设与流程类协同提示词，供助手、数字员工与协同团队统一引用。
+        </p>
+      </div>
+      <!-- 标准单列表：页面级动作槽留空，计数走枚举下拉「全部 (N)」。 -->
     </header>
 
-    <div class="list-page-panel" data-test="prompt-panel">
-      <div class="list-panel-toolbar">
-        <ListToolbar
-          v-model:keyword="keywordDraft"
-          placeholder="搜索提示词…"
-          hint="搜索提示词名称、描述或正文…"
-          search-test="btn-search-prompts"
-          reset-test="btn-reset-prompts"
-          @search="applySearch"
-          @reset="resetSearch"
-        >
-          <template #actions>
-            <el-button
-              type="primary"
-              :icon="Plus"
-              data-test="btn-create-prompt"
-              @click="openCreateDialog"
-            >
-              新建 AI 提示词
-            </el-button>
-          </template>
-
-          <template #filters>
-            <el-select
-              v-model="filter"
-              class="list-page-filter"
-              data-test="select-prompt-type"
-              aria-label="按提示词类型筛选"
-            >
-              <el-option
-                v-for="option in filterOptions"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-          </template>
-        </ListToolbar>
-      </div>
-
-      <div class="list-panel-table">
-        <el-table
-          :data="pagedPrompts"
-          row-key="id"
-          height="100%"
-          data-test="prompt-table"
-        >
-          <el-table-column label="提示词名称" min-width="180">
-            <template #default="{ row }">
-              <span class="font-medium text-foreground" :data-test="`prompt-name-${row.id}`">
-                {{ row.name }}
-              </span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="类型" width="92">
-            <template #default="{ row }">
-              <!-- 分类 chip：档位由枚举值决定（映射见 shared/styles/entity-chip.css），
-                 语义色在这里不可靠——cool / emerald / 青竹 里 success 与 primary 同色。 -->
-            <el-tag
-              :class="['entity-chip', 'entity-chip--' + row.type]"
-              size="small"
-              effect="light"
-              disable-transitions
-            >
-                {{ row.type === 'role' ? '角色类' : '流程类' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="描述" min-width="320" show-overflow-tooltip>
-            <template #default="{ row }">
-              <span class="text-platform-text-muted">{{ row.description || '—' }}</span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="更新时间" width="150" align="right">
-            <template #default="{ row }">
-              <span class="text-platform-text-muted">
-                {{ formatDate(row.updatedAt || row.createdAt) }}
-              </span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="操作" width="168" align="right" fixed="right">
-            <template #default="{ row }">
-              <div class="inline-flex items-center">
-                <el-button link type="primary" @click="openEditDialog(row as Prompt)">编辑</el-button>
-                <el-button link type="danger" @click="removePrompt(row as Prompt)">删除</el-button>
-              </div>
-            </template>
-          </el-table-column>
-
-          <template #empty>
-            <ListEmptyState
-              :state="emptyState"
-              :icon="EditPen"
-              :title="emptyTitle"
-              :hint="emptyHint"
-              @reset="resetSearch"
-            >
+    <div class="page-list-body" data-test="prompt-panel">
+      <section class="surface-card surface-card--flush">
+        <div class="list-band-toolbar">
+          <ListToolbar
+            v-model:keyword="keywordDraft"
+            placeholder="搜索提示词…"
+            hint="搜索提示词名称、描述或正文…"
+            search-test="btn-search-prompts"
+            reset-test="btn-reset-prompts"
+            @search="applySearch"
+            @reset="resetSearch"
+          >
+            <template #actions>
               <el-button
                 type="primary"
                 :icon="Plus"
-                data-test="btn-create-prompt-empty"
+                data-test="btn-create-prompt"
                 @click="openCreateDialog"
               >
                 新建 AI 提示词
               </el-button>
-            </ListEmptyState>
-          </template>
-        </el-table>
-      </div>
+            </template>
 
-      <div class="list-panel-footer" data-test="prompt-pagination">
-        <el-pagination
-          v-model:current-page="page"
-          v-model:page-size="pageSize"
-          :total="totalRows"
-          :page-sizes="pageSizes"
-          size="small"
-          background
-          layout="total, sizes, prev, pager, next"
-        />
-      </div>
+            <template #filters>
+              <el-select
+                v-model="filter"
+                class="list-page-filter"
+                data-test="select-prompt-type"
+                aria-label="按提示词类型筛选"
+              >
+                <el-option
+                  v-for="option in filterOptions"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
+              </el-select>
+            </template>
+          </ListToolbar>
+        </div>
+
+        <div class="list-band-table">
+          <el-table
+            :data="pagedPrompts"
+            row-key="id"
+            height="100%"
+            data-test="prompt-table"
+          >
+            <el-table-column label="提示词名称" min-width="180">
+              <template #default="{ row }">
+                <span class="font-medium text-foreground" :data-test="`prompt-name-${row.id}`">
+                  {{ row.name }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="类型" width="92">
+              <template #default="{ row }">
+                <!-- 分类 chip：档位由枚举值决定（映射见 shared/styles/entity-chip.css），
+                   语义色在这里不可靠——cool / emerald / 青竹 里 success 与 primary 同色。 -->
+              <el-tag
+                :class="['entity-chip', 'entity-chip--' + row.type]"
+                effect="light"
+                disable-transitions
+              >
+                  {{ row.type === 'role' ? '角色类' : '流程类' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="描述" min-width="320" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span class="text-platform-text-muted">{{ row.description || '—' }}</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="更新时间" width="150" align="right">
+              <template #default="{ row }">
+                <span class="text-platform-text-muted">
+                  {{ formatListTime(row.updatedAt || row.createdAt) }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="操作" width="168" align="right" fixed="right">
+              <template #default="{ row }">
+                <div class="inline-flex items-center">
+                  <el-button link size="small" type="primary" @click="openEditDialog(row as Prompt)">编辑</el-button>
+                  <el-button link size="small" type="danger" @click="removePrompt(row as Prompt)">删除</el-button>
+                </div>
+              </template>
+            </el-table-column>
+
+            <template #empty>
+              <ListEmptyState
+                :state="emptyState"
+                :icon="EditPen"
+                :title="emptyTitle"
+                :hint="emptyHint"
+                @reset="resetSearch"
+              >
+                <el-button
+                  type="primary"
+                  :icon="Plus"
+                  data-test="btn-create-prompt-empty"
+                  @click="openCreateDialog"
+                >
+                  新建 AI 提示词
+                </el-button>
+              </ListEmptyState>
+            </template>
+          </el-table>
+        </div>
+
+        <div class="list-band-footer" data-test="prompt-pagination">
+          <el-pagination
+            v-model:current-page="page"
+            v-model:page-size="pageSize"
+            :total="totalRows"
+            :page-sizes="pageSizes"
+            size="small"
+            background
+            layout="total, sizes, prev, pager, next"
+          />
+        </div>
+      </section>
     </div>
 
     <PromptManageDialog

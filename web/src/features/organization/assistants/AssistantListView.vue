@@ -239,168 +239,174 @@ const emptyHint = computed(() =>
 
 <template>
   <div class="h-full flex flex-col min-h-0 bg-[var(--color-bg)] overflow-hidden" data-test="assistant-list">
-    <header class="list-page-header">
-      <h1 class="list-page-title">AI 助手</h1>
-      <p class="list-page-desc">
-        日常大模型人设与平台自治工具治理。会话通过快捷助手随时呼出，无需在此直接发起。
-      </p>
-
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">AI 助手</h1>
+        </div>
+        <p class="page-subtitle">
+          日常大模型人设与平台自治工具治理。会话通过快捷助手随时呼出，无需在此直接发起。
+        </p>
+      </div>
+      <!-- 标准单列表：页面级动作槽留空，计数走枚举下拉「全部 (N)」。 -->
     </header>
 
-    <div class="list-page-panel" data-test="assistant-panel">
-      <div class="list-panel-toolbar">
-        <ListToolbar
-          v-model:keyword="keywordDraft"
-          placeholder="搜索助手…"
-          hint="搜索助手名称或人设关键词…"
-          search-test="btn-search-assistant"
-          reset-test="btn-reset-assistant"
-          @search="applySearch"
-          @reset="resetSearch"
-        >
-          <template #actions>
-            <el-button
-              type="primary"
-              :icon="Plus"
-              data-test="btn-create-assistant"
-              @click="openCreate"
-            >
-              新建 AI 助手
-            </el-button>
-          </template>
-
-          <template #filters>
-            <el-select
-              v-model="floatFilter"
-              class="list-page-filter"
-              data-test="select-float-filter"
-              aria-label="按快捷助手常驻状态筛选"
-            >
-              <el-option
-                v-for="option in floatFilterOptions"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-          </template>
-        </ListToolbar>
-      </div>
-
-      <div class="list-panel-table">
-        <el-table :data="pagedAssistants" row-key="id" height="100%" data-test="assistant-table">
-          <el-table-column label="AI 助手" min-width="200" show-overflow-tooltip>
-            <template #default="{ row }">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <span class="row-avatar select-none">{{ getAssistantIcon(row as ChatGroup) }}</span>
-                <span class="font-medium text-foreground truncate">{{ row.name }}</span>
-                <span class="id-chip font-mono">#{{ row.id }}</span>
-              </div>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="人设来源" min-width="180" show-overflow-tooltip>
-            <template #default="{ row }">
-              <span class="text-platform-text-muted">{{ personaSummary(row as ChatGroup) }}</span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="运行模型" width="170" show-overflow-tooltip>
-            <template #default="{ row }">
-              <span class="font-mono">{{ getModelDisplayName(row.defaultModelId) }}</span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="提示词规范" min-width="150" show-overflow-tooltip>
-            <template #default="{ row }">
-              <span v-if="getPromptDisplayName(row.promptId)" class="text-foreground">
-                {{ getPromptDisplayName(row.promptId) }}
-              </span>
-              <span v-else class="text-platform-text-muted">
-                {{ row.systemPrompt ? '内联人设' : '通用' }}
-              </span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="快捷助手浮窗" width="128" align="center">
-            <template #default="{ row }">
-              <el-switch
-                size="small"
-                :model-value="!!row.showInFloat"
-                :loading="togglingFloatId === row.id"
-                :aria-label="row.showInFloat ? '取消桌面快捷助手常驻' : '常驻到桌面快捷助手'"
-                :data-test="`switch-float-${row.id}`"
-                @change="toggleFloat(row as ChatGroup)"
-              />
-            </template>
-          </el-table-column>
-
-          <el-table-column label="平台自治能力" width="132">
-            <template #default="{ row }">
-              <el-tag v-if="row.enablePlatformTools" size="small" type="success" effect="light" disable-transitions>
-                已自治 ({{ row.maxToolSteps || 10 }}步)
-              </el-tag>
-              <span v-else class="text-platform-text-muted">基础对话</span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="操作" width="124" align="right" fixed="right">
-            <template #default="{ row }">
-              <div class="inline-flex items-center gap-1">
-                <el-button
-                  link
-                  type="primary"
-                  size="small"
-                  :data-test="`btn-edit-assistant-${row.id}`"
-                  @click="openEdit(row as ChatGroup)"
-                >
-                  编辑
-                </el-button>
-                <el-button
-                  link
-                  type="danger"
-                  size="small"
-                  :data-test="`btn-delete-assistant-${row.id}`"
-                  @click="removeAssistant(row as ChatGroup)"
-                >
-                  删除
-                </el-button>
-              </div>
-            </template>
-          </el-table-column>
-
-          <template #empty>
-            <ListEmptyState
-              :state="emptyState"
-              :icon="ChatDotRound"
-              :title="emptyTitle"
-              :hint="emptyHint"
-              @reset="resetSearch"
-            >
+    <div class="page-list-body" data-test="assistant-panel">
+      <section class="surface-card surface-card--flush">
+        <div class="list-band-toolbar">
+          <ListToolbar
+            v-model:keyword="keywordDraft"
+            placeholder="搜索助手…"
+            hint="搜索助手名称或人设关键词…"
+            search-test="btn-search-assistant"
+            reset-test="btn-reset-assistant"
+            @search="applySearch"
+            @reset="resetSearch"
+          >
+            <template #actions>
               <el-button
                 type="primary"
                 :icon="Plus"
-                data-test="btn-new-assistant"
+                data-test="btn-create-assistant"
                 @click="openCreate"
               >
                 新建 AI 助手
               </el-button>
-            </ListEmptyState>
-          </template>
-        </el-table>
-      </div>
+            </template>
 
-      <div class="list-panel-footer" data-test="assistant-pagination">
-        <el-pagination
-          v-model:current-page="page"
-          v-model:page-size="pageSize"
-          :total="totalRows"
-          :page-sizes="pageSizes"
-          size="small"
-          background
-          layout="total, sizes, prev, pager, next"
-        />
-      </div>
+            <template #filters>
+              <el-select
+                v-model="floatFilter"
+                class="list-page-filter"
+                data-test="select-float-filter"
+                aria-label="按快捷助手常驻状态筛选"
+              >
+                <el-option
+                  v-for="option in floatFilterOptions"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
+              </el-select>
+            </template>
+          </ListToolbar>
+        </div>
+
+        <div class="list-band-table">
+          <el-table :data="pagedAssistants" row-key="id" height="100%" data-test="assistant-table">
+            <el-table-column label="AI 助手" min-width="200" show-overflow-tooltip>
+              <template #default="{ row }">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <span class="row-avatar select-none">{{ getAssistantIcon(row as ChatGroup) }}</span>
+                  <span class="font-medium text-foreground truncate">{{ row.name }}</span>
+                  <span class="id-chip font-mono">#{{ row.id }}</span>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="人设来源" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span class="text-platform-text-muted">{{ personaSummary(row as ChatGroup) }}</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="运行模型" width="170" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span class="font-mono">{{ getModelDisplayName(row.defaultModelId) }}</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="提示词规范" min-width="150" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span v-if="getPromptDisplayName(row.promptId)" class="text-foreground">
+                  {{ getPromptDisplayName(row.promptId) }}
+                </span>
+                <span v-else class="text-platform-text-muted">
+                  {{ row.systemPrompt ? '内联人设' : '通用' }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="快捷助手浮窗" width="128" align="center">
+              <template #default="{ row }">
+                <el-switch
+                  size="small"
+                  :model-value="!!row.showInFloat"
+                  :loading="togglingFloatId === row.id"
+                  :aria-label="row.showInFloat ? '取消桌面快捷助手常驻' : '常驻到桌面快捷助手'"
+                  :data-test="`switch-float-${row.id}`"
+                  @change="toggleFloat(row as ChatGroup)"
+                />
+              </template>
+            </el-table-column>
+
+            <el-table-column label="平台自治能力" width="132">
+              <template #default="{ row }">
+                <el-tag v-if="row.enablePlatformTools" type="success" effect="light" disable-transitions>
+                  已自治 ({{ row.maxToolSteps || 10 }}步)
+                </el-tag>
+                <span v-else class="text-platform-text-muted">基础对话</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="操作" width="124" align="right" fixed="right">
+              <template #default="{ row }">
+                <div class="inline-flex items-center gap-1">
+                  <el-button
+                    link
+                    type="primary"
+                    size="small"
+                    :data-test="`btn-edit-assistant-${row.id}`"
+                    @click="openEdit(row as ChatGroup)"
+                  >
+                    编辑
+                  </el-button>
+                  <el-button
+                    link
+                    type="danger"
+                    size="small"
+                    :data-test="`btn-delete-assistant-${row.id}`"
+                    @click="removeAssistant(row as ChatGroup)"
+                  >
+                    删除
+                  </el-button>
+                </div>
+              </template>
+            </el-table-column>
+
+            <template #empty>
+              <ListEmptyState
+                :state="emptyState"
+                :icon="ChatDotRound"
+                :title="emptyTitle"
+                :hint="emptyHint"
+                @reset="resetSearch"
+              >
+                <el-button
+                  type="primary"
+                  :icon="Plus"
+                  data-test="btn-new-assistant"
+                  @click="openCreate"
+                >
+                  新建 AI 助手
+                </el-button>
+              </ListEmptyState>
+            </template>
+          </el-table>
+        </div>
+
+        <div class="list-band-footer" data-test="assistant-pagination">
+          <el-pagination
+            v-model:current-page="page"
+            v-model:page-size="pageSize"
+            :total="totalRows"
+            :page-sizes="pageSizes"
+            size="small"
+            background
+            layout="total, sizes, prev, pager, next"
+          />
+        </div>
+      </section>
     </div>
 
     <AssistantEditDialog

@@ -387,239 +387,246 @@ async function confirmDeleteChannel(channel: BotChannel) {
     class="h-full flex flex-col min-h-0 bg-[var(--color-bg)] overflow-hidden"
     data-test="channel-list"
   >
-    <header class="list-page-header">
-      <h1 class="list-page-title">消息渠道</h1>
-      <p class="list-page-desc">
-        外部 IM 渠道接入与差异化 AI 服务绑定，每个渠道独立维护单一专属对话或内置 Agent 自动放行会话。
-      </p>
+    <header class="page-header">
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">消息渠道</h1>
+        </div>
+        <p class="page-subtitle">
+          外部 IM 渠道接入与差异化 AI 服务绑定，每个渠道独立维护单一专属对话或内置 Agent 自动放行会话。
+        </p>
+      </div>
+      <!-- 标准单列表：页面级动作槽留空，计数走枚举下拉「全部 (N)」。 -->
     </header>
 
-    <div class="list-page-panel" data-test="channel-panel">
-      <div class="list-panel-toolbar">
-        <ListToolbar
-          v-model:keyword="keywordDraft"
-          placeholder="搜索渠道…"
-          hint="搜索渠道名称、绑定助手或目标项目…"
-          search-test="btn-search-channel"
-          reset-test="btn-reset-channel"
-          @search="applySearch"
-          @reset="resetSearch"
-        >
-          <template #actions>
-            <el-button
-              type="primary"
-              :icon="Plus"
-              data-test="btn-create-channel"
-              @click="openCreate"
-            >
-              新建渠道
-            </el-button>
-          </template>
-
-          <template #filters>
-            <el-select
-              v-model="modeFilter"
-              class="list-page-filter"
-              data-test="select-mode-filter"
-              aria-label="按绑定模式筛选"
-            >
-              <el-option
-                v-for="option in modeFilterOptions"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-          </template>
-        </ListToolbar>
-      </div>
-
-      <div class="list-panel-table">
-        <el-table
-          :data="pagedChannels"
-          row-key="id"
-          height="100%"
-          data-test="channel-table"
-        >
-          <el-table-column label="渠道名称" min-width="180" show-overflow-tooltip>
-            <template #default="{ row }">
-              <div class="channel-name-cell">
-                <div class="channel-title-line">
-                  <span class="font-medium text-foreground truncate">{{ row.name }}</span>
-                  <span class="id-chip font-mono">#{{ row.id }}</span>
-                </div>
-                <span v-if="row.accountId" class="channel-sub font-mono">
-                  {{ row.accountId }}
-                </span>
-              </div>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="协议" width="96">
-            <template #default="{ row }">
-              <span class="entity-chip entity-chip--wechat">
-                {{ descriptorLabel(row.channelType) }}
-              </span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="绑定模式" width="112">
-            <template #default="{ row }">
-              <span
-                class="entity-chip"
-                :class="
-                  row.targetMode === 'agent'
-                    ? 'entity-chip--agent'
-                    : 'entity-chip--assistant'
-                "
-              >
-                {{ targetModeLabel(row.targetMode) }}
-              </span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="关联服务与当前上下文" min-width="240" show-overflow-tooltip>
-            <template #default="{ row }">
-              <div v-if="row.targetMode === 'agent'" class="channel-binding-cell">
-                <span class="text-foreground truncate">
-                  {{ projectNameFor(asChannel(row)) }}
-                  <span v-if="rolePromptNameFor(asChannel(row))" class="text-platform-text-muted">
-                    · {{ rolePromptNameFor(asChannel(row)) }}
-                  </span>
-                </span>
-                <span class="channel-sub font-mono">
-                  {{
-                    row.activeSessionId
-                      ? `会话 ${row.activeSessionId}`
-                      : '首条消息自动创建会话（自动放行）'
-                  }}
-                </span>
-              </div>
-              <div v-else class="channel-binding-cell">
-                <span class="text-foreground truncate">
-                  {{ assistantNameFor(asChannel(row)) }}
-                </span>
-                <span class="channel-sub font-mono">
-                  {{
-                    row.chatId > 0
-                      ? `BOT 对话 #${row.chatId}`
-                      : '首条消息自动创建专属对话'
-                  }}
-                </span>
-              </div>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="连接状态" width="96">
-            <template #default="{ row }">
-              <el-tag :type="statusTagType(row.status)" size="small">
-                {{ statusLabel(row.status) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="最近连接" width="128">
-            <template #default="{ row }">
-              <span class="text-platform-text-muted">
-                {{ row.lastConnectedAt ? formatListTime(row.lastConnectedAt) : '—' }}
-              </span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="启用" width="68" align="center">
-            <template #default="{ row }">
-              <el-switch
-                size="small"
-                :model-value="row.enabled"
-                :disabled="!row.hasCredentials && !row.enabled"
-                :data-test="`switch-channel-${row.id}`"
-                @change="(val) => toggleChannel(asChannel(row), Boolean(val))"
-              />
-            </template>
-          </el-table-column>
-
-          <el-table-column label="操作" width="256" fixed="right" align="right">
-            <template #default="{ row }">
-              <div class="inline-flex items-center gap-1">
-                <el-button
-                  link
-                  size="small"
-                  type="primary"
-                  :data-test="`btn-qr-channel-${row.id}`"
-                  @click="openQrDialog(asChannel(row))"
-                >
-                  {{ row.hasCredentials ? '重连' : '扫码' }}
-                </el-button>
-                <el-button
-                  link
-                  size="small"
-                  type="primary"
-                  :data-test="`btn-context-channel-${row.id}`"
-                  @click="openContextView(asChannel(row))"
-                >
-                  {{ row.targetMode === 'agent' ? '会话' : '对话' }}
-                </el-button>
-                <el-button
-                  link
-                  size="small"
-                  :data-test="`btn-new-context-channel-${row.id}`"
-                  @click="confirmResetContext(asChannel(row))"
-                >
-                  新会话
-                </el-button>
-                <el-button
-                  link
-                  size="small"
-                  :data-test="`btn-edit-channel-${row.id}`"
-                  @click="openEdit(asChannel(row))"
-                >
-                  编辑
-                </el-button>
-                <el-button
-                  link
-                  size="small"
-                  type="danger"
-                  :data-test="`btn-delete-channel-${row.id}`"
-                  @click="confirmDeleteChannel(asChannel(row))"
-                >
-                  删除
-                </el-button>
-              </div>
-            </template>
-          </el-table-column>
-
-          <template #empty>
-            <ListEmptyState
-              :state="emptyState"
-              :icon="ChatLineRound"
-              :title="emptyTitle"
-              :hint="emptyHint"
-              @reset="resetSearch"
-            >
+    <div class="page-list-body" data-test="channel-panel">
+      <section class="surface-card surface-card--flush">
+        <div class="list-band-toolbar">
+          <ListToolbar
+            v-model:keyword="keywordDraft"
+            placeholder="搜索渠道…"
+            hint="搜索渠道名称、绑定助手或目标项目…"
+            search-test="btn-search-channel"
+            reset-test="btn-reset-channel"
+            @search="applySearch"
+            @reset="resetSearch"
+          >
+            <template #actions>
               <el-button
                 type="primary"
                 :icon="Plus"
-                data-test="btn-new-channel"
+                data-test="btn-create-channel"
                 @click="openCreate"
               >
                 新建渠道
               </el-button>
-            </ListEmptyState>
-          </template>
-        </el-table>
-      </div>
+            </template>
 
-      <div class="list-panel-footer" data-test="channel-pagination">
-        <el-pagination
-          v-model:current-page="page"
-          v-model:page-size="pageSize"
-          :total="totalRows"
-          :page-sizes="pageSizes"
-          size="small"
-          background
-          layout="total, sizes, prev, pager, next"
-        />
-      </div>
+            <template #filters>
+              <el-select
+                v-model="modeFilter"
+                class="list-page-filter"
+                data-test="select-mode-filter"
+                aria-label="按绑定模式筛选"
+              >
+                <el-option
+                  v-for="option in modeFilterOptions"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
+              </el-select>
+            </template>
+          </ListToolbar>
+        </div>
+
+        <div class="list-band-table">
+          <el-table
+            :data="pagedChannels"
+            row-key="id"
+            height="100%"
+            data-test="channel-table"
+          >
+            <el-table-column label="渠道名称" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">
+                <div class="channel-name-cell">
+                  <div class="channel-title-line">
+                    <span class="font-medium text-foreground truncate">{{ row.name }}</span>
+                    <span class="id-chip font-mono">#{{ row.id }}</span>
+                  </div>
+                  <span v-if="row.accountId" class="channel-sub font-mono">
+                    {{ row.accountId }}
+                  </span>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="协议" width="96">
+              <template #default="{ row }">
+                <span class="entity-chip entity-chip--wechat">
+                  {{ descriptorLabel(row.channelType) }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="绑定模式" width="112">
+              <template #default="{ row }">
+                <span
+                  class="entity-chip"
+                  :class="
+                    row.targetMode === 'agent'
+                      ? 'entity-chip--agent'
+                      : 'entity-chip--assistant'
+                  "
+                >
+                  {{ targetModeLabel(row.targetMode) }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="关联服务与当前上下文" min-width="240" show-overflow-tooltip>
+              <template #default="{ row }">
+                <div v-if="row.targetMode === 'agent'" class="channel-binding-cell">
+                  <span class="text-foreground truncate">
+                    {{ projectNameFor(asChannel(row)) }}
+                    <span v-if="rolePromptNameFor(asChannel(row))" class="text-platform-text-muted">
+                      · {{ rolePromptNameFor(asChannel(row)) }}
+                    </span>
+                  </span>
+                  <span class="channel-sub font-mono">
+                    {{
+                      row.activeSessionId
+                        ? `会话 ${row.activeSessionId}`
+                        : '首条消息自动创建会话（自动放行）'
+                    }}
+                  </span>
+                </div>
+                <div v-else class="channel-binding-cell">
+                  <span class="text-foreground truncate">
+                    {{ assistantNameFor(asChannel(row)) }}
+                  </span>
+                  <span class="channel-sub font-mono">
+                    {{
+                      row.chatId > 0
+                        ? `BOT 对话 #${row.chatId}`
+                        : '首条消息自动创建专属对话'
+                    }}
+                  </span>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="连接状态" width="96">
+              <template #default="{ row }">
+                <el-tag :type="statusTagType(row.status)">
+                  {{ statusLabel(row.status) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="最近连接" width="128">
+              <template #default="{ row }">
+                <span class="text-platform-text-muted">
+                  {{ row.lastConnectedAt ? formatListTime(row.lastConnectedAt) : '—' }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="启用" width="68" align="center">
+              <template #default="{ row }">
+                <el-switch
+                  size="small"
+                  :model-value="row.enabled"
+                  :disabled="!row.hasCredentials && !row.enabled"
+                  :data-test="`switch-channel-${row.id}`"
+                  @change="(val) => toggleChannel(asChannel(row), Boolean(val))"
+                />
+              </template>
+            </el-table-column>
+
+            <el-table-column label="操作" width="256" fixed="right" align="right">
+              <template #default="{ row }">
+                <div class="inline-flex items-center gap-1">
+                  <el-button
+                    link
+                    size="small"
+                    type="primary"
+                    :data-test="`btn-qr-channel-${row.id}`"
+                    @click="openQrDialog(asChannel(row))"
+                  >
+                    {{ row.hasCredentials ? '重连' : '扫码' }}
+                  </el-button>
+                  <el-button
+                    link
+                    size="small"
+                    type="primary"
+                    :data-test="`btn-context-channel-${row.id}`"
+                    @click="openContextView(asChannel(row))"
+                  >
+                    {{ row.targetMode === 'agent' ? '会话' : '对话' }}
+                  </el-button>
+                  <el-button
+                    link
+                    size="small"
+                    :data-test="`btn-new-context-channel-${row.id}`"
+                    @click="confirmResetContext(asChannel(row))"
+                  >
+                    新会话
+                  </el-button>
+                  <el-button
+                    link
+                    size="small"
+                    :data-test="`btn-edit-channel-${row.id}`"
+                    @click="openEdit(asChannel(row))"
+                  >
+                    编辑
+                  </el-button>
+                  <el-button
+                    link
+                    size="small"
+                    type="danger"
+                    :data-test="`btn-delete-channel-${row.id}`"
+                    @click="confirmDeleteChannel(asChannel(row))"
+                  >
+                    删除
+                  </el-button>
+                </div>
+              </template>
+            </el-table-column>
+
+            <template #empty>
+              <ListEmptyState
+                :state="emptyState"
+                :icon="ChatLineRound"
+                :title="emptyTitle"
+                :hint="emptyHint"
+                @reset="resetSearch"
+              >
+                <el-button
+                  type="primary"
+                  :icon="Plus"
+                  data-test="btn-new-channel"
+                  @click="openCreate"
+                >
+                  新建渠道
+                </el-button>
+              </ListEmptyState>
+            </template>
+          </el-table>
+        </div>
+
+        <div class="list-band-footer" data-test="channel-pagination">
+          <el-pagination
+            v-model:current-page="page"
+            v-model:page-size="pageSize"
+            :total="totalRows"
+            :page-sizes="pageSizes"
+            size="small"
+            background
+            layout="total, sizes, prev, pager, next"
+          />
+        </div>
+      </section>
     </div>
 
     <ChannelEditDialog

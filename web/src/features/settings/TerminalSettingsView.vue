@@ -309,7 +309,6 @@ async function onDialogSaved() {
             <h2 id="terminal-font-title" class="settings-panel-title">终端字体</h2>
             <el-tag
               :type="terminalStore.fontFamily ? 'primary' : 'info'"
-              size="small"
               disable-transitions
             >
               {{ terminalStore.fontFamily ? '自定义字体' : '平台统一字体' }}
@@ -394,7 +393,6 @@ async function onDialogSaved() {
           <span class="id-chip font-mono">{{ terminalStore.status?.os || 'unknown' }}</span>
           <el-tag
             :type="terminalStore.isSupported ? 'success' : 'warning'"
-            size="small"
             disable-transitions
           >
             {{ terminalStore.isSupported ? 'PTY 引擎就绪' : '不支持本地 PTY' }}
@@ -426,13 +424,12 @@ async function onDialogSaved() {
             <div class="flex items-center gap-2 flex-wrap">
               <span class="text-platform-text-muted">当前生效 Shell</span>
               <span class="font-medium">{{ terminalStore.localShell?.name || '默认终端' }}</span>
-              <el-tag v-if="terminalStore.localShell?.is_recommended" type="success" size="small" disable-transitions>
+              <el-tag v-if="terminalStore.localShell?.is_recommended" type="success" disable-transitions>
                 推荐
               </el-tag>
               <el-tag
                 class="entity-chip"
                 :class="terminalStore.localShell?.is_custom ? 'entity-chip--custom' : 'entity-chip--default'"
-                size="small"
                 disable-transitions
               >
                 {{ terminalStore.localShell?.is_custom ? '自定义配置' : '系统默认' }}
@@ -475,7 +472,7 @@ async function onDialogSaved() {
               <div class="shell-card-body">
                 <div class="flex items-center gap-1.5">
                   <span class="font-medium truncate">{{ sh.name }}</span>
-                  <el-tag v-if="sh.isRecommended" type="success" size="small" disable-transitions>推荐</el-tag>
+                  <el-tag v-if="sh.isRecommended" type="success" disable-transitions>推荐</el-tag>
                 </div>
                 <span class="shell-card-path font-mono truncate" :title="sh.path">{{ sh.path }}</span>
                 <span v-if="sh.args?.length" class="shell-card-args">参数 {{ sh.args.join(' ') }}</span>
@@ -598,7 +595,7 @@ async function onDialogSaved() {
 
         <el-table-column label="认证方式" width="84">
           <template #default="{ row }">
-            <el-tag class="entity-chip" :class="`entity-chip--${row.auth_type}`" size="small" disable-transitions>
+            <el-tag class="entity-chip" :class="`entity-chip--${row.auth_type}`" disable-transitions>
               {{ row.auth_type === 'key' ? '私钥' : '密码' }}
             </el-tag>
           </template>
@@ -610,7 +607,6 @@ async function onDialogSaved() {
             <el-tag
               v-else-if="testResults[row.id]"
               :type="testResults[row.id].ok ? 'success' : 'danger'"
-              size="small"
               disable-transitions
             >
               {{ testResults[row.id].message }}

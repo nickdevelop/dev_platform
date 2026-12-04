@@ -131,7 +131,7 @@ function tagType(fraction: number): 'success' | 'warning' | 'danger' {
           >
             <div class="flex items-center justify-between text-xs">
               <span class="font-medium text-platform-text">{{ bucket.name }}</span>
-              <el-tag :type="tagType(bucket.remainingFraction)" size="small">
+              <el-tag :type="tagType(bucket.remainingFraction)">
                 剩余 {{ formatPercent(bucket.remainingFraction) }}
               </el-tag>
             </div>

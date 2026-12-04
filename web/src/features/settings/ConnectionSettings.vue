@@ -255,7 +255,7 @@ async function handleSwitch(conn: ServerConnection) {
 
         <el-table-column label="部署形态" width="96">
           <template #default="{ row }">
-            <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" size="small" disable-transitions>
+            <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" disable-transitions>
               {{ row.type === 'local' ? '本地' : '远程' }}
             </el-tag>
           </template>
@@ -273,7 +273,6 @@ async function handleSwitch(conn: ServerConnection) {
             <el-tag
               v-if="stateTag(row as ServerConnection)"
               :type="stateTag(row as ServerConnection)!.type"
-              size="small"
               disable-transitions
             >
               {{ stateTag(row as ServerConnection)!.text }}

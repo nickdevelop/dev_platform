@@ -123,7 +123,6 @@ function pick(value: unknown) {
         v-if="opt.tag"
         class="entity-option-tag"
         :class="opt.kind ? ['entity-chip', `entity-chip--${opt.kind}`] : 'entity-chip'"
-        size="small"
         effect="light"
         disable-transitions
       >{{ opt.tag }}</el-tag>

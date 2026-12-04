@@ -62,13 +62,13 @@ async function copySchema() {
         <div class="schema-meta-item">
           <span class="schema-meta-label">状态 / 属性</span>
           <div class="schema-meta-tags">
-            <el-tag size="small" :type="tool.enabled ? 'success' : 'info'" effect="light" disable-transitions>
+            <el-tag :type="tool.enabled ? 'success' : 'info'" effect="light" disable-transitions>
               {{ tool.enabled ? '已启用' : '已停用' }}
             </el-tag>
-            <el-tag v-if="tool.readOnly" size="small" type="info" effect="plain" disable-transitions>
+            <el-tag v-if="tool.readOnly" type="info" effect="plain" disable-transitions>
               只读
             </el-tag>
-            <el-tag v-if="tool.alias" size="small" type="warning" effect="light" disable-transitions>
+            <el-tag v-if="tool.alias" type="warning" effect="light" disable-transitions>
               已设别称
             </el-tag>
           </div>

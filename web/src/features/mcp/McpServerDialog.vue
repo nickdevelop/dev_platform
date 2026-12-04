@@ -427,7 +427,6 @@ async function handleSave() {
             <el-tag
               v-for="tool in testTools"
               :key="tool.name"
-              size="small"
               effect="light"
               disable-transitions
             >

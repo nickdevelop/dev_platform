@@ -170,21 +170,18 @@ onBeforeUnmount(() => {
         <el-tag
           v-if="qrState?.status === 'scanned'"
           type="warning"
-          size="small"
         >
           已扫码
         </el-tag>
         <el-tag
           v-else-if="qrState?.status === 'confirmed'"
           type="success"
-          size="small"
         >
           已连接
         </el-tag>
         <el-tag
           v-else-if="qrState?.status === 'expired' || qrState?.status === 'error'"
           type="danger"
-          size="small"
         >
           {{ qrState?.status === 'expired' ? '已过期' : '失败' }}
         </el-tag>

@@ -282,7 +282,6 @@ async function handleStop() {
           <span class="entity-chip entity-chip--assistant">BOT 专属对话</span>
           <el-tag
             :type="channel.status === 'connected' ? 'success' : 'info'"
-            size="small"
           >
             {{ channel.status === 'connected' ? '已连接' : '离线' }}
           </el-tag>

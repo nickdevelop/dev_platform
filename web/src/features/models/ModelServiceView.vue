@@ -466,13 +466,17 @@ const emptyHint = computed(() => {
     aria-label="模型管理"
   >
     <template v-if="!activeService">
-      <header class="list-page-header">
-        <h1 class="list-page-title">模型</h1>
-        <p class="list-page-desc">
-          配置 OpenAI 兼容服务端点，按模型区分 LLM（对话与 Agent）与 Embedding（记忆与知识库向量）。
-        </p>
+      <header class="page-header">
+        <div class="page-header-left">
+          <div class="page-title-row">
+            <h1 class="page-title">模型</h1>
+          </div>
+          <p class="page-subtitle">
+            配置 OpenAI 兼容服务端点，按模型区分 LLM（对话与 Agent）与 Embedding（记忆与知识库向量）。
+          </p>
+        </div>
       </header>
-      <div class="list-page-panel items-center justify-center">
+      <div class="page-list-body items-center justify-center">
         <ListEmptyState
           :state="modelsLoading ? 'loading' : 'empty'"
           :icon="Box"
@@ -487,326 +491,328 @@ const emptyHint = computed(() => {
     </template>
 
     <template v-else>
-      <header class="list-page-header">
-        <div class="flex items-center gap-2 flex-wrap">
-          <h1 class="list-page-title" data-test="model-service-title">{{ activeService.name }}</h1>
-          <el-tag v-if="!activeService.enabled" type="info" size="small" disable-transitions>已停用</el-tag>
+      <!-- 主从变体：状态徐章同行右置于 .page-title-row，父级服务动作（编辑 / 删除服务）入 .page-header-actions。 -->
+      <header class="page-header">
+        <div class="page-header-left">
+          <div class="page-title-row">
+            <h1 class="page-title" data-test="model-service-title">{{ activeService.name }}</h1>
+            <el-tag v-if="!activeService.enabled" type="info" disable-transitions>已停用</el-tag>
+          </div>
+          <p class="page-subtitle" data-test="model-service-subtitle">
+            <code class="path-code">{{ activeService.baseUrl }}</code>
+            <span class="ml-2 tabular-nums">
+              共 {{ allModels.length }} 个模型 · 已启用 {{ enabledCount }} 个
+            </span>
+          </p>
         </div>
-        <p class="list-page-desc" data-test="model-service-subtitle">
-          <code class="path-code">{{ activeService.baseUrl }}</code>
-          <span class="ml-2 tabular-nums">
-            共 {{ allModels.length }} 个模型 · 已启用 {{ enabledCount }} 个
-          </span>
-        </p>
+        <div class="page-header-actions">
+          <el-button
+            :icon="Edit"
+            :data-test="`btn-edit-service-${activeService.id}`"
+            @click="openEditService(activeService)"
+          >
+            编辑服务
+          </el-button>
+          <el-button
+            type="danger"
+            plain
+            :icon="Delete"
+            :data-test="`btn-delete-service-${activeService.id}`"
+            @click="removeService(activeService)"
+          >
+            删除服务
+          </el-button>
+        </div>
       </header>
 
-      <div class="list-page-panel" data-test="model-panel" :data-service="activeService.id">
-        <div class="list-panel-toolbar">
-          <ListToolbar
-            v-model:keyword="keywordDraft"
-            placeholder="搜索模型…"
-            hint="搜索模型 ID 或名称…"
-            search-test="btn-search-models"
-            reset-test="btn-reset-models"
-            @search="applySearch"
-            @reset="resetSearch"
-          >
-            <template #actions>
-              <el-button
-                type="primary"
-                :loading="fetching[activeService.id]"
-                :icon="Search"
-                :data-fetch-models="activeService.id"
-                @click="fetchCandidates(activeService)"
-              >
-                获取模型
-              </el-button>
-              <el-button
-                :icon="Plus"
-                :data-test="`btn-add-model-${activeService.id}`"
-                @click="openModelCreate(activeService)"
-              >
-                手动添加
-              </el-button>
-              <el-button
-                :icon="Edit"
-                :data-test="`btn-edit-service-${activeService.id}`"
-                @click="openEditService(activeService)"
-              >
-                编辑服务
-              </el-button>
-              <el-button
-                type="danger"
-                plain
-                :icon="Delete"
-                :data-test="`btn-delete-service-${activeService.id}`"
-                @click="removeService(activeService)"
-              >
-                删除服务
-              </el-button>
-            </template>
-
-            <template #filters>
-              <el-select
-                v-model="typeFilter"
-                class="list-page-filter"
-                data-test="model-type-filter"
-                aria-label="按模型类型筛选"
-              >
-                <el-option
-                  v-for="option in filterOptions"
-                  :key="option.value"
-                  :label="option.label"
-                  :value="option.value"
-                />
-              </el-select>
-            </template>
-          </ListToolbar>
-        </div>
-
-        <!-- Remote candidates picker -->
-        <div v-if="candidates[activeService.id]?.length" class="candidates" data-test="candidate-panel">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <span class="candidates-title">勾选要添加至本服务的模型（点击右侧标签可切换 LLM / Embedding）</span>
-            <div class="flex items-center gap-2">
-              <el-button link size="small" @click="setAllCandidateTypes(activeService.id, 'llm')">全设为 LLM</el-button>
-              <el-button link size="small" @click="setAllCandidateTypes(activeService.id, 'embedding')">
-                全设为 Embedding
-              </el-button>
-              <span class="tabular-nums text-platform-text-muted">
-                {{ candidates[activeService.id].length }} 个远端模型 · 已选 {{ (selected[activeService.id] ?? []).length }}
-              </span>
-            </div>
-          </div>
-          <el-checkbox-group v-model="selected[activeService.id]" class="candidate-grid">
-            <div
-              v-for="candidate in candidates[activeService.id]"
-              :key="candidate.id"
-              class="candidate-card inline-flex items-center gap-1"
-            >
-              <el-checkbox :value="candidate.id" :data-candidate="candidate.id">
-                <code class="path-code truncate max-w-[200px]">{{ candidate.name || candidate.id }}</code>
-              </el-checkbox>
-              <el-button
-                link
-                size="small"
-                :data-candidate-type="candidate.id"
-                @click="toggleCandidateType(activeService.id, candidate.id)"
-              >
-                <el-tag
-                  :class="[
-                    'entity-chip',
-                    candidateTypeFor(activeService.id, candidate.id) === 'embedding'
-                      ? 'entity-chip--model-embedding'
-                      : 'entity-chip--model-llm',
-                  ]"
-                  size="small"
-                  disable-transitions
-                >
-                  {{ candidateTypeFor(activeService.id, candidate.id) === 'embedding' ? 'Embedding' : 'LLM' }}
-                </el-tag>
-              </el-button>
-            </div>
-          </el-checkbox-group>
-          <div class="flex justify-end gap-2">
-            <el-button @click="candidates[activeService.id] = []">收起</el-button>
-            <el-button
-              type="primary"
-              :loading="adding[activeService.id]"
-              :data-add-selected="activeService.id"
-              @click="addSelected(activeService)"
-            >
-              添加选中
-            </el-button>
-          </div>
-        </div>
-
-        <div class="list-panel-table">
-          <el-table :data="pagedModels" row-key="id" height="100%" data-test="model-table">
-            <el-table-column label="模型 ID" min-width="160" show-overflow-tooltip>
-              <template #default="{ row }">
-                <code class="path-code">{{ row.modelId }}</code>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="名称" min-width="140" show-overflow-tooltip>
-              <template #default="{ row }">
-                <span class="font-medium text-foreground">{{ row.name }}</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="类型" width="92">
-              <template #default="{ row }">
-                <el-tag
-                  :class="[
-                    'entity-chip',
-                    effectiveModelType(row as ModelDto) === 'embedding'
-                      ? 'entity-chip--model-embedding'
-                      : 'entity-chip--model-llm',
-                  ]"
-                  size="small"
-                  disable-transitions
-                >
-                  {{ effectiveModelType(row as ModelDto) === 'embedding' ? 'Embedding' : 'LLM' }}
-                </el-tag>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="能力 / 规格" min-width="140">
-              <template #default="{ row }">
-                <template v-if="effectiveModelType(row as ModelDto) === 'embedding'">
-                  <span class="font-mono text-platform-text-muted">
-                    {{ row.dimensions > 0 ? `${row.dimensions} 维` : '默认维度' }}
-                  </span>
-                </template>
-                <div v-else class="inline-flex items-center gap-1 flex-wrap">
-                  <el-tag
-                    v-if="row.supportsText"
-                    class="entity-chip entity-chip--cap-text"
-                    size="small"
-                    disable-transitions
-                  >
-                    文本
-                  </el-tag>
-                  <el-tag
-                    v-if="row.supportsImage"
-                    class="entity-chip entity-chip--cap-image"
-                    size="small"
-                    disable-transitions
-                  >
-                    图片
-                  </el-tag>
-                  <el-tag
-                    v-if="row.supportsTools"
-                    class="entity-chip entity-chip--cap-tools"
-                    size="small"
-                    disable-transitions
-                  >
-                    工具
-                  </el-tag>
-                  <span v-if="!row.supportsText && !row.supportsImage && !row.supportsTools" class="text-platform-text-muted">
-                    未标注
-                  </span>
-                </div>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="上下文" width="84" align="right">
-              <template #default="{ row }">
-                <span class="font-mono">{{ row.contextTokens ? formatTokens(row.contextTokens) : '-' }}</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="输出" width="84" align="right">
-              <template #default="{ row }">
-                <span class="font-mono">
-                  {{
-                    effectiveModelType(row as ModelDto) === 'embedding'
-                      ? '-'
-                      : row.outputTokens
-                        ? formatTokens(row.outputTokens)
-                        : '-'
-                  }}
-                </span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="启用" width="76" align="center">
-              <template #default="{ row }">
-                <el-switch
-                  :model-value="row.enabled"
-                  size="small"
-                  :loading="togglingId === row.id"
-                  :data-test="`switch-model-enabled-${row.id}`"
-                  :aria-label="`启用 ${row.name}`"
-                  @change="(val: string | number | boolean) => toggleModelEnabled(row as ModelDto, Boolean(val))"
-                />
-              </template>
-            </el-table-column>
-
-            <el-table-column label="操作" width="104" align="right" fixed="right">
-              <template #default="{ row }">
-                <div class="inline-flex items-center gap-1">
-                  <el-tooltip content="测试连通性" placement="top">
-                    <el-button
-                      link
-                      type="primary"
-                      size="small"
-                      :icon="VideoPlay"
-                      :loading="testing[row.id]"
-                      :data-test-model="row.id"
-                      aria-label="测试"
-                      @click="runTest(activeService, row as ModelDto)"
-                    />
-                  </el-tooltip>
-                  <el-tooltip content="编辑模型" placement="top">
-                    <el-button
-                      link
-                      type="primary"
-                      size="small"
-                      :icon="Edit"
-                      :data-test="`btn-edit-model-${row.id}`"
-                      aria-label="编辑"
-                      @click="openModelEdit(row as ModelDto)"
-                    />
-                  </el-tooltip>
-                  <el-tooltip content="删除模型" placement="top">
-                    <el-button
-                      link
-                      type="danger"
-                      size="small"
-                      :icon="Delete"
-                      :data-test="`btn-delete-model-${row.id}`"
-                      aria-label="删除"
-                      @click="removeModel(row as ModelDto)"
-                    />
-                  </el-tooltip>
-                </div>
-              </template>
-            </el-table-column>
-
-            <template #empty>
-              <ListEmptyState
-                :state="emptyState"
-                :icon="Box"
-                :title="emptyTitle"
-                :hint="emptyHint"
+      <div class="page-list-body" data-test="model-panel" :data-service="activeService.id">
+        <section class="surface-card surface-card--flush">
+            <div class="list-band-toolbar">
+              <ListToolbar
+                v-model:keyword="keywordDraft"
+                placeholder="搜索模型…"
+                hint="搜索模型 ID 或名称…"
+                search-test="btn-search-models"
+                reset-test="btn-reset-models"
+                @search="applySearch"
                 @reset="resetSearch"
               >
-                <el-button
-                  v-if="emptyState === 'empty'"
-                  type="primary"
-                  :icon="Plus"
-                  @click="openModelCreate(activeService)"
-                >
-                  手动添加
+                <template #actions>
+                  <el-button
+                    type="primary"
+                    :loading="fetching[activeService.id]"
+                    :icon="Search"
+                    :data-fetch-models="activeService.id"
+                    @click="fetchCandidates(activeService)"
+                  >
+                    获取模型
+                  </el-button>
+                  <el-button
+                    :icon="Plus"
+                    :data-test="`btn-add-model-${activeService.id}`"
+                    @click="openModelCreate(activeService)"
+                  >
+                    手动添加
+                  </el-button>
+                </template>
+
+                <template #filters>
+                  <el-select
+                    v-model="typeFilter"
+                    class="list-page-filter"
+                    data-test="model-type-filter"
+                    aria-label="按模型类型筛选"
+                  >
+                    <el-option
+                      v-for="option in filterOptions"
+                      :key="option.value"
+                      :label="option.label"
+                      :value="option.value"
+                    />
+                  </el-select>
+                </template>
+              </ListToolbar>
+            </div>
+
+          <!-- Remote candidates picker -->
+          <div v-if="candidates[activeService.id]?.length" class="candidates" data-test="candidate-panel">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="candidates-title">勾选要添加至本服务的模型（点击右侧标签可切换 LLM / Embedding）</span>
+              <div class="flex items-center gap-2">
+                <el-button link size="small" @click="setAllCandidateTypes(activeService.id, 'llm')">全设为 LLM</el-button>
+                <el-button link size="small" @click="setAllCandidateTypes(activeService.id, 'embedding')">
+                  全设为 Embedding
                 </el-button>
-              </ListEmptyState>
-            </template>
-          </el-table>
-        </div>
+                <span class="tabular-nums text-platform-text-muted">
+                  {{ candidates[activeService.id].length }} 个远端模型 · 已选 {{ (selected[activeService.id] ?? []).length }}
+                </span>
+              </div>
+            </div>
+            <el-checkbox-group v-model="selected[activeService.id]" class="candidate-grid">
+              <div
+                v-for="candidate in candidates[activeService.id]"
+                :key="candidate.id"
+                class="candidate-card inline-flex items-center gap-1"
+              >
+                <el-checkbox :value="candidate.id" :data-candidate="candidate.id">
+                  <code class="path-code path-code--clamp truncate">{{ candidate.name || candidate.id }}</code>
+                </el-checkbox>
+                <el-button
+                  link
+                  size="small"
+                  :data-candidate-type="candidate.id"
+                  @click="toggleCandidateType(activeService.id, candidate.id)"
+                >
+                  <el-tag
+                    :class="[
+                      'entity-chip',
+                      candidateTypeFor(activeService.id, candidate.id) === 'embedding'
+                        ? 'entity-chip--model-embedding'
+                        : 'entity-chip--model-llm',
+                    ]"
+                    disable-transitions
+                  >
+                    {{ candidateTypeFor(activeService.id, candidate.id) === 'embedding' ? 'Embedding' : 'LLM' }}
+                  </el-tag>
+                </el-button>
+              </div>
+            </el-checkbox-group>
+            <div class="flex justify-end gap-2">
+              <el-button @click="candidates[activeService.id] = []">收起</el-button>
+              <el-button
+                type="primary"
+                :loading="adding[activeService.id]"
+                :data-add-selected="activeService.id"
+                @click="addSelected(activeService)"
+              >
+                添加选中
+              </el-button>
+            </div>
+          </div>
 
-        <p
-          v-if="lastTest[activeService.id]"
-          class="test-line"
-          :class="{ 'is-failed': lastTest[activeService.id]?.ok === false }"
-          data-test="model-test-line"
-        >
-          <span>{{ lastTest[activeService.id]?.text }}</span>
-          <el-button link size="small" @click="lastTest[activeService.id] = null">忽略</el-button>
-        </p>
+          <div class="list-band-table">
+            <el-table :data="pagedModels" row-key="id" height="100%" data-test="model-table">
+              <el-table-column label="模型 ID" min-width="160" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <code class="path-code">{{ row.modelId }}</code>
+                </template>
+              </el-table-column>
 
-        <div class="list-panel-footer" data-test="model-pagination">
-          <el-pagination
-            v-model:current-page="page"
-            v-model:page-size="pageSize"
-            :total="totalRows"
-            :page-sizes="pageSizes"
-            size="small"
-            background
-            layout="total, sizes, prev, pager, next"
-          />
-        </div>
+              <el-table-column label="名称" min-width="140" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <span class="font-medium text-foreground">{{ row.name }}</span>
+                </template>
+              </el-table-column>
+
+              <el-table-column label="类型" width="92">
+                <template #default="{ row }">
+                  <el-tag
+                    :class="[
+                      'entity-chip',
+                      effectiveModelType(row as ModelDto) === 'embedding'
+                        ? 'entity-chip--model-embedding'
+                        : 'entity-chip--model-llm',
+                    ]"
+                    disable-transitions
+                  >
+                    {{ effectiveModelType(row as ModelDto) === 'embedding' ? 'Embedding' : 'LLM' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+
+              <el-table-column label="能力 / 规格" min-width="140">
+                <template #default="{ row }">
+                  <template v-if="effectiveModelType(row as ModelDto) === 'embedding'">
+                    <span class="font-mono text-platform-text-muted">
+                      {{ row.dimensions > 0 ? `${row.dimensions} 维` : '默认维度' }}
+                    </span>
+                  </template>
+                  <div v-else class="inline-flex items-center gap-1 flex-wrap">
+                    <el-tag
+                      v-if="row.supportsText"
+                      class="entity-chip entity-chip--cap-text"
+                      disable-transitions
+                    >
+                      文本
+                    </el-tag>
+                    <el-tag
+                      v-if="row.supportsImage"
+                      class="entity-chip entity-chip--cap-image"
+                      disable-transitions
+                    >
+                      图片
+                    </el-tag>
+                    <el-tag
+                      v-if="row.supportsTools"
+                      class="entity-chip entity-chip--cap-tools"
+                      disable-transitions
+                    >
+                      工具
+                    </el-tag>
+                    <span v-if="!row.supportsText && !row.supportsImage && !row.supportsTools" class="text-platform-text-muted">
+                      未标注
+                    </span>
+                  </div>
+                </template>
+              </el-table-column>
+
+              <el-table-column label="上下文" width="84" align="right">
+                <template #default="{ row }">
+                  <span class="font-mono">{{ row.contextTokens ? formatTokens(row.contextTokens) : '-' }}</span>
+                </template>
+              </el-table-column>
+
+              <el-table-column label="输出" width="84" align="right">
+                <template #default="{ row }">
+                  <span class="font-mono">
+                    {{
+                      effectiveModelType(row as ModelDto) === 'embedding'
+                        ? '-'
+                        : row.outputTokens
+                          ? formatTokens(row.outputTokens)
+                          : '-'
+                    }}
+                  </span>
+                </template>
+              </el-table-column>
+
+              <el-table-column label="启用" width="76" align="center">
+                <template #default="{ row }">
+                  <el-switch
+                    :model-value="row.enabled"
+                    size="small"
+                    :loading="togglingId === row.id"
+                    :data-test="`switch-model-enabled-${row.id}`"
+                    :aria-label="`启用 ${row.name}`"
+                    @change="(val: string | number | boolean) => toggleModelEnabled(row as ModelDto, Boolean(val))"
+                  />
+                </template>
+              </el-table-column>
+
+              <el-table-column label="操作" width="104" align="right" fixed="right">
+                <template #default="{ row }">
+                  <div class="inline-flex items-center gap-1">
+                    <el-tooltip content="测试连通性" placement="top">
+                      <el-button
+                        link
+                        type="primary"
+                        size="small"
+                        :icon="VideoPlay"
+                        :loading="testing[row.id]"
+                        :data-test-model="row.id"
+                        aria-label="测试"
+                        @click="runTest(activeService, row as ModelDto)"
+                      />
+                    </el-tooltip>
+                    <el-tooltip content="编辑模型" placement="top">
+                      <el-button
+                        link
+                        type="primary"
+                        size="small"
+                        :icon="Edit"
+                        :data-test="`btn-edit-model-${row.id}`"
+                        aria-label="编辑"
+                        @click="openModelEdit(row as ModelDto)"
+                      />
+                    </el-tooltip>
+                    <el-tooltip content="删除模型" placement="top">
+                      <el-button
+                        link
+                        type="danger"
+                        size="small"
+                        :icon="Delete"
+                        :data-test="`btn-delete-model-${row.id}`"
+                        aria-label="删除"
+                        @click="removeModel(row as ModelDto)"
+                      />
+                    </el-tooltip>
+                  </div>
+                </template>
+              </el-table-column>
+
+              <template #empty>
+                <ListEmptyState
+                  :state="emptyState"
+                  :icon="Box"
+                  :title="emptyTitle"
+                  :hint="emptyHint"
+                  @reset="resetSearch"
+                >
+                  <el-button
+                    v-if="emptyState === 'empty'"
+                    type="primary"
+                    :icon="Plus"
+                    @click="openModelCreate(activeService)"
+                  >
+                    手动添加
+                  </el-button>
+                </ListEmptyState>
+              </template>
+            </el-table>
+          </div>
+
+          <p
+            v-if="lastTest[activeService.id]"
+            class="test-line"
+            :class="{ 'is-failed': lastTest[activeService.id]?.ok === false }"
+            data-test="model-test-line"
+          >
+            <span>{{ lastTest[activeService.id]?.text }}</span>
+            <el-button link size="small" @click="lastTest[activeService.id] = null">忽略</el-button>
+          </p>
+
+          <div class="list-band-footer" data-test="model-pagination">
+            <el-pagination
+              v-model:current-page="page"
+              v-model:page-size="pageSize"
+              :total="totalRows"
+              :page-sizes="pageSizes"
+              size="small"
+              background
+              layout="total, sizes, prev, pager, next"
+            />
+          </div>
+        </section>
       </div>
     </template>
 
@@ -951,6 +957,11 @@ const emptyHint = computed(() => {
   font-family: var(--font-mono);
   font-size: var(--text-size-11);
   color: var(--color-text);
+}
+
+/* 候选模型名在有限列宽里折行会把行高撑乱：等宽代码块限宽后由 truncate 收尾。 */
+.path-code--clamp {
+  max-width: 200px;
 }
 
 .candidates {

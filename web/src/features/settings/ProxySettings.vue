@@ -162,7 +162,7 @@ onMounted(() => {
 
         <el-table-column label="类型" width="84">
           <template #default="{ row }">
-            <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" size="small" disable-transitions>
+            <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" disable-transitions>
               {{ row.type === 'directory' ? '静态目录' : '端口反代' }}
             </el-tag>
           </template>
@@ -214,7 +214,6 @@ onMounted(() => {
             <el-tag
               v-if="row.type === 'port'"
               :type="row.online ? 'success' : 'info'"
-              size="small"
               disable-transitions
             >
               {{ row.online ? '监听中' : '未连接' }}
