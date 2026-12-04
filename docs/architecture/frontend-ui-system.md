@@ -1,368 +1,547 @@
-# dev_platform 前端 UI 规范 v2：Element Plus 基座
+# dev_platform 前端 UI 规范 v3：Element Plus 基座与全站一致性契约
 
-> **本文件是前端 UI 的唯一权威规范（v2）。**
-> [`design-system.md`](./design-system.md)（v1 · Data Terminal 视觉附录）继续有效：其色彩预算、字阶阶梯、纯净矢量图标、动效预算与工作台布局骨架**照旧约束本平台**；凡本文与 v1 冲突之处（组件密度、静态阴影的例外范围、组件级样式覆盖方式）**以本文为准**。
-> 本文同时废止两条旧约定：**「全面废除模态弹窗」（见 `PROJECT.md` §一.4 组织中心段，已同步改写）**与「UI 由 `shared/ui` 自绘原语承担」。
-
----
-
-## 一、定位：库做基座，token 做皮肤
-
-平台不是普通 SaaS 页面，而是长会话、高强度的 AI Coding Agent 工作台（见 v1 的 Data Terminal 定位）。引入 Element Plus 的目的是**消除自绘控件的重复成本与可达性缺陷**（焦点管理、键盘导航、弹层定位、表单校验、空态与 loading 态），而不是换一套视觉。
-
-一句话原则：**组件来自 Element Plus，皮肤只来自平台 token。** 界面上任何一处颜色、圆角、字号、控件高度、阴影或动效时长，都必须能追溯到 `--color-* / --radius / --control-height / --text-size-* / --font-*`。
-
-判定一个 `el-*` 用法是否合规，只需回答两个问题：
-
-1. 它的观感是否完全由 `web/src/theme/element-tokens.css` 控制（组件内没有夹带颜色/圆角/像素高度）？
-2. 它是否出现在选型对照表（§五）允许的范围内？
+> **本文件是前端 UI 的唯一权威规范**，按**「一、整体规范 → 二、页面规范 → 三、组件规范」**三层结构组织。
+> - **可交互模板中心（视觉、结构与骨架权威参照）**：[`docs/style-guide/frontend_style_guide_template.html`](../style-guide/frontend_style_guide_template.html)（顶栏含「统一规范铁律」与 `1·表格列表` ~ `5·独立聚焦` 5 套交互模板，内置规范标注开关、Vue 源码查看与 `light / warm / midnight` 三档主题实测）。**凡模板中心能覆盖的页面（Type 01~05），布局结构、表面层级与组件用法一律以该模板为准**。
+> - **视觉附录**：[`docs/architecture/design-system.md`](./design-system.md)（v1 · Data Terminal，色彩预算、字阶、零 Emoji 纯矢量图标与动效预算继续有效；布局、页头、表面层级与弹层规范以本文与模板中心为准）。
+> - **治理契约边界**：引入方式、Token 唯一覆盖点、源码守卫与组件 props 契约以本文仓库文件为准（静态 HTML 演示层的兼容写法不构成代码级契约）。
+> - **文档同步义务**：本文任何契约变化，必须同步更新 [`AGENTS.md`](../../AGENTS.md)、[`PROJECT.md`](../../PROJECT.md) 与模板中心 HTML。
 
 ---
 
-## 二、依赖与引入契约
+# 一、整体规范
 
-| 项目 | 契约 | 落点 |
-|---|---|---|
-| 组件解析 | `unplugin-vue-components` + `ElementPlusResolver({ noStyles: true })`，模板里写 `<el-xxx>` 即自动按需引入 **JS**；`dirs: []`，本地组件一律保持显式 import，禁止隐式全局注册 | `web/vite.config.ts` |
-| 组件类型 | 解析器生成的 `web/src/types/components.d.ts` **必须提交**，否则 CI 里 `vue-tsc` 无法识别 `<el-*>` | `web/src/types/` |
-| 样式 | **单文件全量**：`import 'element-plus/dist/index.css'`（+47 kB gzip）。JS 仍是按需 tree-shaken，只有 CSS 全量 | `web/src/main.ts` |
-| 样式顺序 | 固定三段：`element-plus/dist/index.css` → `./style.css`（Tailwind + 平台 token）→ `./theme/element-tokens.css`（覆盖层，最后） | `web/src/main.ts` |
-| 为什么全量 CSS | 函数式 API（`ElMessage` / `ElMessageBox` / `ElLoading`）不在模板解析器的射程内，按组件注入样式会让它们**裸奔无样式**；单文件同时让层叠顺序变成确定性事实 | 见 `main.ts` 注释 |
-| 中文语料 | `<el-config-provider :locale="zhCn">` 包住 `RouterView`。已验证：表格空态「暂无数据」、`ElMessageBox` 的取消/确定均随其生效 | `web/src/App.vue` |
-| 深浅色 | **不引入** `element-plus/theme-chalk/dark/css-vars.css`。深色预设只是普通调色板，其 `--color-*` 本身是暗的。UA 附件（滚动条、原生控件）由 `applyAppearance` 写 `root.style.colorScheme` 切换，**不要**用 `dark` class（会一次性唤醒 280 处沉睡的 `dark:` Tailwind 工具类） | `web/src/theme/apply.ts` |
-| 测试 | `test.server.deps.inline: ['element-plus']`（否则 Vitest 把 `.css` 交给 Node 报错）；`src/tests/setup/element-plus.ts` 提供 `ResizeObserver` 桩 | `web/vite.config.ts` |
+## 1.1 平台整体视觉风格：Data Terminal
 
-体积基线（`npm run build`，2025-07）：接入前 JS 1,636 kB / CSS 375 kB（gzip 459 / 80）；接入后 JS 1,646 kB / CSS 746 kB（gzip 463 / 130）。JS 增量 3.8 kB gzip，CSS 增量 47 kB gzip，全部来自样式单文件。
+`dev_platform` 是面向工程师的长会话、高强度多 Agent 协同工作台，而非普通 SaaS 后台。核心原则：**组件来自 Element Plus，皮肤只来自平台 Token，骨架只来自五条铁律。**
 
----
+| 风格维度 | 强制契约 |
+|---|---|
+| **平面化（Rules over Shadows）** | 静止状态零 `box-shadow`、全站禁用 `backdrop-filter: blur`。仅脱离文档流的浮层（`el-dialog` / `el-drawer` / `el-dropdown` / `el-popover` / `ElMessage` / `ElMessageBox`）允许「1px 边线 + 短距边界阴影」 |
+| **发丝线分隔** | 1px `--color-border` 为主要分隔线；表头列间与输入框强边线用 `--color-border-strong`；激活标尺用 2px `--color-accent` |
+| **微圆角** | 全站统一 `--radius: 3px`（`el-segmented` 因库内缩公式作为唯一例外，见 §1.5 与 §3.10） |
+| **色彩预算（< 3%）** | 高饱和色彩面积严格低于视口 3%，仅用于主按钮、激活态、链接、状态/分类 chip 与 Diff；界面主要依靠**字重、留白与发丝线**分层 |
+| **纯净矢量图标** | `@element-plus/icons-vue` 为首选，业务补充使用 1.5–1.8px 极简几何 SVG；**全站零 Emoji**（模板 HTML 演示空态字符 `✎` 不构成代码契约） |
+| **字符网格与时间格式** | 表格、分页、下拉选项、页头与数值指标强制 `font-variant-numeric: tabular-nums`；时间列统一走 `shared/format.ts` 的 `formatListTime()` 手工拼接 `YYYY-MM-DD HH:mm`，**禁用 `toLocaleString('zh-CN')`** |
+| **动效预算** | 过渡上限 `0.12s ease-out`，必须显式列出属性名（**严禁 `transition: all`**）；实心按钮 hover 轻微响应并在 `prefers-reduced-motion: reduce` 下关闭；`link` / `text` 按钮零位移；禁用 `animate-ping` 等夺取注意力的脉冲动画 |
 
-## 三、Token 契约（唯一覆盖点）
+## 1.2 整体布局架构（顶级菜单 + 子菜单 + 主界面）
 
-**所有对 Element Plus 的样式干预只允许写在 `web/src/theme/element-tokens.css`。** 业务组件的 `<style>` 里出现 `--el-*`、`.el-*` 即为违规（守卫 `ui-element-boundary.spec.ts` 执行）。
+平台工作台采用**「一级深色窄轨 + 二级白色侧栏 + 主内容区」**三栏外壳（由 `features/workspace/AppShell.vue` 与 `CategoryRail.vue` 承载）；脱离外壳的独立页面（登录 / 工作台空态）才走居中单卡（Type 05）。
 
-### 1. 三种选择器形状（用错等于没写）
-
-| 目标 | 写法 | 原因 |
-|---|---|---|
-| 重指向库在 `:root` 上声明的变量 | `html:root { --el-color-primary: … }` | `:root` 是 (0,1,0)，`html:root` 是 (0,1,1)，谁后加载都赢 |
-| 重指向库**作用域到组件自身**的变量（如 `--el-segmented-item-selected-bg-color`、`--el-messagebox-border-radius`） | `html .el-segmented { --el-…: … }` | 继承变量取「最近的声明祖先」，写在根元素上永远传不进子节点；必须打在同一元素上并压过库的类选择器 |
-| 覆盖库的组件规则 | `html .el-button { height: … }` | 裸 `.el-button` 与库同权重，会因源序失效 |
-
-### 2. 派生色阶约定
-
-库把 `light-3/5/7/8/9` 混向白色；平台**混向页面底色** `var(--color-bg)`，同一行声明在浅色预设与深色预设上都成立。压暗步骤（`dark-2`）优先用平台自带的 `--color-primary-hover`，没有对应 token 时才混向 `#000`。
-`light-9 / light-8` 直接映射到平台的 `*-soft / *-border`（库把它们用作 alert/tag/message 的底色与描边，语义完全对齐）。
-
-### 3. 禁止
-
-- 禁止在 token 文件之外的地方发明 `--el-*` 变量或写入 hex 色值；
-- 禁止用 `!important` 解决层叠问题，先修选择器形状；
-- 禁止引入 `theme-chalk/dark/css-vars.css`；
-- 禁止把 `--el-*` 当布局工具用（间距、宽度、排版仍走 Tailwind 原子类与平台 token）。
-
-已验证的坑（不要重复踩）：`--el-border-color-strong` **不存在**，只有 `-dark / -darker`；`el-button` 的高度、`el-select__wrapper` 的 min-height、`el-form-item__label` 的 40px 是硬编码常量，不吃 `--el-component-size`；`el-segmented` 的滑块（`.el-segmented__item-selected`）是选项的**兄弟节点**而非子节点，且它把 `font-size` 钉成 14px、在尺寸类上钉死 min-height（同样不进 `--el-component-size`，已随 density bridge 一起桥接），它的圆角不是常量而是**内缩公式**（外框 = `--el-border-radius-base`，选项与滑块 = 该值 − 2px 内衬）——把平台 `--radius`（3px）直接喂进去会算出 1px 滑块，视觉上就是直角。`theme-tokens.spec.ts` 会在源码层拦截未定义变量。
-
----
-
-## 四、密度、尺寸与布局契约
-
-平台外壳是 4px 栅格 + 28px 控件高度，比 Element Plus 默认密一档。
-
-| 档位 | 平台 token | 库默认 | 处置 |
-|---|---|---|---|
-| small | 24px | 24px | 直接可用（`size="small"`） |
-| default | `--control-height` = 28px | 32px | **由 token 文件的「density bridge」段桥接** |
-| large | 32px | 40px | 同上；large 仅用于独立大表单，禁止塞进面板 |
-
-- 常规密度：**表格行内操作**用 `size="small"`（命中区由 token 层收在 24px 档）；**列表页工具条**（`ListToolbar` 及其 `#actions` / `#filters` 插槽里的控件）走 default 28px，**不写 `size`**；弹窗 / 抽屉里的独立表单同样是 default。一行工具条上出现 24 与 28 两种高度即违规。
-- 禁止在业务组件里写 `height`、`padding` 去"微调"某个控件的高度——需要改高度就改 density bridge。
-- 圆角：`--el-border-radius-base` = `--radius` = 3px；`round` 保留全圆（只服务于开关与状态小胶囊，符合 v1 的唯一例外）。**唯一的例外是 `el-segmented`**：它是全站唯一自带 2px 内衬轨道的控件，库的圆角走「外框 = base、滑块 = base − 2px」的同心公式，3px 喂进去只剩 1px 滑块（直角），所以 token 层在组件自身上重指 `--el-border-radius-base: calc(var(--radius) + 1px)`（外 4px / 滑块 2px；small 档库再减 1px，补成 `+ 2px`）。**不要在页面里给分段控件补圆角。**
-- 阴影：只有脱离文档流的部件（dialog / message-box / dropdown / popover / message）允许边界阴影，形式固定为 `0 0 0 1px 边线 + 短距投影`；表格、表单、卡片一律纯平。
-- 动效：`--el-transition-duration` = 0.12s，且 `--el-transition-all` 已被重写为显式属性列表（库默认动 `all`，会连带宽与高度）。**注意 `.el-button` 硬编码 `transition: all .1s`、不读该变量**，token 层为它另写了具名列表；实心按钮 hover 上浮 1px、按下回位（`prefers-reduced-motion: reduce` 下关闭），文字链与 `text` 按钮不参与位移（它们坐在 34px 行高里，位移会被读成抖动）。
-- 数字：表格、分页、下拉选项一律 `font-variant-numeric: tabular-nums`（token 层）；库不带这个属性，缺了它日期与计数会在行间跳动。
-- 行内操作的可点区：`.el-button.is-link / .is-text` 库默认 `padding: 2px`（命中区就是字形本身），token 层给到 24px 档命中区 + hover 中性底；并且 `.el-table .el-button + .el-button { margin-left: 0 }`——页面用 flex `gap` 自控间距，库的兄弟外边距叠加上去会让三个操作在 168px 列里撑到 183px 被裁掉。
-- 时间列一律 `YYYY-MM-DD HH:mm` 手工拼接，**不要用 `toLocaleString('zh-CN')`**：它渲染成 `2026-11/03 10:29`，在右对齐等宽列里读起来像两种格式粘在一起。
-
-### 布局契约：单列表页与弹窗
-
-> **例外：设置中心画布不是单列表页。** 设置中心六张路由页走居中最宽 1080px 的**滚动画布**
-> （`SettingsView.vue` 的 `.settings-canvas`），页头 + 若干分区卡，而不是铺满视口的三段式：
-> 一张设置页经常并列多个主题（字体 / 本地宿主环境 / 远程服务器），没有一张工具条能兼带它们，
-> 而画布自己滚动，给表格钉 `height="100%"` 会和滚动容器打架。所以设置页用
-> `shared/styles/settings-page.css` 的 `.settings-page-*` / `.settings-panel*` 原语，表格
-> 自然高度、**不分页**；页头右侧可以放页面级动作（与单列表页「页头不放按钮」相反）。
-> 画布里的表格列宽预算见下文《设置中心画布的表格列宽预算》。
-
-
-**单列表页 = 页头 + 主体三段**（`features/organization/prompts/OrgPromptsView.vue` 即范式）：
-
-| 区块 | 内容 | 备注 |
-|---|---|---|
-| 页头 | 只有标题 + 一句话职责说明 | 不放计数芯片（数量在枚举下拉的选项标签里），不放操作按钮，也**不再放工具条** |
-| 主体 · 工具条 | 左：全局动作按钮（新建等）；右：搜索表单 | **固定顶部**；统一用 `shared/components/ListToolbar.vue`，页面只填 `#actions` / `#filters` 两个插槽 |
-| 主体 · 表格 | `el-table`（`height="100%"`）铺满中间 | 表头与操作列固定，长文本列 `show-overflow-tooltip`；正文自己滚 |
-| 主体 · 分页 | `el-pagination` | **固定底部**，一条发丝上边与正文分开；无论多少行都在视野内，不会被表格顶走 |
-
-三段容器的类在 `shared/styles/list-page.css`：`.list-page-panel`（flex column + `min-height: 0`）/ `.list-panel-toolbar` / `.list-panel-table` / `.list-panel-footer`。高度链不能断：`el-table` 只有拿到确定高度才会钉住表头，所以父级每一层都要 `min-height: 0`，表格用 `height="100%"` 接管中间段。组织四页已全部走三段式；旧的 `.list-page-toolbar`（工具条写在页头里）与无分页的 `.list-page-body` 随之删除，不要复活它们——同一件事有两种写法，下一个页面就会挑到旧的那种。
-
-**分页约定**：`size="small"` + `background`（当前页实心，见 token 层 pagination 段）。`size` 必须写：token 层把页码方块钉在 24px，摘掉 `size` 后条数下拉会回到 28px，同一条横带出现两种高度，layout 固定 `total, sizes, prev, pager, next`（数据量小的列表不给 jumper），条数档位 10 / 20 / 50。**关键词或枚举筛选一变就回到第一页**，结果总数变小要钓回合法末页——否则用户会停在一张空页上以为被筛选滤空。
-
-**工具条的紧凑度是契约的一部分**（数值即契约，四页共用一枚组件）：
-
-| 项 | 值 | 说明 |
-|---|---|---|
-| 表单内控件间距 | **4px** | 筛选器、输入框、两个按钮是一件乐器，不是四件。库给相邻按钮的 `margin-left: 12px` 会叠在 gap 上（实测 16px），由 `ListToolbar` 自己的 `.toolbar-submit + .toolbar-submit` 清零——业务组件里不出现 `.el-*` |
-| 枚举筛选框 | **120px** | `.list-page-filter`，与关键词框同档；标签最长就是「全部 (13)」这一类 |
-| 关键词框 | **150px** | 是关键词框不是段落框：placeholder 写短（「搜索提示词…」），搜索范围的完整说法走 `hint` 属性（写进 `title` 与 `aria-label`） |
-| 提交按钮 | 带前置矢量图标 | 搜索用 `Search`、重置用 `Refresh`：只有两个字会窄成一枚小方块。放大镜因此**只出现在搜索按钮上**，关键词框不再自带 prefix 图标（同排两个放大镜会读成两种搜索） |
-| 控件高度 | 全部 28px | default 档（工具条上**不写 `size`**）；实测 select / input / 三枚按钮齐平，不要按页面单独调高某一件，也不要退回 small 档混出两种高度 |
-
-**表格的字号阶梯：数据说话，其余标注**（实测值，改动只在 token 层）：
-
-| 位置 | 字号 | 谁来管 |
-|---|---|---|
-| 数据单元格 | **12px**（`--el-font-size-base`） | 表格容器一条规则，单元格内容**继承**；等宽列只写 `font-mono`，**不要再写 `text-2xs`** 之类自带小一档——同一行的时间列比名称列小一号就是坏的 |
-| 表头 | 11px | caption 档，比数据轻 |
-| 行内动作（`el-button link`） | **11px** | 比数据低一档：`html .el-table .el-button.is-link` |
-| `el-tag` / chip | **11px / 16px 高（含 1px 描边）/ 0 4px** | **全平台契约，不分表格内外 / 下拉浮层 / 卡片 / 抽屉**：chip 不许比它标注的那个词更大，16px 刚好等于 12px 正文的行盒（实测：选项主标题行盒 16.19px / chip 16px）；库的 small 档 20px 高 + `0 7px` + 12px 字会压过正文 |
-| 下拉框选中文字 | **12px** | 库在 `.el-select__wrapper` 上**硬编码 14px**（不读尺寸档），token 层统一投影成 base，所有尺寸档与分页条里的条数下拉一起生效 |
-| 分页条 | **12px 一个字号** | 同一条横带里的 `共 N 条` / 页码 / 条数下拉必须同号，`--el-pagination-font-size` 走 base |
-
-**表格的分格线只画三处**：
-
-| 线 | 色档 | 为什么 |
-|---|---|---|
-| 工具条与表格之间 | `--color-border` | 操作区与数据区的区带线（旧结构里由页头的 `border-bottom` 顺带承担） |
-| 表头列与列之间 | `--color-border-strong` | 只回答「哪一列从哪里开始」；比行分隔强一档，用同色实测几乎看不见等于没画 |
-| 数据行之间 | `--color-border`（库默认） | 库自带 |
-
-**数据单元格不画竖线**：竖线画进行间会把一行切成碎片，而横向连续正是扫读多列表格的依据。表头 `font-weight: 600`（库默认 400、平台原为 500，在 11px 的 caption 档上撑不住表头与正文的层级）。
-
-**设置中心画布的表格列宽预算＝ 866px**（守卫 `src/tests/settings-table-budget.spec.ts`）：画布扣除
-页面内边距、分区卡内边距与滞动条后，`el-table` 实测只有 **866px** 可用（1365×720、项目栏展开）。
-`el-table` 不会换行：列宽一超预算就出横向滚动条，而 `fixed="right"` 的操作列会**盖在中间的列上面**
-——实测现象是「更新时间列凭空消失」与「状态芯片被削一半」。它在真实浏览器里一眼可见，在单元测试
-里完全隐形（因为标记全都在）。所以：给设置页表格加列之前，先把各列 `width` / `min-width` 加起来，
-守卫会红。参考档位：服务代理八列 854px（130/84/150/130/76/64/120/100），其中时间列 120px + `show-overflow-tooltip`。
-
-页头与节奏的唯一实现是 `shared/styles/list-page.css`：`.list-page-header / .list-page-title / .list-page-desc`（`.list-page-header / .list-page-title / .list-page-desc / .list-page-filter` + 三段式的 `.list-page-panel / .list-panel-toolbar / .list-panel-table / .list-panel-footer`）。标题字号走 `--text-size-20`，**不要在页面里写 Tailwind 的 `text-lg`**（=15.75px，不在 v1 字阶上，且四页各写一份必然漂移）。
-
-### 列表的三态（没有行不等于没有话说）
-
-空表格有三种成因，必须说得出区别，统一由 `shared/components/ListEmptyState.vue` 承担（放在 `el-table` 的 `#empty` 槽里）：
-
-| 状态 | 触发 | 给什么 |
-|---|---|---|
-| `loading` | 首批数据在途（store 的 `loading` 且无行） | **行形骨架**：按表格 34px 行高排布、左对齐、每行几条与列数对应的灰条。库默认的 `:rows` 骨架是一段篇文章的形状，读起来是「有文章要来」而不是「有行要来」 |
-| `filtered` | 关键词搜不到 | 复述关键词 + 「重置筛选」退路 |
-| `empty` | 真的还没有 | 与本页导航**同一枚**矢量图标作视觉锚 + 一句话职责 + 主动按钮（默认插槽） |
-
-- **枚举筛选单独命中空档不算「搜不到」**：「这个引擎下还没有人」的退路是新建（弹窗带着该类型打开），不是重置。
-- 空态图标必须与左侧导航同枚（组织中心：EditPen / ChatDotRound / User / Connection），零 emoji。
-- 空态在表格剩余高度里垂直居中，骨架贴顶（它标的是行将要落下的位置）；两者都由 token 层的 `.el-table__empty-block / __empty-text` 交出容器高度后由组件自己决定，库里那条 `width:50%; line-height:60px` 会把两行文字变成飘着的细条。
-- **失败只报一次**：动作失败一律 `ElMessage.error`，不再额外挂 `UiAlert` 页面横幅——同一条错误既弹 toast 又在表格上方占一行，会把表格整个顶下去。
-
-- 搜索表单的顺序固定：枚举筛选 → 关键词输入框 → **搜索** → **重置**，且以 `</form>` 包住，Enter 与搜索按钮同一条路径。
-- **生效时机是契约的一部分**：枚举下拉（`el-select`）变更即时过滤；关键词是草稿，只有点搜索或回车才落到列表（半截词不该让表格闪）；用输入框的 ✕ 清空等同于提交一次空关键词；重置清空全部条件并立即回到全量。
-- 枚举筛选一律 `el-select`，不再用 `el-segmented`（选项会随数据增长，分段控件扛不住）；`el-segmented` 只留给弹窗内二选一的小开关（如"引用提示词库 / 自定义人设"）。
-
-**弹窗一律垂直居中、内部滚动、底栏固定**：
-
-- 居中由 `App.vue` 的 `el-config-provider` 全局开启（`:dialog="{ alignCenter: true }"`，库会把 overlay 变 flex + `margin: auto`）；**不要在页面里逐个写 `align-center` 或 `top`**。
-- 高度上限与内部滚动在 token 层：弹窗按列排布、`max-height: calc(100vh - 48px)`，`__body` 自己滚（`overscroll-behavior: contain`），因此头部与底栏（取消 / 保存）永远在视野内——库默认不限制弹窗高度，长表单会把按钮顶出屏幕。
-- 二级弹窗（如团队编制勾选）同样继承该全局配置，不要单独设置。
-- 底栏是**全平台同一对动作，同一份实现**：`取消`（关闭不保存）与 `保存`（保存并关闭）。要点：
-  - **按钮名称就这两个字**。`EntityFormDialog` 的 `saveLabel` 默认就是 `保存`，只有动词真的携带信息时才覆盖；`Esc` 保留关闭快捷键，不额外展示底栏快捷键提示。
-  - **不带图标**。这两个动作在全平台恒定，图标零信息量，还会把两枚按钮撑成不同宽度。
-  - **间距用库的默认值**。底栏容器 `.entity-dialog-actions` 只负责排布（flex + 居中），**不要在这里加 `gap`**：库给相邻按钮的 `margin-left: 12px` 会与 gap 相加（写 4px 实测变 16px），一对动作被拉开成两个模块。
-  - 新建弹窗一律复用 `shared/components/EntityFormDialog.vue`，不要另写底栏。
-
----
-
-## 五、组件选型对照表
-
-新增或整改界面时按此表选取，不要在同一条链路上混用两套。
-
-| 场景 | 选用 | 备注 |
-|---|---|---|
-| 主按钮 / 次按钮 / 文字链 | `el-button`（`type` / `link` / `text`） | 图标一律 `@element-plus/icons-vue`（`:icon` 或 `<el-icon>`），禁 emoji；行内操作用 `link` |
-| 列表分页 | `el-pagination` | 当作工具条部件而非浮动控件：等宽数字、24px 方块、整条一个字号（12px），当前页实心 |
-| 文本/数字/多行输入 | `el-input`（`type=number` 用 `el-input-number`，多行 `type="textarea"`） | 不再自绘 `<input>` |
-| 表单与校验 | `el-form` + `el-form-item` + `rules` | **校验反馈优先走行内 `prop` 错误**；保存成功/失败用 `ElMessage`；不再用散落的 `actionError` 字符串 |
-| 单选下拉 | `el-select` + `el-option`（长列表加 `filterable`） | 取代 `UiSelectMenu`；**只要选项带了主副文本（或需要搜次级说明）就直接用 `shared/components/SearchableSelect.vue`**，不要在页面里手搭；真正单行、无副文本的短列表（引擎 / 接入协议…）保持库的 34px 密度，用裸 `el-select` |
-| 两行下拉项（主标题 + 次级说明各一行） | 同上加 `fit-input-width` + `popper-class="entity-option-popper"`（**走 `SearchableSelect` 就已自带这两条**） | **宽度契约**：`fit-input-width` 让浮层用 `width` 而不是库默认的 `min-width`，面板永不超过触发器宽度（选项里带项目路径这种长语料，让它撑宽就会顶穿表单栏）。**两行契约**：库把选项钉成 34px 单行且单选不画勾选，所以放开高度、补回主色软底与右缘矢量勾选的三条规则全部挂在 `.entity-option-popper` 作用域下写在 `theme/element-tokens.css`（唯一能碰 `.el-*` 的地方）；slot 内容排布用 `.entity-option-main / -title / -sub`（`shared/styles/entity-editor.css`，浮层 Teleport 到 body，必须全局表）。不挂这个 popper-class 的单行下拉保持库的 34px 密度，不受影响 |
-| 可搜索下拉（主副文本 + 命中高亮） | **`shared/components/SearchableSelect.vue`**（包 `el-select`） | 这一套的四条契约全部进组件，业务侧只递 `options: SelectOption[]`：库的默认过滤**只比对 `label`**，而项目路径 / 工作树路径 / 服务名 / 提示词描述都挂在次级说明上，所以自己接管过滤与高亮（一条查询串同时喂两边，状态在 `shared/composables/useSearchableOptions.ts`）；两行与宽度契约靠组件内固定的 `fit-input-width` + `popper-class="entity-option-popper"`；无匹配只读 `no-data-text`（选项由组件直接不渲染，库的 `noMatchText` 分支走不到）；键盘 ↑↓ / Enter / Esc 与 `default-first-option` 是库自带能力，不要自写。**其余属性一律透传给 `el-select`**（`clearable` / `allow-create` / `:loading` / `size` / `data-test`…），单根组件自动落到它的根节点；`monoLabel` / `monoSub` 按语料给等宽字：标识符在主标题上（commit hash / 分支名）开前者，标识符挂在次级说明上（项目路径 / 工作树路径）开后者；`labelOnly` 让收起态只回显主标题（浮层仍就是两行，给回显位置窄、而次级说明在「已选中」上没增量信息的场合，默认 false）；选项里带分类 chip 的填 `SelectOption.tag` + `SelectOption.kind`（分类轨见下一节）。**不要再在页面里手搭 `filter-method` + `#label` 槽** |
-| 模型选择的目录 | **`shared/utils/modelOptions.ts`**（纯函数，不碰 store） | 模型下拉的两行文案与筛选口径只有一份：主标题 = 模型名（无名退回模型 id），次级说明 = 归属（服务目录里是服务名，引擎自带目录里是 provider），参与入选的条件是「可用且支持文本」。取值口径两个：`modelOptionsById` 落 `ModelDto.id`（助手 `defaultModelId` / 渠道 `modelId`），`modelOptionsByModelId` 落 `modelId` 字符串（员工 `model` / 团队 `orchestratorModel`），引擎自带目录用 `modelSelectOption(value, model, provider)` 拼同一种两行。**不要在页面里再自己展开 `services × models`** |
-| 下拉的宽度 | 弹窗/抽屉字段列内跟随字段列；工具条里的独立下拉固定 **180px**；侧栏等一行摆不下固定宽度的地方 `flex-1` | 字段列里用 `w-full` 加该弹窗既有的 `max-w-md` / `max-w-sm` 节奏，**同一张表单的同类下拉必须同宽**（不在此之外再造第四种宽度）；工具条里的短标识下拉（分支 / 模型）固定 180px；`fit-input-width` 已把浮层锁在触发器宽度，触发器多宽面板就多宽 |
-| 二选一/来源切换 | `el-radio-group`；多段筛选器用 `el-segmented` | 分段选中态是**贴边细线芯片**，不是主色实心块。**容器不画 `border`**：库已用 `--el-segmented-padding: 2px` 把选项垫在轨道里（滑块绝对定位、挂在 padding 内的 group 上，四周天然露一圈轨道底色），再加一圈边框就叠成「边框 → 轨道 → 芯片内描边」三层同心环，读起来像选中块外面又裹了一层背景。字号与高度随 density bridge 收到 12px / 28px（small 24px） |
-| 开关 | `el-switch` | 取代 `sr-only peer` 自绘开关 |
-| 多选（候选集小） | `el-checkbox-group` | 卡片式勾选（如团队编制专家）用 `el-checkbox` 包卡片，勾选后回显主面板 |
-| 布尔徽标/状态 | `el-tag`（`size="small"`） | 颜色预算仍受 v1 的 3% 约束；chip 的盒子由 token 层统一收到 **11px / 16px 高（含描边）/ 0 4px**，不得超过所在文本的行盒（见 §四 字阶表）；**枚举分类不能用 `type` 上色，见下一节 chip 双轨** |
-| 确认类弹窗 | `ElMessageBox.confirm` | 破坏性操作统一走它，不再自绘 `UiConfirmDialog` |
-| 新增/编辑承载 | `shared/components/EntityFormDialog.vue`（包 `el-dialog`） | 统一头部（标题 + 一句话职责 + 记录号芯片）与底栏（快捷键提示 + 取消 / 保存 + Ctrl/Cmd+S）；分区骨架类见 `shared/styles/entity-editor.css`；复杂多分区表单可用 `el-drawer`，同一模块内保持一致 |
-| 轻提示 | `ElMessage` | 结果与失败都只走它一处；列表页不再挂 `UiAlert` 错误横幅（组织中心已退役，引擎中心同口径，`Ui*` 棘轮随之降到 630） |
-| 列表三态 | `shared/components/ListEmptyState.vue`（`loading` / `filtered` / `empty`） | 放进 `el-table` 的 `#empty` 槽；见 §四「列表的三态」。非表格区域的大空态才用 `el-empty` |
-| 列表页页头与节奏 | `shared/styles/list-page.css`（`.list-page-*`） | 页头、工具条槽、表格容器、枚举筛选档位；只放平台自己的类与 token，禁止 `.el-*` / `--el-*` |
-| 列表页工具条 | `shared/components/ListToolbar.vue`（左动作 / 右搜索表单 + 搜索 + 重置） | 见 §四 布局契约；枚举筛选放 `#filters` 插槽用 `el-select` |
-| 弹层/浮层 | `el-dropdown` / `el-popover` / `el-tooltip` | 禁止 `backdrop-filter: blur`（v1 禁令继续有效，遮罩为中性半透明）；库的 `is-dark` 变体拿文字色当底色与描边，已统一改回平台浮层表面 + 强描边（tooltip 最大宽度 720px），均入 token 层 |
-| **右键上下文菜单** | `shared/components/ContextMenu.vue`（`anchor{x,y}` + `items[]`，类型在 `shared/components/contextMenu.ts`） | 库没有右键菜单：`el-dropdown` 的 `trigger="contextmenu"` 要逐行包一层实例（文件树数百行不可接受），单实例 + `virtual-triggering` 只会贴参考盒、贴不住光标。**一个宿主只挂一份菜单**，由树 / 列表上报 `menu` 目标（path + 光标坐标），宿主把菜单项绑到自己的 handler（展示层不自带菜单）；组件 `Teleport` 到 body + `position: fixed` + 视口夹取，靠 document 捕获阶段的 `mousedown` / Esc / scroll / resize 关闭——**不用全屏 backdrop**，否则下一次右键要点两下；菜单项图标用组件自带的受控枚举（`open / folder / upload / download / copy / trash`），破坏项 `danger + divider`；`SessionTabs` 的标签页菜单为历史实现，待合并 |
-| 图标 | `@element-plus/icons-vue`（`<el-icon>` 包裹） | 仍受 v1「零 Emoji、纯矢量细线条」约束；库内没有的业务符号继续用现有 1.5–1.8px 手绘 SVG |
-| 日期/时间 | `el-date-picker` / `el-time-picker` | 新增即用，不再排期 |
-| 侧栏导航 | `el-menu`（`router` 模式，见 §八） | 子级用 `el-sub-menu` 预留；条目高度 / hover 中性化 / 左缘 accent 标尺三项覆盖已入 token 层 |
-| 设置中心页头与分区卡 | `shared/styles/settings-page.css`（`.settings-page-*` / `.settings-panel*` / `.settings-switch-row` / `.settings-field-hint`） | 六页同一个脸；只放平台自己的类与 token，禁止 `.el-*` / `--el-*` |
-| 成块的互斥选项（主题配色 / 字号 / 渲染引擎） | `el-radio-group` + `el-radio`（卡片式） | 单选卡片高于默认 28px，由 token 层的 `.option-card` 桥接类接管高度与选中描边；业务组件里不写 `.el-radio__label` |
-| 控件里的路径前后缀 | `el-input` 的 `#prefix` / `#suffix` **槽** | **库没有 `prefix` / `suffix` prop**：写成属性会落到原生 `<input>`（那里 `prefix` 是只读 getter），只喷 Vue 警告且前缀永不渲染；样式走 `.path-affix` |
-
-**共享编辑器外壳（`shared/components/EntityFormDialog.vue`）**：所有「新增 / 编辑 X」表单统一用它，不要各页自己搭 `el-dialog` 头部与底栏。它固定：标题 + 记录号芯片、底栏的「取消 / 保存」按钮、Esc 关闭快捷键、`saving` 驱动的 loading。组织中心五张表单统一收敛为标准 640px（团队编排 720px）、2 列等宽栅格、助手保留 Emoji 图标（紧凑行内选择）、员工采用 6 色标识色点、可折叠提示词预览（消除双层滚动）与紧凑开关列表。分区骨架（hairline 分隔、可折叠提示词预览、紧凑开关列表、两列栅格）放在 `shared/styles/entity-editor.css`——插槽内容在调用方作用域编译，组件的 scoped 样式够不着，所以与 `sidebar.css` 一样作为共享样式表引入；该文件只允许出现平台自己的类与 token，禁止 `.el-*` / `--el-*`。
-
-**函数式 API 的引入方式**：`ElMessage / ElMessageBox / ElLoading` 直接 `import { ElMessage } from 'element-plus'`（样式已随全量 CSS 到位）。模板里的 `<el-*>` 一律不手写 import——交给解析器。
-
----
-
-### chip 双轨：分类轨与状态轨不是一条轴
-
-语义色（`success / warning / info / danger`）说的是「跟主题一起表达好坏」，它**不能**承担「不同即不同色」：实测 `cool` 与 `emerald` 里 `success == primary`（同一个 hex），`ocean` 与 `midnight` 里 `info == primary`，`warm` 里 `primary` 与 `warning` 近似，青竹里 角色类 / 流程类 都是橄榄绿——没有一对语义色在 12 套预设下都保得住距离，换 `type` 治不好。
-
-| 轨 | 用在哪 | 怎么上色 |
-|---|---|---|
-| **分类轨** | 同一列里互斥的枚举值：提示词的 角色类 / 流程类、以后员工的生产引擎、团队的调度模式… | `class="entity-chip entity-chip--<枚举值>"`，**不写 `type`**；色相来自 `--cat-hue-1…6`（固定、与皮肤无关），档位映射只在 `shared/styles/entity-chip.css` 声明一次，同一个枚举值全平台永远同一档 |
-| **状态轨** | 启用 / 异常 / 危险：如助手的「已启用平台工具」 | 继续用 `el-tag` 的语义 `type`，跟着主题走 |
-
-分类轨的实现分两半，都不能越界：色相与 `el-tag` 三个部件变量（`--el-tag-text-color / -bg-color / -border-color`）的桥接在 token 层的「分类色轴」段——选择器必须是 `html .el-tag.entity-chip`，因为库的类型类写成 `.el-tag.el-tag--primary`（两位 class），特异度不够就被抢回去；页面只声明档位，不出现颜色。色相固定、明度向主题的 `--color-text / --color-surface / --color-border` 混合，所以浅色预设是浅底深字、深色预设自动翻深底亮字，两档在任何皮肤下都分得开。**新增枚举值 = 在映射表里加一行档位，不在页面里挑颜色。**
-
-## 六、`Ui*` 原语退役流程
-
-`shared/ui` 的 15 个 atomic + 8 个 compound 组件**全部保留**，作为尚未迁移页面的现有契约。迁移节奏：
-
-1. 改造某个页面时，**整页迁到 Element Plus**，禁止半页 `el-*` 半页 `Ui*`；
-2. 某原语的引用数降到 0 后，在其 `index.ts` 条目上标注 `@deprecated`，下一个 PR 删除组件与其单测；
-3. 守卫 `ui-element-boundary.spec.ts` 冻结 `features/**` 对 `Ui*` 的引用计数：**只准降不准升**（基线快照随迁移下调）；同时禁止在 `features/**` 出现 `--el-*` / `.el-*` 选择器。
-
-新增页面（不存在迁移负担的）直接用 Element Plus，不得再新增 `Ui*` 用法。
-
----
-
-## 七、质量门禁（真实可执行）
-
-```bash
-cd web && npm run typecheck          # vue-tsc，含 <el-*> 模板类型
-cd web && npx vitest run            # 单测 + 全部源码级守卫
-cd web && npm run build              # 生产构建，关注 css/js 体积不要失控
+```
+┌──────┬────────────┬──────────────────────────────────────────────────────┐
+│ ①    │ ② 二级侧栏  │ ③ 主内容界面                                          │
+│ 顶级 │ 224px(模板)│ ┌──────────────────────────────────────────────────┐ │
+│ 菜单 │ 272px(线上)│ │ .page-header（全站唯一通栏白底页头，1px 底边线）    │ │
+│ Rail │ (白底)     │ │   [标题 20px/600] [徽章?]      .page-header-actions │ │
+│      │            │ │   .page-subtitle 12px 一句话职责                    │ │
+│ 48px │ ┌────────┐ │ ╞══════════════════════════════════════════════════╡ │
+│ (线上)│ │A 动作区│ │ │ .page-tabs-bar?（贴边白底选项卡，2px accent 下划线） │ │
+│ 50px │ │B 搜索栏│ │ ├──────────────────────────────────────────────────┤ │
+│ (模板)│ │C 列表/ │ │ │ L0 画布（--color-bg 灰底，100% 铺满）             │ │
+│      │ │  导航项│ │ │  ┌─ L1 .surface-card（白底 1px 描边 3px 圆角 0 阴影）┐│ │
+│ 深色 │ └────────┘ │ │  │  L2 内嵌块（--color-surface-muted 浅灰衬底）     ││ │
+│ 激活 │  激活左缘   │ │  └──────────────────────────────────────────────┘│ │
+│ 左缘 │  2px accent│ │           ↑ 全站统一 24px 左对齐基准线（--page-pad-x） │
+└──────┴────────────┴──────────────────────────────────────────────────────┘
 ```
 
-守卫清单：
+### 三级区域职责与菜单结构
 
-| 守卫 | 拦截内容 |
+| 层级 | 组成与实现 | 菜单组织与契约 |
+|---|---|---|
+| **① 顶级菜单（一级 Rail）** | `CategoryRail.vue`（线上宽度 `48px`；模板演示 `.mock-rail` `50px`），背景 `--rail-bg`、文字 `--rail-text`、激活 `--rail-active` | 图标 + `10~11px` 词标，激活项左侧紧贴 accent 标尺。菜单分上下两组：<br>• **顶部主工作域**：`项目`（工作区与会话）、`任务`（自动化任务）<br>• **底部分隔线下系统与资产域**：`模型`、`MCP`、`Agent`、`引擎`、`组织`（提示词/助手/员工/团队/渠道/记忆库）、`设置`、`退出` |
+| **② 二级菜单（侧栏）** | 两种形态共用同一激活语言（左缘 `2px solid var(--color-accent)` + `--color-surface-muted`），线上 `AppShell.vue` 默认 `272px`（支持 `200~480px` 拖拽、固定/悬浮切换与 `Alt+1` 收折），模板演示 `.mock-sidebar` `224px` | • **纯导航菜单**（组织 / 引擎 / Agent / MCP / 模型 / 设置）：`el-menu`（`router` 模式，行高 46px / 子级 34px，hover 中性化，token 层覆盖）<br>• **业务对象索引栏**（项目 / 任务 / 对话）：`shared/styles/sidebar.css` 的 `.sidebar-panel` 三段式紧凑架构——Zone A 操作按钮 / Zone B 搜索与微过滤 / Zone C `.sidebar-card` 双行卡片列表；Zone A/B 控件目标档为 `size="small"`（24px） |
+| **③ 主内容界面** | `.page-header` + 可选 `.page-tabs-bar` + 主体区（`.page-list-body` 或 `.page-scroll-body`） | 顶栏白底通栏页头与主体区共享 `24px`（`var(--page-pad-x)`）左对齐基准线；工作区内**全站 100% 铺满**，消除居中死白 |
+
+## 1.3 三层表面层级与全站一致性五条铁律
+
+> 参见模板中心 Tab 0「[`统一规范铁律`](../style-guide/frontend_style_guide_template.html#L2069)」——5 个核心约束指标：**`100% 铺满`** · **`0px 抖动`** · **`L0→L1→L2`** · **`880px`** · **`480/640/720`**。
+
+### 三层表面层级（绝不反转）
+
+| 层级 | Token / 类名 | 职责与出现位置 | 禁止行为 |
+|---|---|---|---|
+| **L0 画布底座** | `--color-bg`（`.page-list-body` / `.page-scroll-body` / `.focused-stage`） | 工作区页面最底层背景 | 禁止直接当白卡容器或内部再放裸白行 |
+| **L1 一级容器** | `--color-surface`（`.surface-card` / `.surface-card--flush` / `.page-header` / `.focused-card`） | 页头、表格三段式主卡、配置分区卡、元数据卡、独立聚焦单卡；**必须直接坐在 L0 灰底上**（1px `--color-border`、3px 圆角、0 阴影） | 禁止把 L1 卡片底色改为浅灰、禁止在 L1 卡上加静止阴影 |
+| **L2 内嵌衬底** | `--color-surface-muted`（`.inset-switch-row` / 表头 `thead th` / `.list-band-footer` / `.el-dialog__footer` / `.option-card-item`） | **只能出现在 L1 白卡内部**，用于区分开关行、表头、分页底栏、弹窗底栏、代码/预览块 | 禁止「浅灰卡包白行」的层级反转 |
+
+### 全站一致性五条铁律
+
+| # | 一致性维度 | 统一收口铁律（所有页面严格对齐） |
+|---|---|---|
+| **1** | **容器宽度与基准线** | 工作区内**全站 100% 铺满 + 统一 24px 左对齐基准线**（`--page-pad-x`）；表单内容在 L1 卡内走 `.form-measure`（`max-width: 880px` 左对齐限宽，超宽屏不拉扁），表格吃满可用宽度。**已废除历史 1080px / 1040px 居中画布例外** |
+| **2** | **唯一通栏页头** | 全站唯一 `.page-header`：**白底 `--color-surface` + 1px 底边线 + `padding: 14px 24px`**；`.page-title-row` 允许分类/状态徽章同行右置；右侧 `.page-header-actions` 统一动作槽（标准单列表留空，配置/任务/主从变体放页面级动作）；任意页面切换页头坐标 **0px 抖动** |
+| **3** | **三层表面不反转** | 严格遵守 **L0 画布 → L1 白卡 → L2 浅灰内嵌块**，全站绝不反转 |
+| **4** | **侧栏与控件密度** | 纯导航用 `el-menu`，业务侧栏顶部统一 `el-button / el-input size="small"`（24px），激活态统一左缘 `2px` accent |
+| **5** | **弹层与校验口径** | 弹窗宽度固化 **480 / 640 / 720px** 三档（`ElMessageBox` 440px、`el-drawer` 520px），底栏固定在 L2 衬底上且**仅留「取消 + 保存」**，辅助动作强制入 `#head-extra`；字段校验走 `el-form rules` 行内 `prop` 红字，结果提示统一走单次 `ElMessage` |
+
+## 1.4 主题与 Token 体系
+
+### 主题预设与切换机制
+
+- **预设声明**：`web/src/theme/presets.ts` 声明 **12 款预设主题**，由 `web/src/theme/apply.ts` 在运行时将语义 Token 投影至 `:root`（模板中心顶栏提供 `浅色 light`、`暖阳 warm`、`极光 midnight` 三档即时实测）。
+- **深浅色切换契约**：`applyAppearance` 只写 `root.style.colorScheme`（`'light' | 'dark'`）。深色主题只是将 `--color-*` 调色板替换为暗色值，**严禁在 `<html>` 添加 `dark` class**（会唤醒 Tailwind 历史 `dark:` 工具类），**严禁引入 `theme-chalk/dark/css-vars.css`**。
+
+### 核心语义 Token 清单
+
+| 类别 | Token 名称 | 规范取值与用途说明 |
+|---|---|---|
+| **表面与边线** | `--color-bg` / `--color-surface` / `--color-surface-muted` | L0 画布灰底 / L1 纯白卡片底 / L2 浅灰内嵌底 |
+| **文本与边框** | `--color-text` / `--color-text-muted` / `--color-border` / `--color-border-strong` | 主文本 / 次级说明与表头 / 1px 基础发丝线 / 强边线与列分隔线 |
+| **主色与强调** | `--color-primary(-hover/-soft)` / `--color-on-primary` / `--color-accent(-soft)` | 主按钮与选中软底 / 主按钮文字 / 全局激活标尺（2px 线条与聚焦边框） |
+| **语义状态色** | `--color-success` / `--color-warning` / `--color-danger` / `--color-info`（均含 `-soft / -border`） | 状态型 `el-tag`、提示条、确认危险按钮与表单校验红字 |
+| **一级 Rail** | `--rail-bg` / `--rail-text` / `--rail-active` | 顶级窄轨独立深色基调与激活态 |
+| **字体栈** | `--font-family` / `--font-mono` / `--font-size-base` | 离线内置 `'Google Sans Code', 'Noto Sans SC'`（零外网依赖）；支持 `12 / 14 / 16px` 三档基准字号 |
+| **字阶梯** | `--text-size-10/11/12/13/14/20/22` | 基于 `rem` + `max()` 保底可读：页头 `20px`、小卡/侧栏标题 `13px`、弹窗标题 `14px`、正文/表格单元格/控件 `12px`、表头/行内动作/chip/hint `11px`、编号 `10px` |
+| **尺度与栅格** | `--space-unit: 4px` / `--control-height: 28px` / `--radius: 3px` / `--page-pad-x: 24px` | 4px 布局栅格；控件高度档位锁定 `small 24 / default 28 / large 32`；全站水平内边距 `24px` |
+| **分类色轴** | `--cat-hue-1…6` | 靛蓝/青绿/琥珀/玫红/紫/橄榄——与皮肤无关的固定色相，供 `entity-chip` 分类轨使用，在 token 层按主题向 `--color-bg` / `--color-surface` 混合 |
+
+## 1.5 依赖引入与 Token 唯一覆盖契约
+
+### Element Plus 引入与全局配置
+
+| 契约项 | 强制配置 | 落点文件 |
+|---|---|---|
+| **模板按需解析** | `unplugin-vue-components` + `ElementPlusResolver({ noStyles: true })`，模板写 `<el-xxx>` 自动引入 JS，**不得手写 import**；`dirs: []` 禁用本地组件隐式全局注册 | `web/vite.config.ts` |
+| **类型声明提交** | 自动生成的 `web/src/types/components.d.ts` **必须提交仓库**，供 `vue-tsc` 识别 `<el-*>` | `web/src/types/components.d.ts` |
+| **函数式 API** | `ElMessage` / `ElMessageBox` / `ElLoading` 才从 `'element-plus'` 显式 import | 各调用处 |
+| **全量单文件样式** | 引入全量 `element-plus/dist/index.css`（确保函数式 API 与动态弹层样式完整、层叠顺序确定） | `web/src/main.ts` |
+| **固定层叠顺序** | 严格三段：`element-plus/dist/index.css` → `./style.css`（Tailwind + 平台 Token）→ `./theme/element-tokens.css`（覆盖层最后） | `web/src/main.ts` |
+| **全局中文与弹窗居中** | `<el-config-provider :locale="zhCn" :dialog="{ alignCenter: true }">` 包住 `RouterView`——**页面不再单独写 `locale`、`align-center` 或 `top`** | `web/src/App.vue` |
+| **测试环境桩** | `test.server.deps.inline: ['element-plus']` + `src/tests/setup/element-plus.ts` 提供 `ResizeObserver` 桩 | `web/vite.config.ts` |
+
+### 唯一样式覆盖点（`web/src/theme/element-tokens.css`）
+
+- **唯一性原则**：对 Element Plus 的任何样式干预（`--el-*` 变量、`.el-*` 选择器、密度桥接）**只允许写在 `web/src/theme/element-tokens.css`**。业务组件（`features/**` 与 `shared/**`）出现 `--el-*` / `.el-*` / 硬编码 hex 色值 / 硬编码 px 字号均由源码守卫直接阻断。
+- **三种正确选择器形状**：
+  1. 重指向 `:root` 变量：`html:root { --el-color-primary: ... }`（`(0,1,1)` 压过库 `(0,1,0)`）；
+  2. 重指向作用域在组件自身的变量（如 `--el-segmented-*`、`--el-messagebox-*`）：`html .el-segmented { --el-...: ... }`；
+  3. 覆盖库组件样式规则：`html .el-button { height: ... }`。
+- **派生色阶与已知坑位**：
+  - `light-3/5/7/8/9` 混向 `--color-bg`（而非白色），保证深浅色预设均成立；`dark-2` 优先映射 `--color-primary-hover`；`light-9/8` 直接映射 `*-soft / *-border`。
+  - 禁止用 `!important` 救层叠；禁止把 `--el-*` 当布局工具；模板 HTML 中的 CSS 拷贝仅作演示快照，生效规则永远以仓库文件为准。
+  - 库级已验证坑位：`--el-border-color-strong` 不存在（库中只有 `-dark/-darker`）；`el-button`、`el-select__wrapper`（默认 32px / 14px）、`el-form-item__label`（40px）均为硬编码，必须由 `element-tokens.css` 密度桥接统一收口；`el-segmented` 滑块是兄弟节点且使用 `base - 2px` 内缩圆角公式（故外框设为 `calc(var(--radius) + 1px)`）；`el-input` 的 `prefix/suffix` **只有插槽没有 prop**。
+
+## 1.6 共享样式表归位
+
+平台骨架类只允许沉淀在以下 `web/src/shared/styles/` 文件中（**均严禁出现 `.el-*` 或 `--el-*`**）：
+
+| 文件 | 承载骨架类 | 备注与过渡约束 |
+|---|---|---|
+| `shared/styles/list-page.css` | 页面骨架：`.page-header` / `.page-list-body` / `.page-scroll-body` / `.surface-card(--flush)` / `.surface-card-head(-split)` / `-title` / `-desc` / `.list-band-toolbar` / `.list-band-table` / `.list-band-footer` / `.form-measure` / `.page-tabs-bar` / `.focused-*` / `.list-page-filter` / `.inset-switch-row(-title/-desc)` / `.field-hint` | 现存 `.list-page-panel` / `.list-panel-*` / `.settings-page-*` / `.settings-panel*` / `.settings-switch-row` 为**过渡别名**，迁移完成后删除 `settings-page.css` |
+| `shared/styles/entity-editor.css` | 弹窗表单骨架：`.entity-dialog-head/-title/-subtitle` / `.entity-id-chip` / `.entity-dialog-foot/-actions` / `.entity-form-section` / `.entity-section-head(-split)/-title/-num/-desc` / `.entity-grid-2/3` / `.entity-col-span-2` / `.entity-switch-row/-list/-item` / `.entity-swatches/-swatch` / `.entity-mono-input` / `.path-affix` / `.entity-prompt-preview*`；浮层 `Teleport` 选项类 `.entity-option-main/-title/-sub/-tag/-hit` | 因 `el-select` 浮层 `Teleport` 到 `body`，scoped 够不到，`.entity-option-*` 必须置于此全局表 |
+| `shared/styles/entity-chip.css` | 分类 chip 档位映射 `.entity-chip--<值>` → `--cat-hue-N` | 唯一声明点；新增枚举值只在此加一行 |
+| `shared/styles/sidebar.css` | 业务侧栏三段式：`.sidebar-panel` / `.sidebar-actions` / `.sidebar-search-bar` / `.sidebar-filter-bar` / `.sidebar-list-container` / `.sidebar-card(+row-top/row-bottom/title/badge/meta/actions)` / `.sidebar-icon-btn` / `.sidebar-empty` | 目标控件档为 24px（`size="small"`），现存 26px 为过渡存量 |
+| `shared/styles/workbench-tabs.css` | 工作区多 Tab 卡条（顶部 2px accent 指示条、悬浮滚轮条） | 供 `SessionTabs` 与 `WorkspaceDockPanel` 共用 |
+| `theme/element-tokens.css` | 全站唯一的 Element Plus 覆盖与密度桥接层 | 承载全部 `--el-*` 与 `.el-*` 规则 |
+
+## 1.7 质量门禁与浏览器验收
+
+```bash
+cd web && npm run typecheck   # vue-tsc，校验全部 <el-*> 模板与组件类型
+cd web && npx vitest run      # 单测 + 全部源码级边界守卫
+cd web && npm run build       # 产物体积基线（JS ~463 kB / CSS ~130 kB gzip）
+```
+
+| 守卫测试 | 拦截与保障范围 |
 |---|---|
-| `src/tests/theme-tokens.spec.ts` | 任何 `var(--x)` 必须有定义（含 `--el-*`）；禁硬编码 px 字号；冻结 4px/28px/3px 布局 token |
-| `src/tests/ui-element-boundary.spec.ts` | `features/**` 不得出现 `--el-*`/`.el-*`；`Ui*` 引用数不得高于基线 |
-| `src/tests/settings-table-budget.spec.ts` | 设置中心四张 `el-table` 的列宽总和 ≤ 866px（画布实测可用宽） |
-| `src/tests/native-dialog-guard.spec.ts` | 禁止原生 `confirm/alert`（`ElMessageBox` 不受影响） |
-| `src/tests/template-attribute-guard.spec.ts` | 模板属性名合法性（Electron 132 会抛错的写法） |
+| `theme-tokens.spec.ts` | 消费的 `var(--x)` 必有定义；禁止组件内硬编码 px 字号与 Tailwind `text-[Npx]`；冻结 `--space-unit: 4px / --control-height: 28px / --radius: 3px` |
+| `ui-element-boundary.spec.ts` | 严禁 `features/**` 与 `shared/**` 出现 `--el-*` / `.el-*`；`Ui*` 存量引用计数棘轮只准降不准升（当前基线 `159`） |
+| `settings-table-budget.spec.ts` | 设置页内嵌表格列宽预算（待设置中心迁至 `.page-scroll-body` 全宽后同步改写或退役） |
+| `native-dialog-guard.spec.ts` | 严禁生产代码调用原生 `window.confirm` / `window.alert` / `window.prompt` |
+| `template-attribute-guard.spec.ts` | 校验模板属性名与字符集合法性 |
+| `csrf-coverage.spec.ts` | 强制前端请求仅经 `api/client.ts` 的 `get()` / `mutate()` |
 
-浏览器侧复核（每完成一个模块整改必做）：用真实浏览器在 **浅色 / 暖阳 / 极光（深色预设）** 三档下目视核对新界面，确认没有夹带的硬编码色与错位密度；截图对比优先，不接受"只看代码没问题"。
-
-> v1 文档里写的 `design-taste-frontend/scripts/lint.mjs` 在本机与技能包中都不存在（技能包实际提供 `gate.mjs / consistency.mjs / copy-lint.mjs`，面向静态 HTML 页面而非本 SPA），其人工审查项已并入上表与 §一的两个问题。
-
----
-
-## 八、迁移状态与待决事项
-
-**已完成**：
-
-1. 依赖与构建接入、`element-tokens.css` token 层、本规范与 AGENTS/PROJECT 同步。
-2. 组织二级导航上 `el-menu`（router 模式）。**已知不一致**：其余五栏（项目 / 对话 / 任务 / 终端 / 设置）仍是 `sidebar.css` 卡片列表（引擎二级导航已随引擎中心一轮迁完，见下文第 9 条）。待办：把五栏一并迁到 `el-menu`（需先解决 Zone A 动作区与 Zone B 搜索区的归属），随后评估从 `sidebar.css` 删除卡片段，避免两种侧栏长期并存。菜单三项覆盖（条目高度 46 / 34px、hover 中性化、库没有的左缘 2px accent 标尺）已在 `element-tokens.css` 的 menus 段；渲染层按 `children` 自动切换 `el-sub-menu`，日后加子菜单只改数据。
-3. 组织中心四个子页全部迁完（菜单文案统一为「AI 提示词 / AI 助手 / AI 员工 / AI 团队」，「AI」与中文之间留半角空格）：
-   - 列表：`el-table`（`height="100%"` 铺满主体），行内常驻开关 `el-switch`，行内操作 `el-button link`；
-   - 工具条：统一 `shared/components/ListToolbar.vue`，枚举筛选 `el-select`（AI 助手＝常驻状态、AI 员工＝执行引擎、AI 提示词＝类型；AI 团队无枚举只留关键词），生效时机见 §四 布局契约；
-   - 编辑器：`AssistantEditPanel` / `EmployeeEditPanel` / `TeamEditPanel` → `*EditDialog`，共用 `shared/components/EntityFormDialog.vue` 外壳；AI 提示词的 `PromptManageDialog` 同批迁 `el-dialog` + `el-form`；
-   - 交互：删除 → `ElMessageBox`（`confirmButtonType: 'danger'`），结果反馈 → `ElMessage`，AI 团队专家编制 → 二级 `el-checkbox-group` 卡片网格勾选回显。
-4. §四 布局契约落地：页头去计数芯片、工具条左动作右搜索、表格铺满；弹窗全局垂直居中 + 内部滚动 + 底栏固定。
-5. 组织中心反馈与质感层（只面向 ≥ 1280 的桌面宽度，窄屏不在本轮范围）：   - **三态**：新增 `shared/components/ListEmptyState.vue`，四页的 `#empty` 槽不再各写一行灰字；loading 给行形骨架、搜不到给「重置筛选」、空库给导航同枚矢量图标 + 主动作；
-   - **页头原语**：`shared/styles/list-page.css`（`.list-page-*`），页头标题从 Tailwind `text-lg`（15.75px，不在字阶上）收编到 `--text-size-20`，四页重复的 `.filter-select` / `.table-wrap` 一并删除；
-   - **可反馈性**（均在 token 层）：行内 link/text 按钮从 `padding: 2px` 给到 24px 命中区与 hover 中性底；typed link 的 hover 不再把主色刷成灰色（改 `--el-button-hover-link-text-color` 按类型加深一档）；`.el-button` 的 `transition: all` 改具名列表；实心按钮 hover 上浮 / 按下回位；表格内取消库的兄弟 `margin-left`（否则三个操作在 168px 列里被裁）；
-   - **数字与时间**：表格 / 分页 / 下拉开 `tabular-nums`；时间列改为手工拼接的 `YYYY-MM-DD HH:mm`；
-   - `UiAlert` 页面错误横幅从组织中心退位（同一错误不再 toast + 横幅双报，横幅还会把表格顶下去），棘轮 750 → 745。
-
-6. 一级 rail 的「组织」入口默认落点改为 **AI 提示词**（`CategoryRail.vue` 原本指向 `org-assistants`；`/org` 本身的 redirect 早已是 `org-prompts`）。
-7. AI 提示词页改为**三段式主体**（§四 布局契约 v2）：页头只剩标题与职责，工具条固定顶、`el-table` 铺满中间、`el-pagination` 固定底（10/20/50，筛选一变就回第一页）；工具条紧凑度收到控件间距 2px + 关键词框 120px，搜索范围改走 `hint`（title / aria-label）。其余三页待跟进（见待办 1）。
-8. **助手 / 员工 / 团队三页照同一模板改完，四页同构**
-   - `AssistantListView` / `EmployeeListView` / `TeamListView` 整块模板换成三段式：工具条从页头搬进 `.list-panel-toolbar`、表格包进 `.list-panel-table`、底部加 `.list-panel-footer` + `el-pagination`（`size="small"` + `background`，10/20/50）；筛选一变回第一页、总行数缩小钳制当前页；`:data` 换成 `paged*` 切片；页头只剩标题与一句话职责。
-9. **引擎菜单全量迁完（`features/engines/` 零 `Ui*`，棘轮 745 → 630）**：
-   - 二级导航 `EnginesSidebar` 与 OrgSidebar 同构：`el-menu` router 模式，图标走 `@element-plus/icons-vue`，token 层 menus 段覆盖直接复用；
-   - 助手 / 会话 / 协同三个面板：`el-button` 保存、`el-checkbox` 权限开关，内联「✓ 配置已保存」退位，保存结果只报一次 `ElMessage`（失败不再静默）；
-   - `EngineStepControl`：自绘 `<input type=number>` → `el-input-number`（关步进器、钳在 -1），预设按钮 → `el-segmented`；预算量规保留（纯展示面，不是控件）；-1=不限语义不变：清空 / 非正数一律回 -1；
-   - `AgentSettingsView` 整页：自绘 Tab → `el-tabs`（启用圆点、`agent-tab-*` 钩子保留）；路径输入 `el-input`、传输/权限模式 `el-select`、启用开关 `el-switch`、空闲断开 `el-input-number`；模型目录 `<ul>` → 小尺寸 `el-table`（行内 `el-switch` + `el-tag` 状态轨 + 行内「编辑」link）；模型编辑内联表单 → `shared/components/EntityFormDialog.vue` + `el-form`；停止 service 的内联确认条 → `ElMessageBox.confirm`（danger）；诊断 `<details>` → `el-collapse`（警告/错误默认展开）；
-   - 页面级错误横幅全部退位：store 错误（agentsError / serviceError / diagnosticsError）由 watcher 统一 `ElMessage` 报一次；
-   - 内嵌面板 `features/settings/BuiltinDataPanel.vue`（会话数据管理，仅被 Agent 配置页使用）同批整页迁：`el-table` + `el-pagination`，删除/清空走 `ElMessageBox`；`AgentUsagePanel` 同步迁移（`el-tag` 状态轨、配额条改用 `--color-success/warning/danger` 的 platform token 类）；两页里早年不在 tailwind 映射内的死样式类（`bg-surface/40`、`text-muted-foreground` 等）收编回 `platform-*` token 类；
-   - 顺带清障：删除从未挂载的 `CoreEngineView.vue` 与 router 死 import（`/engines/core` redirect 与 API `core` 字段不动）。
-   - **反向补齐**：`OrgPromptsView` 原本**完全没有** URL 同步（另三页都有 `?action=new` / `?edit=<id>`），补上同一套 `syncRouteState` + `router.replace` —— 粘贴的链接点开的东西必须和点击一样。实测四页：直链打开、点击写 query、Esc 清 query 全一致。
-   - **删掉旧写法**：`.list-page-toolbar`（工具条写在页头里）与无分页的 `.list-page-body` 四页同构后零引用，已从 `list-page.css` 删除；留着就有人会挑到旧的那种。
-   - **分页必须写 `size="small"`**：提示词页摘掉 `size` 后条数下拉回到 28px，而页码方块被 token 层钉在 24px，同一条横带两种高度。
-   - 实测（1440×900 四页）：工具条 y=80 / 表格 123→868 铺满 / 分页底贴 900、分页带 32px、控件全 24px、字号全 12px、区带线 1px、表头竖线最后一列不画、空态与关键词回显照常、0 pageerror。
-
-10. **设置菜单全量迁完（六张路由页 + 二级导航 + 三个弹窗 + 共享目录浏览器，`Ui*` 棘轮 630 → 343）**：
-   - `SettingsNav` 与 OrgSidebar / EnginesSidebar 同构：`el-menu` router 模式，图标走 `@element-plus/icons-vue`，保留标签 + 职责描述两行与 `data-test="settings-nav"`；
-   - 外观：主题配色与 PlantUML 渲染引擎 → `el-radio-group` 卡片（`.option-card` 桥接类在 token 层接管高度与选中描边），字号 → `el-radio-group` 三档卡片，快捷助手开关 → `el-switch`；
-   - 模型 / 服务代理 / 服务连接 / 终端服务器：列表一律 `el-table`（画布变体：自然高度、不分页），枚举分类走 `entity-chip` 分类轨（静态目录 / 端口反代、本机 / 远端、私钥 / 口令、文本 / 图像 / 工具…），启用 → 行内 `el-switch`，删除 → `ElMessageBox`（danger），结果只报一次 `ElMessage`；
-   - 弹窗：`ProxyEditDialog` / `ServerDialog` → `EntityFormDialog` + `el-form` + `rules`（校验走行内 `prop`，不再把 `actionError` 字符串堆到外壳）；「测试连接 / 浏览目录…」放 `#head-extra`，**不进底栏**（底栏永远只有取消 / 确认）；`ServerDirectoryPicker` → `el-dialog`（props / emits 零改动，两个调用方无感）；
-   - 三件真问题的修复：（a）外壳只写 `root.style.colorScheme`、从不加 `dark` class，而六页写了 145 处 `dark:` 工具类，所以深色预设下卡片全是白底（全部删除，改由 `.settings-panel` + token 接管）；（b）~40 处 `bg-surface/40` / `text-foreground` / `border-border` / `text-accent` 在 `tailwind.config.js` 里根本没定义（只有 `platform.*` 命名空间），在成品 CSS 里找不到对应规则 —— 字体预设选中态与当前连接高亮是**静默失效**，不是“颜目不一致”；（c）终端字体预览硬编码 `bg-[#121316]`，现改为跟随主题 token；
-   - 新增 `shared/styles/settings-page.css`（六页重复六次的 `bg-white dark:bg-slate-900 p-5 rounded-lg` 收编成一次声明）；`shared/format.ts` 新增 `formatListTime()`（手工拼接 `YYYY-MM-DD HH:mm`，不用 `toLocaleString()`）；
-   - 删死代码：`SettingsRolesView.vue`（654 行，路由早已 redirect 到组织中心）及其单测、`SettingsPromptsView.vue`（壳子重定向）与 router 死 import、`ProxiesView.vue`（无路由的旧代理页）与 `features/proxies/index.ts` 的导出；
-   - **实测**（Playwright 驱动真实栈，1365×720，浅色 / 暖阳 / 极光三档，六页全走）：菜单六项且恰好一项 `is-active`；深色预设下无白底面板；无死样式类残留；0 `pageerror`；同一行的控件同高同基线（实测字体行：`el-select` 与 `el-input` 均 top=196.5 / h=28）；四个弹窗均居中、`max-height: calc(100vh - 48px)` 生效、底栏固定且只一枚主按钮；
-   - **两个只能靠浏览器发现的缺陷（已修）**：（a）列宽预算——服务代理八列声明 930px 而画布实测只有 866px，表格开横向滚动后 `fixed="right"` 的操作列盖住了「更新时间」，且最后一列芯片被削一半（重排到 854px，并新增 `settings-table-budget.spec.ts` 守卫）；（b）`el-input` 的 `prefix` / `suffix` 只有槽没有 prop，写成属性会落到原生 `<input>` 上只喷 Vue 警告、`/proxy/` 前缀永不渲染；
-   - 顺带修一处陈旧 E2E：`settings-navigation.spec.ts` 还在等 `[data-test="project-edit"]` 与「编辑项目」弹窗，而项目树重构后入口已是 `project-settings`（跳 `/projects/:id/settings`）——本次改动前该用例就已红（stash 后跑基线证实），现改为断言路由与「常规」分区。
-
-11. **Bot 引擎页增量落地（`BotEngineView.vue` / `BotChannelDialog.vue` / `BotQrLoginDialog.vue` / `BotChannelChatDrawer.vue`）**：严格按 Element Plus v2 与 `settings-page.css` / `entity-editor.css` 契约构建，复用 `EntityFormDialog` / `EngineStepControl` / `ListEmptyState` / `chat` 导出的 `MessageView` + `createChatStream`，零 `Ui*` 原语，渠道表格列宽控制在 866px 预算内，在 `shared/styles/entity-chip.css` 新增分类档位 `.entity-chip--wechat`（`--cat-hue-4`）。
-
-12. **消息渠道迁移至组织中心（`features/organization/channels/`：`ChannelListView.vue` / `ChannelEditDialog.vue` / `ChannelQrLoginDialog.vue` / `ChannelChatDrawer.vue`）**：从 `引擎 -> Bot 引擎` 迁移至 `组织 -> 消息渠道`（`/org/channels`，保留 `/engines/bot` 重定向并删除旧 `BotEngineView*` 组件），从画布表格转为与组织中心另四页完全同构的 `list-page.css` 三段式布局（`ListToolbar` + `el-table` + `ListEmptyState` + `el-pagination`）；在 `entity-chip.css` 新增模式分类档位 `.entity-chip--assistant`（`--cat-hue-1`）与 `.entity-chip--agent`（`--cat-hue-3`），支持「AI 助手」与「项目 + 角色 + 内置 Agent」双模表单与 `/new` 单渠道上下文切换。
-
-13. **新建会话面板四个下拉迁 `el-select`，并补上搜索与命中高亮（`Ui*` 棘轮 164 → 159）**：`features/chat/composer/NewSessionPanel.vue` 的 关联项目 / 工作树 / 协同团队 / 提示词 四个下拉整体换成 `el-select` + `el-option`（旧 `UiSelectMenu` 在输入不足 6 项时根本不给搜索框，也没有键盘导航与命中高亮）：
-    - 下拉项是「主标题一行 + 次级说明一行」（项目路径 / 工作树路径 / 团队中枢模型 / 提示词描述），提示词额外在第一行尾部带 角色 / 流程 分类 chip（分类轨 `entity-chip--role|flow`）；两行的排版与宽度契约见 §五 选型表「两行下拉项」一行：`fit-input-width` + `popper-class="entity-option-popper"`，高度放开与软底勾选的三条覆盖挂在这个作用域下进 `theme/element-tokens.css`；
-    - 收起态的触发器用 `#label` 槽补回「名称（500）+ 灰色次级说明」同排一行（与迁移前的自绘下拉一致），库默认只渲染一个 `label` 字符串；选中行靠主色软底 + 右缘勾选区分（库的单选只把文字刷主色加粗到 700，在两行项里看不出来），行内命片在选中行上把底纹加深一档（两边同料会糊成一片）；
-    - 新增 `shared/composables/useSearchableOptions.ts`（一个下拉一份查询状态：`filterMethod` / `visible` / `hit` / `reset`）与 `shared/textHighlight.ts`（`escapeHtml` + `highlightMatch`，从 `shared/components/quick-search/quickSearchHighlight.ts` 上提，后者只留专用的 `clipAroundQuery` 并原样转发，历史导入零改动）；
-    - 键盘导航（↑↓ / Enter / Esc）与 `default-first-option`（输入后第一项默认活动，Enter 直达）全部用库能力；开启 `default-first-option` 是为了补回旧组件「Enter 开第一条」的行为，不是锦上添花；
-    - 四个下拉不再自带描边 / padding（控件本体归库与 token 层），业务样式只留 `flex: 1; min-width: 0`；
-    - 测试侧：`el-select` 不渲染隐藏的原生 `<select>`，`find('[data-test]').setValue('2')` 全部作废，改用 `tests/helpers/elSelect.ts` 的 `pickOption / selectedValue / optionLabels / typeQuery / optionHtml`；
-    - **实测**（Playwright 驱动真实栈，1280×720，浅色 + midnight）：四个下拉逐个点开可见选项数正确、输入即过滤（次级说明命中也保留）、命中块上主色、分类 chip 颜分两档、↑↓+Enter 选中、Esc 只关浮层不回显、重开回到全量，0 `pageerror`。
-
-14. **chip 的盒子收到「不超过正文」并升为全平台契约**：提示词下拉里的 流程 / 角色 chip 比它标注的词还大（库的 small 档 20px 高 + `0 7px` 内边距 + 12px 字，而旁边正文只有 12px），而表格里的 chip 又自成一套 18px / `0 6px`——同一个控件两个尺寸体系。现在 `theme/element-tokens.css` 里只留一条 `html .el-tag`：**16px 高（1px 描边算在盒内）/ 11px 字 / 0 4px 内边距 / 14px 行高**，表格专属的那条 `html .el-table .el-tag` 已删（特异度比全局条高，留着就会把表格拉回 18px）。16px 正好等于 12px 正文 × 1.35 的行盒，所以在任何界面 chip 都不会顶高它所在的文本行；胶囊形（`round`）与色底（`effect`）仍由库决定。
-
-15. **可搜索下拉收成共享组件（`shared/components/SearchableSelect.vue`，替掉 14 处重复写法）**：
-    - **起因**：新建会话面板的 关联项目 / 工作树 / 协同团队 / 提示词 四个下拉是逐字重复的同一段模板，而它的每一条属性都是契约，漏一条就是静默降级：漏 `fit-input-width` 浮层撑宽顶穿表单栅、漏 `popper-class="entity-option-popper"` 退回库的 34px 单行、漏 `:filter-method` 退回「只比对 label」的库默认过滤；
-    - **组件契约**：props 只有 `modelValue` / `options`（`SelectOption[]`）/ `placeholder` / `noDataText` / `monoLabel` / `monoSub` / `labelOnly`（收起态只回显主标题），其余一律 attrs 透传给 `el-select`（`clearable` / `allow-create` / `:loading` / `size` / `data-test`…，单根组件自动落到它的根节点，所以 `tests/helpers/elSelect.ts` 的探针零改动继续可用）；查询状态（`useSearchableOptions`）、两行选项排版、`#label` 触发器、分类 chip（读 `SelectOption.tag` + `.kind`）全部在组件内；**单选专用**，`multiple` 不在射程内；
-    - **顺带修掉一类空白触发器**：`#label` 槽自己画就得处理「这一项不在选项里」（`allow-create` 现建的自由文本、旧值指向已删记录）——组件在这两种情况下退回原值字符串渲染，裸写 `#label` 的地方原本就是一空块；
-    - **接入位置**（共 14 个下拉）：`NewSessionPanel` 四处（逐字等价替换，视觉零变化）+ 组织中心 `AssistantEditDialog`（角色提示词）/ `EmployeeEditDialog`（运行模型、角色提示词）/ `TeamEditDialog`（调度大脑模型）/ `ChannelEditDialog`（AI 助手、渠道模型覆盖、目标项目、角色提示词、Agent 运行模型 `allow-create`）+ `ProjectSettingsDialog`（来源分支）；后六处原本是「简化版」（库默认过滤、无高亮、副文本 `float` 在右），现与新建会话面板同构：次级说明参与命中 + 高亮 + 两行浮层；`llmModelOptions` / `chatModelOptions` / `usableTextModels` 这几个 `{value,label,service}` 形状的目录直接改成 `SelectOption[]`（它们本来就是下拉选项）；
-    - **样式**：`.select-label-main` / `.select-label-sub` 从 `NewSessionPanel` 的 scoped 迁进组件的 scoped（`#label` 槽不 `Teleport`，scoped 够得着）；选项侧的全局类（`.entity-option-main / -title / -sub / -tag / -hit`）与 token 层的三条浮层覆盖一字不改；
-    - **测试**：新增 `tests/searchable-select.spec.ts`（次级说明参与过滤与高亮、触发器两词同排、找不到这一项时退回原值、chip 走分类轨、两行都不命中时无选项）；全量 `npx vitest run` 绿；
-    - **仍未接**：`features/proxies/ProxyEditDialog.vue` 的代理下拉（非 `filterable` 短列表，`.entity-option-sub` 的 `float` 单行形态目前只剩它一家在用，下一轮接手时可一并收掉那条 `float` 规则）。
-
-16. **工作区文件侧栏与助手弹窗的两个下拉接上 `SearchableSelect`，`mono` 拆成两档**：
-    - `features/files/FileSidebar.vue` 的**提交选择器**从自绘的原生 `<select>` + `<optgroup>` 换成 `SearchableSelect`：第一行 commit id（`shortHash`，`monoLabel`），第二行提交信息（`.entity-option-sub` 本就单行省略，超长自然截断，完整的提交信息与作者在选中后的 `GitCommitDetailBar` 里）；控件本体不再自绘（旧写法自带 `border / bg / text-xs / truncate / font-mono`），取 `size="small"` 与同一行的 24px 图标按钮对齐；`<optgroup label="最近提交">` 丢掉（除首项外全是提交，分组无信息），`SelectOption` 也不需要分组概念；档位测试侧从 `find('select.commit-select').setValue(…)` 改成 `pickOption(wrapper, 'commit-select', hash)`；
-    - **空值项的写死规则**：`el-select` 对空值只渲染 `placeholder`（库的 `hasModelValue` 走 `isEmptyValue`），所以「当前工作区变更（未提交）」与「跟随默认 / 未指定」这两类语义空值项，**placeholder 必须与这一项的文案一字不差**（`selectedCommit` / `defaultModelId` 的空串语义与 payload 完全不变）；
-    - `AssistantEditDialog.vue` 的**默认运行大模型**：原来把服务名拼进标题（`名称 (服务名)`）、模型 id 无处且不可搜，换成两行「模型名 / 服务名 · 模型 id」并因此拿到搜索与命中高亮（这个下拉原本连 `filterable` 都没开）；`usableModels` 目录换成 `usableModelOptions: SelectOption<number | ''>[]`；
-    - **`mono` 拆为 `monoLabel` / `monoSub`**：等宽字跟的是「标识符类语料」（commit hash / 分支名 / 路径 / 模型 id），但同一条语料在不同下拉里的主次关系相反——提交选择器的标识符在主标题、项目与工作树路径在次级说明，单一 `mono` 不够用（给分支下拉开 `mono` 其实是个空操作，那个下拉没有次级说明）；现在两档各自拉开，主标题标识符（commit hash / 分支）开 `monoLabel`，路径类次级说明开 `monoSub`；
-    - 新增 `file-sidebar-cache.spec.ts` 一例锁定提交选择器的两行排布与「两行都能搜」；两处 `find('.commit-select').setValue(…)` 全部换成 `tests/helpers/elSelect.ts` 的 `pickOption`。
-
-17. **`SearchableSelect` 新增 `labelOnly`（开关，默认 false）**：收起态只回显主标题，浮层里依旧是两行（选项本体与检索都不受影响）——给回显位置窄、而次级说明在「已选中」这件事上本身不带增量信息的场合用（典型如提交选择器只想留 commit id）；现有 16 个下拉均未开，默认行为与上一节一致。
-
-18. **组织中心的模型下拉收干成一份目录（`shared/utils/modelOptions.ts`）**：助手「默认运行大模型」定下的两行形状（第一行模型名、第二行服务名）推平到组织中心其余四处模型下拉——`EmployeeEditDialog`（运行模型）/ `TeamEditDialog`（调度大脑模型）/ `ChannelEditDialog`（渠道模型覆盖、Agent 运行模型）/ `ChannelChatDrawer`（抽屉底部那个原本连 `filterable` 都没有、也只有单行标题的 `el-select`）。
-    - **为什么收成纯函数而不是再写一个 composable**：五处需要的只是同一条 `services × models` 展开与同一套文案，响应式部分（`computed` + `modelsStore.services`）留在调用方，函数本身不进 store，才能直接拿来写断言；
-    - **不预填「目录第一条」**：助手 / 员工 / 团队的新建表单一律从空值起步，模型由人挑（三处都已有必填校验：助手为空串语义「跟随主力模型」，员工与团队靠 rule 拦住提交）；团队原本还挂了一个「模型目录一到手就补第一条」的 watch，员工原本在 `initForm()` 与切引擎时取 `opts[0]`，全部删掉——模型选错等于整个员工 / 整个团队跑在错误的推理能力上，不是可以替用户拍板的默认值；
-    - **两个取值口径**：`modelOptionsById`（落 `ModelDto.id`，助手 / 渠道 / 抽屉存的就是它）与 `modelOptionsByModelId`（落模型 id 字符串，员工 `model` / 团队 `orchestratorModel` 存的就是它）——口径是后端字段定的，不在前端强行统一；引擎自带的模型目录（`ModelInfo`，不是服务配置）用 `modelSelectOption(m.id, {name, modelId: m.id}, m.provider)` 拼同一种两行；
-    - **只改文案不改语义**：筛选仍是 `usable && supportsText`（`usable = service.enabled && model.enabled`，见 `internal/app/modelconfig/service.go`，所以原来员工 / 团队那份额外的 `if (!svc.enabled) continue` 是多余的，收干时一并消失）；payload 一字不动；
-    - **文案变化**：主标题不再拼服务名（助手）也不再拼模型 id（员工 / 团队），模型 id 在无名时退回主标题；服务名从「拼在标题里」移到次级说明，因此**也变成了可搜、可高亮的语料**；`no-data-text` 统一成「没有可用的对话模型」（原本三处写的是「治理模型」，但目录就是 `supportsText` 那一份）；
-    - **宽度**：抽屉里的模型选择从 220px 收到 §五 宽度行的「工具条固定 180px」一档（与项目设置的分支下拉同宽）；表单字段列里的模型下拉继续跟各弹窗既有的 `w-full max-w-md` 节奏（与旁边的提示词下拉同宽），不另开一档。
-    - **测试**：新增 `tests/organization-model-select.spec.ts`（五处共用的两行文案、次级说明参与匹配与高亮、无名退回模型 id、不支持文本的模型不进目录，以及助手落主键 / 员工与团队落模型 id 的取值口径）。
-
-**待办**：
-
-1. 其余模块（任务、终端、工作区）按页面逐个迁移，每页一个 PR，随页更新本节清单（设置模块已随第 10 条全量迁完；其中的 `BuiltinDataPanel` / `AgentUsagePanel` 被引擎页内嵌，更早随引擎中心迁完）；新页面直接按 §四 布局契约与「列表的三态」写（三段式主体 + `.list-page-*` 类名，空态用 `ListEmptyState`，列表带分页），不要再写页头计数芯片、把工具条塞进页头、散装筛选行与自绘空态；**但设置中心的页用 `settings-page.css` 的 `.settings-page-*` / `.settings-panel*`，不要套三段式**（见 §四 的画布例外）。
-2. 助手的预设头像仍是 emoji（源码里带 `taste-skill-ignore` 标记），与 v1「零 Emoji」相冲，且缺 emoji 字体的环境会显示成豆腐块；待办：换成 v1 的手绘 SVG 图标集，头像字段改存图标 key。
-3. 技术债登记：`features/settings/ProxySettings.vue` 为了复用 `ProxyEditDialog` 而 `import from '../proxies'`（设置页跨特性引用了代理特性里的编辑器），下一轮把这类跨特性共用的编辑器下沉到 `shared/components/`；原混放于 `features/engines/` 下的 Agent 配置与 MCP 管理面板已分别拆分归位至 `features/agents/` 与 `features/mcp/`。
-4. `UiSelectMenu` 在 `features/tasks/` 还剩三处（`TaskCreatePanel.vue` / `TaskManageDialog.vue` / `TasksSidebar.vue`）：它们仍是「选项数组 + 自绘浮层」的老契约，没有主副文本高亮；任务模块迁移时直接换成 `shared/components/SearchableSelect.vue`（见 §五 选型表与 §八 第 15 条），需要匹配次级说明的下拉不再另接 `filter-method`。
-5. 全平台只剩一枚裸原生 `<select>`：`features/projects/ProjectSettingsDialog.vue` 工作树创建区的「从最近提交选择…」（`.recent-commit-select`，选完回填到旁边的 Commit Hash 输入框）。它只是输入框的附属速选项、不是表单字段，换成 `SearchableSelect` 时要保留「选中即写回 `commitInput`」的写法，而不是 `v-model` 到业务字段。
+**浏览器目视验收**：每模块改动后必须在真实浏览器中验证 **浅色（light）/ 暖阳（warm）/ 极光（midnight）** 三档主题显示正常，并在 Type 01 与 Type 02/04 页面间来回切换实测 `.page-header` **0px 抖动**。
 
 ---
 
-*本规范由平台前端工程团队维护。新增界面、组件或调整主题时必须严格执行；改变本文任何一条契约，请同时更新本文与 `AGENTS.md` 摘要。*
+# 二、页面规范
+
+## 2.1 平台页面归纳总览
+
+全平台界面归纳为 **7 类标准页面模型（Type 01~07）**。其中 **Type 01~05 已由 [`docs/style-guide/frontend_style_guide_template.html`](../style-guide/frontend_style_guide_template.html) 完整覆盖（共 45 个视图与弹层），开发与改造必须以该模板为准**；Type 06（对话工作台）与 Type 07（终端与文件渲染器）暂未在模板中心建 Tab，遵循本文结构与治理约束。**严禁在 7 类之外自造第 8 类页面骨架。**
+
+### 整体归纳 ASCII 布局总览图
+
+```
+====================================================================================================
+【工作区外壳内（AppShell = 一级 Rail + 二级侧栏 + 主内容区，全站 100% 铺满 + 24px 左对齐基准线）】
+====================================================================================================
+
+  [Type 01 · 表格列表页]                  [Type 02 · 配置画布页]              [Type 04 · 任务工作流页]
+  ┌─────────────────────────┐             ┌─────────────────────────┐        ┌────────┬────────────────┐
+  │ .page-header (白底通栏)  │             │ .page-header [保存配置] │        │业务侧栏 │ .page-header   │
+  ├─────────────────────────┤             ├─────────────────────────┤        │(Zone A │ [标题][分类][态]│
+  │ .page-list-body (L0 灰) │             │ .page-tabs-bar (可选)   │        │ Zone B │ [立即执行][新建]│
+  │ ┌─.surface-card--flush─┐│             ├─────────────────────────┤        │ Zone C ├────────────────┤
+  │ │ .list-band-toolbar   ││             │ .page-scroll-body (L0)  │        │  卡片) │ .page-scroll-  │
+  │ ├──────────────────────┤│             │ ┌─.surface-card (L1 白)┐│        │        │  body (L0 灰)  │
+  │ │ el-table height=100% ││             │ │ .form-measure(880px) ││        │        │ [.meta-grid-4] │
+  │ │ (L2 表头 + #empty)   ││             │ │  .inset-switch-row(L2)││       │        │ ┌─执行历史表──┐ │
+  │ ├──────────────────────┤│             │ └──────────────────────┘│        │        │ │ el-table铺满│ │
+  │ │ .list-band-footer(L2)││             │ ┌─.surface-card (L1 白)┐│        │        │ └─────────────┘ │
+  │ └──────────────────────┘│             │ │ 内嵌表格(铺满不限880)││        │        │                │
+  └─────────────────────────┘             └─────────────────────────┘        └────────┴────────────────┘
+
+  [Type 06 · 对话与工作区页]              [Type 07 · 终端与文件渲染器]
+  ┌────────┬──────────────────┬─────────┐ ┌─────────────────────────┐
+  │项目/会话│ SessionTabs 顶栏 │ 右侧坞  │ │ 宿主：Dock Tab / Drawer │
+  │树侧栏  ├──────────────────┤ 预览与  │ │  / 独立悬浮 Modal        │
+  │        │ 消息流(rendering)│ 文件树  │ ├─────────────────────────┤
+  │        ├──────────────────┤ 面板    │ │ Monaco / Diff / Xterm / │
+  │        │ Composer 输入区  │         │ │ Markdown / PlantUML画布 │
+  └────────┴──────────────────┴─────────┘ └─────────────────────────┘
+
+====================================================================================================
+【脱离主文档流 / 脱离工作区外壳】
+====================================================================================================
+
+  [Type 03 · 弹窗 / 表单 / 抽屉 / 确认框]                [Type 05 · 独立聚焦页（唯一居中场景）]
+  ┌─────────────────────────┐  ┌─────────────┐           ┌───────────────────────────────┐
+  │ el-dialog (480/640/720) │  │ el-drawer   │           │ .focused-stage (L0 灰底居中)  │
+  │  Head + [#head-extra]   │  │ (520px单列) │           │  ┌─ .focused-card (400/512) ─┐ │
+  │  Body (独立滚动)        │  ├─────────────┤           │  │ .focused-card-head (L2灰) │ │
+  │  Foot (L2: 取消 + 保存) │  │ ElMessageBox│           │  │ .focused-card-body (L1白) │ │
+  └─────────────────────────┘  │ (440px)     │           │  └───────────────────────────┘ │
+                               └─────────────┘           └───────────────────────────────┘
+```
+
+### 页面分类索引表
+
+| 类型编号 | 页面类型 | 覆盖范围 | 模板中心权威链接（以模板为准） |
+|---|---|---|---|
+| **Type 01** | 表格列表页（含主从变体） | 组织中心 6 页（提示词/助手/员工/团队/渠道/记忆库）+ `ModelServiceView`（7 页） | [`1·表格列表`](../style-guide/frontend_style_guide_template.html#L2142) |
+| **Type 02** | 配置画布与多标签设置页 | 设置 4 页（外观/代理/连接/终端）+ MCP + Agent（多签）+ 引擎 3 页（9 页） | [`2·配置画布`](../style-guide/frontend_style_guide_template.html#L2230) |
+| **Type 03** | 弹窗、表单与抽屉 | `EntityFormDialog`（12+ 个）+ 只读/工具 `el-dialog` + `el-drawer` + `ElMessageBox`（24 个） | [`3·弹窗与表单`](../style-guide/frontend_style_guide_template.html#L2357) |
+| **Type 04** | 任务详情与工作流页 | `TasksView` / `TaskDetailView` / `TaskCreatePanel`（3 页） | [`4·任务工作流`](../style-guide/frontend_style_guide_template.html#L2472) |
+| **Type 05** | 独立聚焦页 | `LoginView` / `EmptyWorkspace`（2 页） | [`5·独立聚焦`](../style-guide/frontend_style_guide_template.html#L2497) |
+| **Type 06** | 会话与工作区对话页 | `SessionChatPanel` / `NewSessionPanel` / `CollabSessionChatView` / `QuickAssistantPanel` | 模板待补（按 §2.7 与 §3 规范执行） |
+| **Type 07** | 终端与文件渲染页 | `ProjectTerminalModal` / `XtermView` / `CodeView` / `DiffViewer` / Artifact 预览 | 模板待补（按 §2.8 与 §3 规范执行） |
+
+---
+
+## 2.2 Type 01 · 表格列表页（含主从变体）
+
+- **模板中心权威链接**：[`docs/style-guide/frontend_style_guide_template.html` → 顶栏「1·表格列表」](../style-guide/frontend_style_guide_template.html#L2142)（含「标准单列表 / 主从实体列表」侧栏切换、数据态/加载/筛选空态/无数据态四态切换与 Vue 源码片段）。
+- **覆盖页面**：组织中心 6 页（`OrgPromptsView`、`AssistantListView`、`EmployeeListView`、`TeamListView`、`ChannelListView`、`MemoryListView`）+ 模型服务主从子列表 `ModelServiceView`。
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ .page-header  白底 · 1px 底边线 · padding: 14px 24px                 │
+│   [标题 20px/600] [状态徽章?(主从变体)]     .page-header-actions(留空?) │
+│   .page-subtitle 12px 一句话职责                                      │
+╞══════════════════════════════════════════════════════════════════════╡
+│ .page-list-body  L0 灰底（--color-bg） · padding: 12px 24px           │
+│  ┌─ .surface-card--flush  L1 白卡（1px 边框 · 3px 圆角 · 0 阴影）────┐ │
+│  │ .list-band-toolbar  10px 14px · 1px 底边线                       │ │
+│  │   [+ 新建(主按钮)] [其他动作?]       [枚举▾120px][关键词150px][搜索][重置]│
+│  ├──────────────────────────────────────────────────────────────────┤ │
+│  │ .list-band-table   el-table height="100%" 接管中间自适应高度       │ │
+│  │   表头：L2 浅灰 · 11px/600 · 列间 border-strong（末列不画）        │ │
+│  │   数据行：12px · 行间 1px border · 单元格不画竖线 · chip 16px高     │ │
+│  │   #empty → ListEmptyState（loading骨架 / filtered / empty 三态）   │ │
+│  ├──────────────────────────────────────────────────────────────────┤ │
+│  │ .list-band-footer  L2 浅灰衬底 · 8px 14px · 1px 顶发丝线          │ │
+│  │   el-pagination size="small" background (total,sizes,prev,pager,next)│
+│  └──────────────────────────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+**页面规范说明**：
+1. **高度链与滚动锁定**：`main` → `.page-list-body` → `.surface-card--flush` → `.list-band-table` 每层必须 `flex: 1 1 auto; min-height: 0;`，由 `<el-table height="100%">` 接管滚动。工具条与底部分页永远固定在视口内。
+2. **页头差异契约**：标准单列表（组织中心 6 页）`.page-header-actions` **右侧留空**，计数放进枚举下拉「`全部 (N)`」中、不放页头徽章；**主从变体**（`ModelServiceView`）允许在 `.page-title-row` 右置状态徽章，并在 `.page-header-actions` 放父级服务操作（如「测试连接」「编辑服务」）。
+3. **工具条布局与紧凑度**：由 `ListToolbar.vue` 承载。左侧 `#actions` 放全局动作（`+ 新建` 为 `el-button type="primary"`）；右侧 `#filters` 为 `<form>` 表单，顺序固定为「枚举 `el-select`（`.list-page-filter` 宽 120px）→ 关键词 `el-input`（宽 150px）→ 搜索（primary）→ 重置」，控件间距 `4px`，全部使用 default `28px`（不写 `size`）。
+4. **过滤生效与分页复位**：枚举下拉变更即时过滤；关键词输入为草稿态，点击搜索 / 按 Enter 提交生效；点击 ✕ 清空视作提交空关键词；点击重置回全量。**任意筛选条件变化必须将页码重置为第 1 页**，总数变小时钳制当前页。
+5. **三态空态与行内交互**：`#empty` 插槽统一用 `ListEmptyState`（`loading` 贴顶 34px 行形骨架 / `filtered` 复述条件并提供重置 / `empty` 展示与导航同枚矢量图标 + 一句话 + 主动新建钮）。行内操作使用 `el-button link size="small"`，状态开关使用 `el-switch`，删除确认走 `ElMessageBox.confirm`（danger），失败提示走单次 `ElMessage`（不挂错误横幅）。
+
+---
+
+## 2.3 Type 02 · 配置画布与多标签设置页
+
+- **模板中心权威链接**：[`docs/style-guide/frontend_style_guide_template.html` → 顶栏「2·配置画布」](../style-guide/frontend_style_guide_template.html#L2230)（含贴边 `el-tabs`、L1 分区卡、L2 开关行、`.form-measure` 880px 表单、全宽内嵌表格、配额条与诊断 `<pre>` 块演示）。
+- **覆盖页面**：设置 4 页（外观/代理/连接/终端）+ MCP 4 页（网关/同步/内置/外部）+ Agent 配置（多标签）+ 引擎 3 页（助手/会话/协同）。
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ .page-header  白底通栏 · padding: 14px 24px（与 Type 01 坐标 0px 抖动）│
+│   [标题 20px/600]                    .page-header-actions [保存全部配置]│
+├──────────────────────────────────────────────────────────────────────┤
+│ .page-tabs-bar（多标签时贴边白底 · padding: 0 24px · 1px 底边线）      │
+│   [● 外观与通用配置]  [● Agent 后端与诊断]    激活态 = 2px accent 下划线 │
+╞══════════════════════════════════════════════════════════════════════╡
+│ .page-scroll-body  L0 灰底滚动画布 · padding: 16px 24px 48px · gap 16px│
+│  ┌─ .surface-card  L1 白卡（padding: 16px 18px）─────────────────────┐ │
+│  │ .surface-card-head：标题 13px/600 + desc 11px      [分区动作钮?]  │ │
+│  │  ┌─ .form-measure（max-width: 880px 左对齐）───────────────────┐  │ │
+│  │  │ .option-card-grid（主题/字号/渲染引擎等互斥卡片）           │  │ │
+│  │  │ .inset-switch-row（L2 浅灰衬底，左说明右 el-switch）       │  │ │
+│  │  │ .entity-grid-2（el-form label=top，#prefix .path-affix）   │  │ │
+│  │  └────────────────────────────────────────────────────────────┘  │ │
+│  └──────────────────────────────────────────────────────────────────┘ │
+│  ┌─ .surface-card  内嵌表格分区（★ 不套 .form-measure！）─────────────┐ │
+│  │ .surface-card-head：标题 + 说明                   [新增代理]       │ │
+│  │ el-table 自然高度（不写 height="100%"、不分页，直接铺满可用宽度）   │ │
+│  └──────────────────────────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+**页面规范说明**：
+1. **彻底废止居中画布例外**：配置页直接铺满工作区主区，与 Type 01 共用同一个 `.page-header` 与 `24px` 左对齐基准线（现存 `SettingsView.vue` 的 `1080px` 居中画布与 `settings-page.css` 属过渡实现，按 §1.7 待办迁入 `.page-scroll-body`）。
+2. **表单限宽、表格铺满**：表单/开关/选项卡区域在 `.surface-card` 内包裹 `.form-measure`（`max-width: 880px`，左对齐）；内嵌 `el-table` 分区**不套 `.form-measure`**，也不分页、不写 `height="100%"`，以自然高度铺满卡片宽度，确保长路径与地址完整展示。
+3. **L1/L2 嵌套规范**：分区卡固定为 L1 纯白 `.surface-card`，内部开关行（`.inset-switch-row`）、互斥选项卡片（`.option-card-item`）、诊断代码框（`.code-pre`）退为 L2 浅灰（`--color-surface-muted`），绝不反转为灰卡包白行。
+4. **多标签、提示与诊断**：多标签统一用贴边 `.page-tabs-bar`（可配 6px `.status-dot-sm`）；全局保存动作放在 `.page-header-actions`；仅持久阅读的前置环境提示可用 `el-alert`，操作错误仍走 `ElMessage`；配额展示使用 `.step-gauge-track / .step-gauge-fill`，诊断输出使用等宽 `<pre>` 块（`BackendDiagnostics`）。
+
+---
+
+## 2.4 Type 03 · 弹窗、表单与抽屉
+
+- **模板中心权威链接**：[`docs/style-guide/frontend_style_guide_template.html` → 顶栏「3·弹窗与表单」](../style-guide/frontend_style_guide_template.html#L2357)（含 4 种弹层实时可点击演示 + 表单排版校验演示 + `EntityFormDialog` Vue 源码）。
+- **覆盖范围**：12+ `EntityFormDialog` 实体编辑弹窗 + 只读/工具弹窗（Schema 查看、扫码登录、目录选择器）+ `el-drawer` 侧滑面板（如 `ChannelChatDrawer`）+ `ElMessageBox.confirm` 确认框（共 24 个弹层）。
+
+```
+ 居中模态弹窗 .el-dialog（全局 alignCenter）            侧滑抽屉 .el-drawer（520px）
+┌──────────────────────────────────────────┐        ┌──────────────────────────┐
+│ .el-dialog__header (14px 18px)           │        │ 头部：标题+副题   [关闭]  │
+│  .entity-dialog-head                     │        ├──────────────────────────┤
+│   标题14/600 + [.entity-id-chip #101]    │        │ body 独立滚动            │
+│   subtitle 11px           [#head-extra]  │        │  入站 L2 块 / 回复 L1 卡 │
+╞══════════════════════════════════════════╡        ├──────────────────────────┤
+│ .el-dialog__body (flex: 1 自滚)           │        │ 底栏：L2 固定工具条      │
+│  .entity-grid-2（两列等宽 · 窄屏折一列）   │        └──────────────────────────┘
+│   el-form label-position="top" + rules   │
+│   SearchableSelect / el-segmented        │        破坏确认 ElMessageBox.confirm
+│  .entity-form-section（01/02/03 hairline）│        ┌──────────────────────────┐
+│   .inset-switch-row / .entity-switch-list│        │ 440px · 标题 + 确认正文  │
+│   .entity-swatches / 可折叠预览           │        │ [取消]  [确认删除](danger)│
+╞══════════════════════════════════════════╡        └──────────────────────────┘
+│ .el-dialog__footer (L2 浅灰 · 12px 18px)  │  弹窗宽度只许三档：480 / 640 / 720
+│                      [取消]  [保存](主)   │  max-height: calc(100vh - 48px)
+└──────────────────────────────────────────┘  头部与底栏永远固定不随内容滚出视口
+```
+
+**页面规范说明**：
+1. **宽度三档与溢出锁定**：`el-dialog` 宽度严格限定 **`480`（窄单字段） / `640`（标准实体表单默认） / `720`（复杂多分区如团队编排）** 三档；`ElMessageBox` 固定 `440px`、`el-drawer` 固定 `520px` 单列（注：模板演示中工具弹窗曾写 `560px`，正式代码一律归入 480/640/720 三档）。所有弹窗垂直居中由 `App.vue` 全局注入，最大高度 `calc(100vh - 48px)`，仅 body 内部滚动。
+2. **底栏与头部职责分离**：新建/编辑实体弹窗统一使用 `EntityFormDialog.vue`，底栏固定在 L2 浅灰衬底上且**仅放「取消」和「保存」两个纯文字按钮**（不带图标，间距由库 `margin-left: 12px` 控制，`.entity-dialog-actions` 不额外叠加 `gap`）。「测试连接」「浏览目录」等辅助动作**强制放 `#head-extra` 槽**。只读/工具型弹窗走裸 `el-dialog`（底栏单「关闭」按钮）。
+3. **表单排版与行内校验**：统一走 `entity-editor.css` 骨架（`.entity-grid-2` 两列栅格 + `.entity-col-span-2` 通栏字段 + `.entity-form-section` 带 `01/02/03` 编号与 hairline 分隔）。校验走 `el-form + rules` 行内 `prop` 红字，禁止在顶部堆砌错误字符串；提交结果只报一次 `ElMessage`。
+
+---
+
+## 2.5 Type 04 · 任务详情与工作流页
+
+- **模板中心权威链接**：[`docs/style-guide/frontend_style_guide_template.html` → 顶栏「4·任务工作流」](../style-guide/frontend_style_guide_template.html#L2472)（支持侧栏选任务看详情、点击「+ 新建任务」切创建态，含 Vue 源码片段）。
+- **覆盖页面**：`TasksView`、`TaskDetailView`、`TaskCreatePanel`（含 `TasksSidebar`）。
+
+```
+┌────┬──────────────┬──────────────────────────────────────────────────┐
+│rail│ .sidebar-    │ .page-header  白底通栏（与 Type 01/02 完全同位）  │
+│    │  panel       │  [任务标题 20px/600][分类chip·flow][状态chip·type] │
+│    │ ┌──────────┐ │               .page-header-actions [立即执行][新建]│
+│    │ │+ 新建任务 │ │  .page-subtitle 一句话职责                        │
+│    │ ├──────────┤ ╞══════════════════════════════════════════════════╡
+│    │ │筛选任务…  │ │ .page-scroll-body  L0 灰底全宽滚动                │
+│    │ ├──────────┤ │  .meta-grid-4：4 枚 L1 .surface-card 元数据卡     │
+│    │ │▌任务卡 1  │ │   (目标项目 / 执行引擎 / Cron 调度 / 最近运行·耗时) │
+│    │ │ 标题+状态 │ │  ┌─ .surface-card  执行历史记录 ───────────────┐ │
+│    │ │ meta mono│ │  │ el-table 自然高度铺满 · 等宽批次/时间/耗时列 │ │
+│    │ │  ←2px    │ │  └─────────────────────────────────────────────┘ │
+│    │ │  accent  │ │  （新建任务态：单张 .surface-card + .form-measure）│
+└────┴──────────────┴──────────────────────────────────────────────────┘
+```
+
+**页面规范说明**：
+1. **业务侧栏统一密度**：`TasksSidebar` 采用 `sidebar.css` 三段式：Zone A `+ 新建任务`（`el-button size="small" type="primary"`）、Zone B 搜索框（`el-input size="small"`）、Zone C `.sidebar-card` 双行卡片（标题 + 右侧状态 `el-tag`、底部 `project · cron` 等宽 meta），激活态左缘 `2px` accent。
+2. **共享 `.page-header`（废除旧独立标题卡）**：任务标题不再放进正文卡片内、徽章不再压在标题上方；标题、分类 chip（`.entity-chip--flow`）与状态 chip（`el-tag :type`）同行置于 `.page-title-row`，主动作（「立即执行」「新建任务」或创建态的「返回详情」）放 `.page-header-actions`。
+3. **详情态与创建态结构**：详情态在 `.page-scroll-body` 中先排 `.meta-grid-4`（4 枚 L1 卡片，`meta-label 11px` + `meta-val 13px/500 font-mono`），下方 L1 卡片承载全宽执行历史 `el-table`；创建态在单张 L1 `.surface-card` 内使用 `.form-measure`（880px）+ `.entity-grid-2` 排布标题、`CronBuilder`、`SearchableSelect`（关联项目/执行模型），右下方放「取消 / 创建任务」。
+
+---
+
+## 2.6 Type 05 · 独立聚焦页（登录 / 工作台空态）
+
+- **模板中心权威链接**：[`docs/style-guide/frontend_style_guide_template.html` → 顶栏「5·独立聚焦」](../style-guide/frontend_style_guide_template.html#L2497)（支持切换登录认证页 / 工作台空态两种演示及 Vue 源码）。
+- **覆盖页面**：`LoginView`、`EmptyWorkspace`（全站仅有的两个居中场景）。
+
+```
+           .focused-stage  L0 灰底（--color-bg）全屏垂直水平居中
+    ┌────────────────────────────────────────────────────────────┐
+    │ .focused-card（登录 400px）/ .focused-card--wide（空态 512px）│
+    │ ┌────────────────────────────────────────────────────────┐ │
+    │ │ .focused-card-head  L2 浅灰衬底 · 1px 底边线            │ │
+    │ │  登录：34px 矢量图标块 + 标题 14/600 + 副题 12px        │ │
+    │ │  空态：工程工作台标题 12/500 + [就绪 el-tag--success]    │ │
+    │ ├────────────────────────────────────────────────────────┤ │
+    │ │ .focused-card-body  L1 白底 · padding: 20px 24px 22px  │ │
+    │ │  登录：el-form label=top + size="large"(32px) 输入与按钮 │ │
+    │ │  空态：标题 20/600 + 副题 + 主/次导航按钮组              │ │
+    │ └────────────────────────────────────────────────────────┘ │
+    └────────────────────────────────────────────────────────────┘
+```
+
+**页面规范说明**：仅脱离工作台外壳（或工作台尚未打开任何对象）的这两个页面允许单卡居中；卡片维持 **3px 微圆角、1px 边框、零静止阴影**；`LoginView` 是全平台唯一允许使用 `size="large"`（32px）输入控件与通栏主按钮的表单；工作区内的任何业务页不得套用居中单卡。
+
+---
+
+## 2.7 Type 06 · 对话与工作区协同页（模板待补 · 按现行架构约束）
+
+- **覆盖页面**：`SessionChatPanel`（单 Agent 会话）、`NewSessionPanel`（新建会话）、`CollabSessionChatView`（团队协同会话）、`QuickAssistantPanel`（480×600 快捷助手悬浮弹窗）。
+
+```
+┌────┬────────────┬───────────────────────────────┬──────────────────────────┐
+│rail│ 项目/会话   │ SessionTabs（顶栏卡片 Tab 条） │ WorkspaceDockPanel       │
+│    │ 树侧栏     ├───────────────────────────────┤  [变更/提交] [文件Preview]│
+│    │            │ .page-header（精简会话标题+删）├──────────────────────────┤
+│    │ ProjectTree│ ╞═════════════════════════════╡ FileViewer / CodeView /  │
+│    │ +          │  主对话流 (rendering/)         │ DiffViewer / Artifact    │
+│    │ SessionItem│  · 用户气泡（≤10行折叠）       ├──────────────────────────┤
+│    │ (BOT徽标/  │  · 助手无边框 Markdown 答复    │ WorkspaceFileTreePanel   │
+│    │  worktree) │  · 折叠 .step-group 步骤组     │ （Ctrl+\ 独立开关文件树） │
+│    │            │  · 问答/权限交互卡片           │  树行操作收进 ContextMenu │
+│    │            ├───────────────────────────────┤                          │
+│    │            │ Composer 输入区（固定底部）     │                          │
+│    │            │  模型/权限/提示词/批注/发送     │                          │
+└────┴────────────┴───────────────────────────────┴──────────────────────────┘
+```
+
+**页面规范说明**：
+1. **顶栏与工作区联动**：会话顶栏与右侧预览 Tab 共用 `WorkbenchTabStrip`（`shared/styles/workbench-tabs.css`，顶部 2px accent 激活线）。右侧工作区总宽锁定并支持拖拽，收折与切换不引起主对话区宽度跳动。
+2. **对话流与输入区约束**：主对话流由 `features/chat/rendering/` 自治，仅呈现用户气泡、助手 Markdown、默认折叠的思考/工具步骤组（`.step-group`）与交互确认卡片；`NewSessionPanel` 的关联项目/工作树/协同团队/提示词四个下拉统一使用 `SearchableSelect`；快捷助手收敛为 480×600 可拖拽浮窗，不设独立一级菜单。
+3. **跨层一致性**：页头、侧栏、弹层（项目设置/项目管理/快速搜索 `QuickFileSearchDialog`）与 `ContextMenu` 仍必须遵守 §1 整体规范与 §3 组件规范，不得引入第二套按钮或阴影样式。
+
+---
+
+## 2.8 Type 07 · 终端与文件渲染页（模板待补 · 按现行架构约束）
+
+- **覆盖页面/视图**：`ProjectTerminalModal` + `XtermView`（Web 终端多标签悬浮窗）、`CodeView`（Monaco 编辑与批注）、`DiffViewer`（Monaco Diff）、`MarkdownArtifactView` / `PlantumlArtifactView` / `HtmlArtifactView` / `ArtifactImageView`。
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│ 外壳容器：WorkspaceDockPanel Tab / el-dialog / el-drawer / 悬浮窗         │
+│  [文件名 / 路径 / 分支 / 外部只读徽标 / 未保存 chip]       [切换/下载/关闭]│
+╞═════════════════════════════════════════════════════════════════════════╡
+│ 渲染器核心画布（flex: 1 1 auto; min-height: 0）                          │
+│  · CodeView / DiffViewer：主题跟随 presets，Ctrl+S 保存 / Ctrl+F / Ctrl+G│
+│  · XtermView：深色终端画布，划选即复制 / 右键粘贴，Alt+` 显隐            │
+│  · Markdown / PlantUML / Mermaid：.markdown-body + 独立卡片容器隔离      │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+**页面规范说明**：外壳统一遵循 Type 03 或工作区面板的边框、L1/L2 表面、按钮密度与 `ContextMenu` 契约；核心代码/终端画布由渲染引擎（Monaco / xterm.js）接管并跟随主题变量切换明暗配色（禁止在视图模板中写死 `#121316` 类硬编码黑底）。
+
+---
+
+# 三、组件规范
+
+> 总原则：**控件一律来自 Element Plus**（模板 `<el-*>` 由解析器自动引入、不手写 import；函数式 API 显式 import）；**同一行内禁止混用不同高度档位**；**皮肤只来自平台 Token**，业务组件 `<style>` 严禁写 `--el-*` / `.el-*` / hex 色值。
+
+## 3.1 布局与容器骨架组件
+
+| 组件 / 类名 | 适用场景 | 怎么使用 | 大小与间距定档 |
+|---|---|---|---|
+| `.page-header` | 所有工作区页面顶部（Type 01/02/04/06） | 白底通栏置于 `main` 首行，左 `.page-header-left`（`.page-title-row` + `.page-subtitle`），右 `.page-header-actions` | `padding: 14px 24px`；标题 `--text-size-20` / 600，副题 `--text-size-12`；动作按钮 gap `8px` |
+| `.page-tabs-bar` | 多标签配置页紧贴页头下方（Type 02） | 包裹 `el-tabs`（可带 6px `.status-dot-sm` 状态点），激活项底部 2px accent 线 | `padding: 0 24px`，白底 + 1px 底边线 |
+| `.page-list-body` / `.surface-card--flush` | Type 01 表格列表主体 | L0 灰底包裹无内边距白卡，内部严格分 `.list-band-toolbar` / `.list-band-table` / `.list-band-footer` | `.page-list-body` `padding: 12px 24px`；工具条 `10px 14px`；底栏 `8px 14px` |
+| `.page-scroll-body` / `.surface-card` | Type 02/04 滚动画布与分区卡 | L0 灰底纵向滚动容器，内置多张 L1 白卡；卡片头部用 `.surface-card-head`（标题 13/600 + desc 11px + 可选右侧动作） | 画布 `padding: 16px 24px 48px`，`gap: 16px`；白卡 `padding: 16px 18px`，圆角 `3px` |
+| `.form-measure` | 全宽 L1 白卡内的表单与开关区 | 包裹表单防止超宽屏拉扁；**禁止包裹内嵌 `el-table`** | `max-width: 880px; width: 100%`，左对齐 |
+| `.inset-switch-row` | L1 白卡或弹窗内的独立开关行 | 浅灰 L2 衬底，左放 `.inset-switch-title` + `.inset-switch-desc`，右放 `el-switch` | `padding: 10px 14px`，title 12/500，desc 11px muted |
+| `.meta-grid-4` / `.option-card-grid` | Type 04 元数据卡行 / Type 02 选项卡片组 | CSS Grid 均分多张小卡；960px 以下折为 2 列 | `gap: 12px`（4 列）或 `10px`（3 列）；元数据卡内边距 `12px 14px` |
+
+## 3.2 导航与侧栏组件
+
+| 组件 / 类名 | 适用场景 | 怎么使用 | 大小与激活定档 |
+|---|---|---|---|
+| `CategoryRail.vue` | 全局最左侧一级菜单 | 路由链接分组（顶部业务域 + 分隔线 + 底部系统域），零 Emoji 细线 SVG | 宽 `48px`（模板示意 `50px`）；词标 10–11px；激活态左缘 accent 标尺 |
+| `el-menu` | 纯导航二级侧栏（组织/引擎/Agent/MCP/模型/设置） | `:router="true"` 绑定路由，`el-menu-item` 展示导航文案（可选 `entity-row` 钩子放开多行实体卡） | 顶级行高 `46px`、子级 `34px`；激活态左缘 `2px` accent（`box-shadow: inset`） |
+| `sidebar.css`（`.sidebar-panel`） | 业务对象索引侧栏（项目/任务/对话） | Zone A（`.sidebar-actions`）+ Zone B（`.sidebar-search-bar`）+ Zone C（`.sidebar-list-container` + `.sidebar-card`） | 侧栏默认 `272px`（模板 `224px`）；Zone A/B 控件目标 `size="small"`（24px）；卡片激活左缘 `2px` accent |
+| `WorkbenchTabStrip` | 会话顶部 Tab / 右侧工作区预览 Tab | 共享 `workbench-tabs.css`，支持滚轮横滑与尾部固定动作 | 卡片 Tab 顶部 `2px` accent 激活指示条 |
+
+## 3.3 按钮与交互动作组件
+
+| 组件 | 适用场景 | 怎么使用 | 大小定档 |
+|---|---|---|---|
+| `el-button`（实心/常规） | 全局新建、页面保存、表单提交、重置 | 主动作 `type="primary"`；破坏动作 `type="danger"`；图标走 `:icon`（`@element-plus/icons-vue`）；弹窗底栏按钮不带图标 | **工具条与弹窗表单用 default `28px`（不写 `size`）**；侧栏顶栏用 `size="small"`（24px）；Type 05 登录用 `size="large"`（32px） |
+| `el-button`（`link` / `text`） | 表格行内操作（编辑/删除/查看）、折叠展开链接 | 必须显式写 `link` + `size="small"`，相邻按钮间距由 token 层清零后由容器控制 | 高度 `24px` 命中区、字号 `11px`、零 hover 位移 |
+| `EngineStepControl` | 引擎步数上限配置 | 封装 `el-input-number` + `el-segmented`（`10 / 25 / 50 / -1`）+ `.step-gauge-track` 进度量规 | 控件统一 default `28px`；量规轨道高 `6px` 全圆角 |
+
+## 3.4 表单、输入与选择器组件
+
+| 组件 | 适用场景 | 怎么使用 | 大小定档 |
+|---|---|---|---|
+| `el-form` + `el-form-item` | 所有表单（弹窗与配置画布） | `label-position="top"` + `:rules` + `prop` 行内红字校验；提交失败只提示行内错误或单次 `ElMessage` | label 高度由 token 层桥接为 `28px` / `12px` / `500` |
+| `el-input` / `el-input-number` | 单行文本、密码、数字、多行文本（`type="textarea"`） | **禁止自绘 `<input>`**；前缀（如 `/proxy/`）走 `#prefix` / `#suffix` 槽 + `.path-affix`（**禁写 `prefix` prop**）；标识符输入加 `.entity-mono-input` | 工具条关键词框 `.toolbar-keyword` 宽 `150px`、高 `28px`；侧栏检索 `size="small"` `24px`；登录页 `size="large"` `32px` |
+| `.entity-bare-input` / `.entity-fill-textarea` | 文档标题式输入 / 铺满正文文本域 | 平台钩子类，外框覆盖留在 token 层；`bare` 仅 hover/focus 显边框 | 继承对应表单尺寸档 |
+| `el-select` | 短枚举单选（无副文本，如列表分类筛选） | 保持库单行选项；列表工具条枚举框加 `.list-page-filter`；**随数据增长的选项禁止用 `el-segmented`** | 工具条筛选 `.list-page-filter` 宽 `120px`；独立短下拉 `180px`；表单列内 `w-full`；高 `28px`、字号 `12px` |
+| **`SearchableSelect.vue`** | 需展示「主标题 + 次级说明」或命中高亮的单选下拉（模型/项目/工作树/团队/提示词） | **唯一合规实现（禁页面手搭 `:filter-method` + `#label`）**：传入 `options: SelectOption[]`（`{value,label,sub?,tag?,kind?}`），支持 `monoLabel` / `monoSub` / `labelOnly`，其余属性透传 `el-select`。空值占位词必须与语义空项一字不差。模型目录统一调用 `shared/utils/modelOptions.ts`（`modelOptionsById` / `modelOptionsByModelId` / `modelSelectOption`），**禁止预填目录第一条** | 触发器高 `28px`（支持 `size` 透传）；内置 `fit-input-width`（浮层严格等于触发器宽）；`popper-class="entity-option-popper"` 展开两行选项 |
+| `el-segmented` | 弹窗或配置区 2~4 项固定互斥切换（如提示词来源、步数档位） | **禁止用于动态列表筛选**；外框与滑块圆角走 token 层同心公式 | default `28px`（`12px` 字），small `24px`（`11px` 字） |
+| `el-radio-group` + `.option-card` | 成块互斥配置项（主题、字号、本地 Shell、渲染引擎） | `el-radio` 挂 `.option-card` 由 token 层桥接描边与选中态，页面禁写 `.el-radio__label` | 卡片内边距 `10px 12px`、圆角 `3px` |
+| `el-switch` | 布尔启用/停用（行内表列、`.inset-switch-row`、`.entity-switch-list`） | 与服务端切换绑定时配合防抖/loading 或乐观反馈 | 库标准紧凑比例（约 30×16px 视觉档） |
+| `el-checkbox-group` / `McpServerChecklist` | 多选勾选（团队成员编制 / MCP 服务勾选） | 团队成员用 `el-checkbox` 卡片网格勾选并回显主面板；MCP 开关清单复用 `McpServerChecklist.vue` | 随栅格列宽自适应 |
+| `CronBuilder.vue` / `.entity-swatches` / `el-date-picker` | Cron 调度 / 6 色标识点 / 日期时间 | Cron 统一复用 `CronBuilder`；6 色标识点走 `.entity-swatches`；日期时间直接用 `el-date-picker / el-time-picker` | 表单栅格内 `w-full`、高 `28px` |
+
+## 3.5 数据表格、工具条、分页与空态/骨架组件
+
+| 组件 | 适用场景 | 怎么使用 | 大小与排版定档 |
+|---|---|---|---|
+| `el-table` | Type 01 主体列表；Type 02/04 内嵌表格 | Type 01 必写 `height="100%"`；Type 02/04 用自然高度不分页；操作列 `fixed="right"`；长文本列开启 `show-overflow-tooltip`；数字/ID/时间列加 `font-mono` | 行高约 `33px`（cell `5px/7px` padding）；表头 L2 浅灰 `11px/600` + 列间 `border-strong`（末列无右线）；数据行 `12px` 仅画横线 |
+| `ListToolbar.vue` | Type 01 列表页顶部工具条 | `#actions` 放左动作，`#filters` 放右筛选框（枚举在前），组件内置搜索/重置按钮与 `<form>` 回车提交 | 内边距 `10px 14px`；筛选控件间距 `4px`；全部控件 `28px` |
+| `el-pagination` | Type 01 列表底栏 `.list-band-footer` | **必写 `size="small"` + `background`**，`layout="total, sizes, prev, pager, next"`，`:page-sizes="[10, 20, 50]"`（不配 jumper） | 页码方块 `24px`、整条统一 `12px` 等宽数字、当前页实心主色 |
+| `ListEmptyState.vue` | 表格 `#empty` 插槽三态展示 | 通过 `:state="'loading' \| 'filtered' \| 'empty'"` 驱动：loading 贴顶 34px 行形骨架、filtered 给重置退路、empty 给同源矢量图标与新建钮 | 行骨架每行高 `34px`（与表格行高一致）；空态矢量框 `34×34px` |
+| `el-empty` / `el-skeleton` | 非表格域大空态或局部骨架 | 常规空态用 `el-empty`；工作台主空态用 Type 05；骨架使用 `--el-fill-color-light` 无炫光脉冲 | 按所属容器居中或撑满 |
+
+## 3.6 状态标签与图标组件
+
+| 组件 / 规范 | 适用场景 | 怎么使用 | 大小定档 |
+|---|---|---|---|
+| `el-tag` **分类轨** | 同一列中无好坏之分的互斥枚举（角色/流程、目录/反代、local/remote、key/password、cap-text/image/tools、LLM/Embedding、scope/category、stdio/http、wechat/assistant/agent） | `class="entity-chip entity-chip--<值>"`，**严禁同时传 `type`**；新枚举值只在 `shared/styles/entity-chip.css` 加一行 `--chip-hue: var(--cat-hue-N)` | **全平台唯一一档**：高 `16px`（含 1px 描边）、字号 `11px`、内边距 `0 4px`、行高 `14px`（与 12px 正文行盒对齐）；下拉浮层内的 chip 挂 `.entity-option-tag` |
+| `el-tag` **状态轨** | 表达好坏/生命周期状态（启用/成功/执行中/警告/异常/失败） | 使用 `:type="'success' \| 'warning' \| 'danger' \| 'info' \| 'primary'"`，跟随主题语义色 | 同上（高 `16px` / `11px` / `0 4px`） |
+| **图标系统** | 所有按钮、菜单、空态、工具条与状态指示 | 优先 `@element-plus/icons-vue`；缺失业务符号使用 1.5–1.8px 细线矢量 SVG；空态图标必须与所属一级/二级菜单图标同枚；**严禁 Emoji** | 按钮内图标跟随按钮字号；Rail 图标 `18px`；侧栏微按钮 `18×18px` |
+
+## 3.7 弹层、抽屉、反馈与右键菜单组件
+
+| 组件 | 适用场景 | 怎么使用 | 大小与位置定档 |
+|---|---|---|---|
+| `EntityFormDialog.vue` | 一切「新增 / 编辑实体」弹窗 | 传 `:title`、`:subtitle`、`:identifier`（编辑态 `#id` chip）、`:width`、`:saving`、`@save`；辅助动作（测试连接/浏览目录）放 `#head-extra`；支持 `Esc` / `Ctrl+S` | 宽度只许 **`480` / `640`（默认） / `720`px**；垂直居中（全局配置）；`max-height: calc(100vh - 48px)`；底栏 L2 衬底固定双按钮「取消 + 保存」 |
+| `el-dialog`（裸组件） | 只读或工具型弹窗（Schema 预览、扫码登录、目录选择 `ServerDirectoryPicker`） | 自行拼装 `.entity-dialog-head` 与 `.entity-dialog-foot`（底栏仅「关闭」） | 宽度同样遵循 **`480 / 640 / 720`px** 三档 |
+| `el-drawer` | 右侧滑出流式/调试面板（如 `ChannelChatDrawer`） | 头部标题状态 + body 独立滚动 + 底部固定操作条 | 固定宽 **`520px`** 单列 |
+| `ElMessageBox.confirm` | 全站所有删除、放弃修改、重置等破坏性二次确认 | 显式 import；破坏性确认设置 `confirmButtonType: 'danger'`；**严禁原生 `confirm()` / `alert()`** | 固定宽 **`440px`** |
+| `ElMessage` / `el-alert` | 操作结果反馈 / 持久阅读的前提条件 | 提交成功或接口报错**只调用一次 `ElMessage`**（列表页禁挂报错横幅）；仅需持久阅读的环境前提才用 `el-alert` | 顶部居中轻提示 / 内容区自适应宽 |
+| `el-dropdown / popover / tooltip` | 下拉菜单、悬浮气泡与文字提示 | 禁用 `backdrop-filter: blur`；`is-dark` 已由 token 层映射平台浮层表面 | `el-tooltip` `max-width: 720px` |
+| `ContextMenu.vue` | 文件树、会话列表、变更树等右键菜单 | **一个宿主仅挂载一份实例**，子行只上报 `{ target, x, y }`；使用受控图标枚举与 `danger + divider`；禁逐行写 `el-dropdown trigger="contextmenu"` | 随内容自适应（受最小/最大宽约束） |
+
+## 3.8 代码、终端与图表渲染组件
+
+| 组件 | 适用场景 | 怎么使用 | 大小与约束 |
+|---|---|---|---|
+| `CodeView` / `DiffViewer` | 工作区文件查看/编辑与 Git Diff 对比 | 基于 Monaco；`CodeView` 打开即默认可编辑（外部文件强制只读）、支持 `Ctrl+S / Ctrl+F / Ctrl+G / Alt+Z` 与选区划词批注；主题随 `presets` 自动切换 | 撑满工作区预览容器（`flex: 1; min-height: 0`） |
+| `XtermView` | `ProjectTerminalModal` 内嵌交互终端 | 集成划选即复制、右键粘贴；支持多 Tab 与窗口拖拽缩放 | 自适应容器 `FitAddon`，随主题切换终端色板 |
+| `PlantumlBlock` / `MermaidBlock` | 会话消息与文件预览中的架构图/流程图 | `.markdown-body` 统一排版（`markdown-body.css` + `markdown-code.css`），图表块在 `.markdown-seg` 独立 BFC 卡片内渲染，支持放大查看器 | 卡片全宽铺满内容流，最大高度防撑爆排版 |
+
+## 3.9 Element Plus 密度与尺寸桥接总表（`theme/element-tokens.css` 职责）
+
+> 以下覆盖全部集中在 `web/src/theme/element-tokens.css`，**业务页面禁止自行微调控件像素高度或圆角**。
+
+| Element Plus 组件 | 库默认 | 平台桥接后规格 |
+|---|---|---|
+| `el-button` | `40 / 32 / 24px`（硬编码） | **large `32px` / default `28px` / small `24px`**（具名 transition，padding `0 15 / 12 / 8`） |
+| `el-select__wrapper` | `min-height: 32px` / `14px` 字 | `min-height: 28px / 24px` + 统一 **`12px` 字号**（含分页条内下拉） |
+| `el-form-item__label` | `40px` 行高 | **`28px` / `1.5` / `12px` / `500`** |
+| `el-table` cell | ~41px 行高 | **~33px 行高**（`5px / 7px` padding + `22px` 行高）；表头 `11px / 600` L2 衬底 |
+| `el-tag` | `20px` 高 / `0 7px` / `12px` | **全平台一档 `16px` 高（含描边）/ `0 4px` / `11px`** |
+| `el-pagination` | 常规浮动控件 | `24px` 方块、整条统一 `12px` 等宽数字、当前页实心主色 |
+| `el-segmented` | `32/24/40px` + `14px` + `1px` 直角滑块 | **`28 / 24 / 32px` + `12/11px`** + **同心圆角（外框 `radius+1px` / 滑块 `2px`）**，选中呈细线白卡 |
+| `el-menu` | `56px` + hover 染主色 | **`46px / 34px`** + hover 中性灰 + 激活左缘 `2px` accent |
+| `el-dialog` / `ElMessageBox` | 顶部 `15vh` / 不限高 | 全局垂直居中 + flex column `max-height: calc(100vh - 48px)` + body 自滚 + 头底固定（底栏 L2） |
+| `el-popper.is-dark` | 深色反相底 | 映射平台浮层表面与强描边；tooltip `max-width: 720px` |
+| 滚动条 | 宽槽默认样式 | `6px` 细条 + `opacity: 0.55` |
+
+---
+
+## 附：当前存量迁移待办（按序推进，每项独立 PR 并同步本文与模板）
+
+1. **过渡类名换装**：`list-page.css` 落地全套 v3 契约类后，逐页替换 `.list-page-*` / `.settings-*` 过渡别名并删除过渡映射表；`EntityFormDialog :width` 增加 `480 | 640 | 720` 类型/运行时校验与 L2 底栏衬底。
+2. **设置中心画布废止（Type 02）**：`SettingsView.vue` 从 `.settings-canvas`（1080px）迁至 `.page-scroll-body` 全宽 + `.form-measure`（880px），退役 `settings-page.css`，同步更新或退役 `settings-table-budget.spec.ts`。
+3. **业务侧栏密度归队（铁律 4）**：`sidebar.css` Zone A/B 自绘 26px 控件统一换为 `el-button / el-input size="small"`（24px）；评估 5 处侧栏迁入 `el-menu`；同步收紧 `theme-tokens.spec.ts` 冻结检查。
+4. **Type 04 对齐**：`TaskDetailView` / `TaskCreatePanel` 标题与徽章迁入通栏 `.page-header`；`TasksSidebar` 存量 3 处 `UiSelectMenu` 替换为 `SearchableSelect`。
+5. **排除面补模板**：为 Type 06（对话工作台）与 Type 07（终端/Monaco 渲染器）补充交互模板 Tab 至 `frontend_style_guide_template.html`。
+6. **模板中心局部勘误**（改 HTML 对齐契约）：Type 03 工具弹窗演示宽度 `560px` 归入 `480/640/720` 三档；空态演示字符 `✎` 替换为细线 SVG；顶部拷贝的 `sidebar.css` `26px` 与本文 `24px` 对齐。
+7. **存量治理收尾**：`Ui*` 存量引用计数（`159`）按「整页迁移、只降不升」继续清零退役；助手头像预设 emoji 换矢量 SVG；`ProxySettings.vue` 跨特性导入下沉 `shared/`；`ProxyEditDialog` 接入 `SearchableSelect`；清理 `ProjectSettingsDialog` 残留裸 `<select>`。

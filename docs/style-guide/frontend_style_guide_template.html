@@ -1,0 +1,2981 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>dev_platform 前端页面规范与全量模板中心 v3（高度统一版）</title>
+  <style>
+/* === Platform Shared Styles (from dev_platform/web/src) === */
+
+/* Shared Standard Styles for Column 2 (Sidebar) across all menus
+   Following design-taste-frontend (Data Terminal / App Screens) specifications:
+   - Data over Chrome: flat surfaces, 1px rules, no resting shadows
+   - The Move: active state is strictly a 2px accent line placed on the left edge (border-l-2 border-l-[var(--color-accent)])
+   - Tabular Alignment: font-variant-numeric: tabular-nums for counters and timestamps
+   - Compact 26px Toolbar & Search with 1.5px fine-line vector glyphs
+*/
+
+.sidebar-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+/* Zone A: Top dedicated actions row */
+.sidebar-actions {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 8px 12px;
+  flex-shrink: 0;
+}
+
+.sidebar-action-btn,
+.sidebar-actions .action-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: var(--radius, 4px);
+  padding: 0 8px;
+  font: inherit;
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.12s ease-out, border-color 0.12s ease-out, background-color 0.12s ease-out, transform 0.12s ease-out;
+  white-space: nowrap;
+}
+
+.sidebar-action-btn:hover,
+.sidebar-actions .action-btn:hover {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.sidebar-action-btn:active,
+.sidebar-actions .action-btn:active {
+  background: var(--color-surface-muted);
+  transform: scale(0.98);
+}
+
+/* Zone B: Compact search bar with inset 1.5px magnifier icon */
+.sidebar-search-bar {
+  position: relative;
+  margin: 0 12px 8px 12px;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.sidebar-search-icon {
+  position: absolute;
+  left: 8px;
+  width: 12px;
+  height: 12px;
+  color: var(--color-text-muted);
+  pointer-events: none;
+  stroke-width: 1.8;
+}
+
+.sidebar-search-input,
+.sidebar-search-bar .search,
+.sidebar-panel .search {
+  width: 100%;
+  height: 26px;
+  padding: 0 24px 0 26px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius, 4px);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-size-12);
+  box-sizing: border-box;
+  outline: none;
+  transition: border-color 0.12s ease-out;
+}
+
+.sidebar-search-input:focus,
+.sidebar-search-bar .search:focus,
+.sidebar-panel .search:focus {
+  border-color: var(--color-accent, #4a8ad6);
+}
+
+.sidebar-search-input::placeholder,
+.sidebar-search-bar .search::placeholder,
+.sidebar-panel .search::placeholder {
+  color: var(--color-text-muted);
+}
+
+.sidebar-search-clear {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  border-radius: 2px;
+  transition: color 0.12s ease-out, background-color 0.12s ease-out;
+}
+
+.sidebar-search-clear:hover {
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+}
+
+/* Zone B: Micro filter bar */
+.sidebar-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 6px 12px;
+  margin-top: -2px;
+  flex-shrink: 0;
+}
+
+/* Zone C: Standard card container & items */
+.sidebar-list-container {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 8px 16px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* Standard Compact Entity Card */
+.sidebar-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: var(--radius, 4px);
+  border: 1px solid var(--color-border);
+  border-left: 2px solid transparent;
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.12s ease-out, border-color 0.12s ease-out;
+  user-select: none;
+  position: relative;
+  text-decoration: none;
+}
+
+.sidebar-card:hover {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border-strong);
+  border-left-color: transparent;
+}
+
+/* The Move: strictly 2px accent indicator flush on the left edge */
+.sidebar-card.active,
+.sidebar-card.selected,
+.sidebar-card.router-link-exact-active {
+  background: var(--color-surface-muted) !important;
+  border-color: var(--color-border) !important;
+  border-left: 2px solid var(--color-accent, #4a8ad6) !important;
+  color: var(--color-text) !important;
+  font-weight: 500;
+}
+
+/* Two-row layout standard */
+.sidebar-card-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sidebar-card-title {
+  font-size: var(--text-size-13);
+  font-weight: 500;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar-card-badge {
+  font-size: var(--text-size-11);
+  font-variant-numeric: tabular-nums;
+  padding: 1px 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sidebar-card-row-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--text-size-12);
+  color: var(--color-text-muted);
+}
+
+.sidebar-card-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-size-11);
+}
+
+.sidebar-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+  flex-shrink: 0;
+}
+
+.sidebar-card:hover .sidebar-card-actions,
+.sidebar-card:focus-within .sidebar-card-actions,
+.sidebar-card.group:hover .sidebar-card-actions {
+  opacity: 1;
+}
+
+.sidebar-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: color 0.12s ease-out, background-color 0.12s ease-out;
+}
+
+.sidebar-icon-btn:hover {
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+
+.sidebar-icon-btn.danger:hover {
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+/* Empty State Standard */
+.sidebar-empty {
+  margin: 28px 12px;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-size-12);
+  line-height: 1.5;
+}
+
+
+/* 组织中心（及后续模块）新增/编辑弹窗共用的表单骨架样式。
+ *
+ * 这些类被弹窗组件的**插槽内容**使用，插槽内容在调用方作用域里编译，
+ * 组件的 scoped 样式够不着，所以只能像 `sidebar.css` 一样作为共享样式表引入。
+ * 规范出处：docs/architecture/frontend-ui-system.md §五「新增/编辑承载」与
+ * §六；这里只放平台自己的排版原语，任何 `.el-*` / `--el-*` 都不允许出现。
+ */
+
+/* 弹窗头部：标题 + 一句话说明 + 记录号芯片。 */
+.entity-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.entity-dialog-title {
+  margin: 0;
+  font-size: var(--text-size-14);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entity-dialog-subtitle {
+  margin: 2px 0 0;
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entity-id-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  height: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  font-size: var(--text-size-10);
+  line-height: 1;
+  color: var(--color-text-muted);
+  flex: none;
+}
+
+/* 底栏：右侧取消 / 保存。 */
+.entity-dialog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+/* 只排布，不调间距：按钮之间的距离交给库（相邻按钮 `margin-left: 12px`），
+   在这里加 gap 只会与它相加，把一对动作拉开成两个模块。 */
+.entity-dialog-actions {
+  display: flex;
+  align-items: center;
+}
+
+.entity-shortcut-hint {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+}
+
+/* 分区：标题 + 可选右侧控件，分区之间用 hairline 分隔。 */
+.entity-form-section + .entity-form-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.entity-section-head {
+  margin-bottom: 10px;
+}
+
+.entity-section-head-split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.entity-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--text-size-12);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.entity-section-num {
+  font-size: var(--text-size-10);
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+}
+
+.entity-section-desc {
+  margin: 2px 0 0;
+  font-size: var(--text-size-11);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.entity-field-hint {
+  margin: 2px 0 0;
+  font-size: var(--text-size-11);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+/* 选项右侧的次级说明（下拉项里的服务名、提示词描述等）。
+   两种形态：单行下拉贴在右侧（float），两行下拉作第二行（见下方 popper 段）。 */
+.entity-option-sub {
+  float: right;
+  margin-left: 16px;
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+}
+
+/* 两行下拉项（el-select 挂 popper-class="entity-option-popper" 认领，排布与迁移前的
+   自绘下拉一致）：主标题一行、次级说明一行，各自单行省略。
+ * 选项本体的高度、flex 排布与选中态在 theme/element-tokens.css（那里才是唯一能碰
+ * 库内部选择器的覆盖点），这里只管 slot 内容怎么折成两行。 */
+.entity-option-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.entity-option-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entity-option-popper .entity-option-sub {
+  float: none;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 1px;
+  margin-left: 0;
+}
+
+/* 下拉项里的搜索命中高亮。
+ * 为什么不写在业务组件里：el-select 的浮层 Teleport 到 body，组件的 scoped
+ * 样式选择器够不到 popper 里的节点（`:deep()` 也追不上没有 scope 属性的祖先），
+ * 所以与 `.entity-option-sub` 一样落在这张全局表里（同 docs/architecture/frontend-ui-system.md §五）。
+ * 内容侧的安全前提在 shared/textHighlight.ts：先转义再插 span。 */
+.entity-option-hit {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  font-weight: 600;
+  border-radius: 2px;
+}
+
+/* 选项里的次级说明被高亮包在同一行时，高亮块不能抢过主标题的对比度。 */
+.entity-option-sub .entity-option-hit {
+  font-weight: 500;
+}
+
+/* 下拉项里的分类 chip（提示词的 角色 / 流程）：贴在两行文本的右缘垂直居中，盒子
+   尺寸由 token 层的 chip 一档统一负责（不得超过正文），这里只管位置。 */
+.entity-option-tag {
+  flex: none;
+}
+
+/* 提示词正文预览：可折叠展开，消除双层滚动。 */
+.entity-prompt-preview-box {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+
+.entity-prompt-preview-text {
+  margin: 0;
+  font-size: var(--text-size-12);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  color: var(--color-text);
+}
+
+.entity-prompt-preview-text.is-collapsed {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.entity-prompt-preview {
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  font-size: var(--text-size-12);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--color-text);
+}
+
+/* el-input 的 textarea 继承字面与字号，故只需给控件根节点设值。 */
+.entity-mono-input {
+  font-family: var(--font-mono);
+  font-size: var(--text-size-12);
+  line-height: 1.6;
+}
+
+/* 控件里的路径前后缀（el-input 的 #prefix / #suffix 槽）：等宽、不折行，
+   与输入正文同一字面，才能一眼看出「这段不是让用户打的」。 */
+.path-affix {
+  font-family: var(--font-mono);
+  font-size: var(--text-size-12);
+  white-space: nowrap;
+  color: var(--color-text-muted);
+}
+
+/* 开关行：说明在左、开关在右。 */
+.entity-switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+
+.entity-switch-title {
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.entity-switch-desc {
+  font-size: var(--text-size-11);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+/* 紧凑开关列表：无灰底大卡片，细线分隔。 */
+.entity-switch-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.entity-switch-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.entity-switch-item:last-child {
+  border-bottom: none;
+}
+
+.entity-switch-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.entity-switch-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+/* 标识色点（助手与员工共用）。 */
+.entity-swatches {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  height: var(--control-height);
+}
+
+.entity-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--color-border-strong);
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+  cursor: pointer;
+  transition: outline-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.entity-swatch.is-picked {
+  outline-color: var(--color-text);
+}
+
+/* 表单里的紧凑栅格：两列为主，窄屏折成一列。 */
+.entity-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+}
+
+.entity-col-span-2 {
+  grid-column: span 2;
+}
+
+.entity-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 20px;
+}
+
+@media (max-width: 900px) {
+  .entity-grid-2,
+  .entity-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .entity-col-span-2 {
+    grid-column: span 1;
+  }
+}
+
+
+/* ---------------------------------------------------------------- 分类 chip --
+ * 枚举值 → 色档的唯一映射（色相与 el-tag 桥接见 theme/element-tokens.css 的
+ * 「分类色轴」段）。
+ *
+ * 双轨（见 docs/architecture/frontend-ui-system.md §五）：
+ *   · 分类 chip——同一列里互斥的枚举值（提示词的 角色类 / 流程类、员工的生产引擎…）
+ *     走这里：与皮肤无关的固定色相，不同值必不同色，档位由枚举值本身决定，
+ *     同一个值在全平台永远落在同一档。
+ *   · 状态 chip——启用 / 异常 / 危险 继续走 `el-tag` 的语义 type（success 等），
+ *     它要说的是「跟主题一起表达好坏」，不能落到分类轨上。
+ *
+ * 新增枚举值 = 在这里加一行档位；不要在页面里挑颜色。
+ */
+.entity-chip--role {
+  --chip-hue: var(--cat-hue-1); /* 靛蓝 · 角色类 */
+}
+
+.entity-chip--flow {
+  --chip-hue: var(--cat-hue-2); /* 青绿 · 流程类 */
+}
+
+/* 服务代理的类型（api/proxies.ts 的 ProxyType）：静态目录 / 端口反代。
+   两个值互斥且无好坏之分，走分类轨而不是语义 type。 */
+.entity-chip--directory {
+  --chip-hue: var(--cat-hue-2); /* 青绿 · 静态目录 */
+}
+
+.entity-chip--port {
+  --chip-hue: var(--cat-hue-3); /* 琥珀 · 端口反代 */
+}
+
+/* 服务连接的部署形态与 SSH 认证方式：同样是「不同即不同色」的分类值。 */
+.entity-chip--local {
+  --chip-hue: var(--cat-hue-6); /* 橄榄 · 本地 */
+}
+
+.entity-chip--remote {
+  --chip-hue: var(--cat-hue-1); /* 靛蓝 · 远程 */
+}
+
+.entity-chip--key {
+  --chip-hue: var(--cat-hue-2); /* 青绿 · 私钥 */
+}
+
+.entity-chip--password {
+  --chip-hue: var(--cat-hue-4); /* 玫红 · 密码 */
+}
+
+/* 模型能力（文本 / 图片 / 工具）：三个互斥不等的标签共用一列，必须三档各一色；
+   故意不用语义色——「支持图片」不是「成功」。 */
+.entity-chip--cap-text {
+  --chip-hue: var(--cat-hue-1); /* 靛蓝 · 文本 */
+}
+
+.entity-chip--cap-image {
+  --chip-hue: var(--cat-hue-3); /* 琥珀 · 图片 */
+}
+
+.entity-chip--cap-tools {
+  --chip-hue: var(--cat-hue-5); /* 紫 · 工具 */
+}
+
+/* 本地 Shell 的来源：自定义配置 vs 系统默认。两者都不是好坏，只是来路。 */
+.entity-chip--custom {
+  --chip-hue: var(--cat-hue-1); /* 靛蓝 · 自定义 */
+}
+
+.entity-chip--default {
+  --chip-hue: var(--cat-hue-6); /* 橄榄 · 系统默认 */
+}
+
+/* Bot 渠道类型与绑定模式：wechat、assistant、agent 等各自独立色相。 */
+.entity-chip--wechat {
+  --chip-hue: var(--cat-hue-2); /* 青绿 · 个人微信 */
+}
+
+.entity-chip--assistant {
+  --chip-hue: var(--cat-hue-1); /* 靛蓝 · AI 助手模式 */
+}
+
+.entity-chip--agent {
+  --chip-hue: var(--cat-hue-3); /* 琥珀 · 内置 Agent 模式 */
+}
+
+/* 模型用途分类（LLM / Embedding）：与右侧能力列（hue-1/3/5）错开，避免同列/邻列同色。 */
+.entity-chip--model-llm {
+  --chip-hue: var(--cat-hue-6); /* 橄榄 · LLM */
+}
+
+.entity-chip--model-embedding {
+  --chip-hue: var(--cat-hue-2); /* 青绿 · Embedding */
+}
+
+/* 记忆作用域 / 分类 / 来源 & MCP 传输协议（同一视图内区分不同维度语义） */
+.entity-chip--scope-global {
+  --chip-hue: var(--cat-hue-1); /* 靛蓝 · 全局记忆 */
+}
+
+.entity-chip--scope-project {
+  --chip-hue: var(--cat-hue-4); /* 青色 · 项目记忆 */
+}
+
+.entity-chip--cat-preference {
+  --chip-hue: var(--cat-hue-5); /* 紫 · 偏好 */
+}
+
+.entity-chip--cat-fact {
+  --chip-hue: var(--cat-hue-2); /* 绿 · 事实 */
+}
+
+.entity-chip--cat-decision {
+  --chip-hue: var(--cat-hue-3); /* 琥珀 · 决策 */
+}
+
+.entity-chip--cat-experience {
+  --chip-hue: var(--cat-hue-6); /* 橄榄 · 经验 */
+}
+
+.entity-chip--transport-stdio {
+  --chip-hue: var(--cat-hue-3); /* 琥珀 · Stdio */
+}
+
+.entity-chip--transport-http {
+  --chip-hue: var(--cat-hue-4); /* 青色 · Streamable HTTP */
+}
+
+.entity-chip--mcp-internal {
+  --chip-hue: var(--cat-hue-5); /* 紫 · 平台内置能力 */
+}
+
+.entity-chip--mcp-external {
+  --chip-hue: var(--cat-hue-1); /* 靛蓝 · 外部 MCP */
+}
+
+
+/* Element Plus token layer — the single place where the platform design system
+   speaks to the component library.
+
+   Element Plus ships ~123 custom properties on `:root`. Every one that carries a
+   colour, a radius, a font size, a control height, a shadow or a duration is
+   re-declared here in terms of the platform's own tokens (`--color-*`,
+   `--radius`, `--control-height`, `--text-size-*`, `--font-*`), so:
+
+     - switching between the twelve appearance presets re-skins every `el-*`
+       widget with no per-widget work, because the platform palette is projected
+       onto the document root at runtime by `theme/apply.ts` and these
+       declarations only *reference* it;
+     - the Data Terminal rules keep holding after the library arrives: 3px
+       micro-radius, the 28px control tier, no resting shadow, no `all`
+       transitions, no coloured glow rings.
+
+   Selector notes. Two shapes, both at specificity (0,1,1) so they beat the
+   library no matter who lands last:
+
+     - `html:root` for the variables the library declares on `:root` (0,1,0);
+     - `html .el-*` for rules and variables the library scopes to a component
+       class (also (0,1,0)) — an inherited custom property is read from the
+       nearest ancestor that sets it, so re-pointing one of those on the root
+       would silently do nothing.
+
+   The library's own dark stylesheet is deliberately *not* imported: the dark
+   presets are ordinary palettes here, and their `--color-*` values are already
+   dark, so a second branch would fight this one.
+*/
+
+html:root {
+  /* ---------------------------------------------------------------- palette */
+  /* `primary` is the platform's action colour (buttons, links, selection),
+     not Element Plus's brand blue. `dark-2` (the pressed/hover step) maps to the
+     platform's own hover token instead of a mixed shade. */
+  --el-color-primary: var(--color-primary);
+  --el-color-primary-dark-2: var(--color-primary-hover);
+  --el-color-primary-light-3: color-mix(in srgb, var(--color-primary) 70%, var(--color-bg));
+  --el-color-primary-light-5: color-mix(in srgb, var(--color-primary) 50%, var(--color-bg));
+  --el-color-primary-light-7: color-mix(in srgb, var(--color-primary) 30%, var(--color-bg));
+  --el-color-primary-light-8: color-mix(in srgb, var(--color-primary) 20%, var(--color-bg));
+  --el-color-primary-light-9: var(--color-primary-soft);
+
+  /* The four state colours carry the platform's soft/border tokens, which is
+     exactly what the library uses light-9 (tint background) and light-8
+     (matching outline) for in alerts, tags and messages. */
+  --el-color-success: var(--color-success);
+  --el-color-success-dark-2: color-mix(in srgb, var(--color-success) 80%, #000);
+  --el-color-success-light-3: color-mix(in srgb, var(--color-success) 70%, var(--color-bg));
+  --el-color-success-light-5: color-mix(in srgb, var(--color-success) 50%, var(--color-bg));
+  --el-color-success-light-7: color-mix(in srgb, var(--color-success) 30%, var(--color-bg));
+  --el-color-success-light-8: var(--color-success-border);
+  --el-color-success-light-9: var(--color-success-soft);
+
+  --el-color-warning: var(--color-warning);
+  --el-color-warning-dark-2: color-mix(in srgb, var(--color-warning) 80%, #000);
+  --el-color-warning-light-3: color-mix(in srgb, var(--color-warning) 70%, var(--color-bg));
+  --el-color-warning-light-5: color-mix(in srgb, var(--color-warning) 50%, var(--color-bg));
+  --el-color-warning-light-7: color-mix(in srgb, var(--color-warning) 30%, var(--color-bg));
+  --el-color-warning-light-8: var(--color-warning-border);
+  --el-color-warning-light-9: var(--color-warning-soft);
+
+  --el-color-danger: var(--color-danger);
+  --el-color-danger-dark-2: color-mix(in srgb, var(--color-danger) 80%, #000);
+  --el-color-danger-light-3: color-mix(in srgb, var(--color-danger) 70%, var(--color-bg));
+  --el-color-danger-light-5: color-mix(in srgb, var(--color-danger) 50%, var(--color-bg));
+  --el-color-danger-light-7: color-mix(in srgb, var(--color-danger) 30%, var(--color-bg));
+  --el-color-danger-light-8: var(--color-danger-border);
+  --el-color-danger-light-9: var(--color-danger-soft);
+  --el-color-error: var(--el-color-danger);
+  --el-color-error-dark-2: var(--el-color-danger-dark-2);
+  --el-color-error-light-3: var(--el-color-danger-light-3);
+  --el-color-error-light-5: var(--el-color-danger-light-5);
+  --el-color-error-light-7: var(--el-color-danger-light-7);
+  --el-color-error-light-8: var(--el-color-danger-light-8);
+  --el-color-error-light-9: var(--el-color-danger-light-9);
+
+  --el-color-info: var(--color-info);
+  --el-color-info-dark-2: color-mix(in srgb, var(--color-info) 80%, #000);
+  --el-color-info-light-3: color-mix(in srgb, var(--color-info) 70%, var(--color-bg));
+  --el-color-info-light-5: color-mix(in srgb, var(--color-info) 50%, var(--color-bg));
+  --el-color-info-light-7: color-mix(in srgb, var(--color-info) 30%, var(--color-bg));
+  --el-color-info-light-8: var(--color-info-border);
+  --el-color-info-light-9: var(--color-info-soft);
+
+  /* Derived steps mix towards the page base rather than the library's white, so
+     the same declaration stays correct on a light palette and on the dark
+     preset; the pressed steps mix towards black instead. Both are expressed
+     inline in the rules above so this file never invents a platform token. */
+
+  /* ---------------------------------------------------------------- surfaces */
+  --el-bg-color: var(--color-surface);
+  --el-bg-color-page: var(--color-bg);
+  --el-bg-color-overlay: var(--color-surface);
+
+  --el-text-color-primary: var(--color-text);
+  --el-text-color-regular: color-mix(in srgb, var(--color-text) 82%, var(--color-bg));
+  --el-text-color-secondary: var(--color-text-muted);
+  --el-text-color-placeholder: color-mix(in srgb, var(--color-text-muted) 78%, var(--color-bg));
+  --el-text-color-disabled: color-mix(in srgb, var(--color-text-muted) 55%, var(--color-bg));
+
+  --el-border-color: var(--color-border);
+  --el-border-color-light: color-mix(in srgb, var(--color-border) 60%, var(--color-surface));
+  --el-border-color-lighter: color-mix(in srgb, var(--color-border) 35%, var(--color-surface));
+  --el-border-color-extra-light: color-mix(in srgb, var(--color-border) 18%, var(--color-surface));
+  --el-border-color-dark: var(--color-border-strong);
+  --el-border-color-darker: var(--color-border-strong);
+  --el-border-color-hover: var(--color-border-strong);
+
+  --el-fill-color: var(--color-surface-muted);
+  --el-fill-color-light: color-mix(in srgb, var(--color-surface-muted) 55%, var(--color-surface));
+  --el-fill-color-lighter: color-mix(in srgb, var(--color-surface-muted) 28%, var(--color-surface));
+  --el-fill-color-extra-light: color-mix(in srgb, var(--color-surface-muted) 14%, var(--color-surface));
+  --el-fill-color-dark: color-mix(in srgb, var(--color-border) 55%, var(--color-surface));
+  --el-fill-color-darker: color-mix(in srgb, var(--color-border) 75%, var(--color-surface));
+  --el-fill-color-blank: var(--color-surface);
+
+  --el-disabled-bg-color: var(--el-fill-color-light);
+  --el-disabled-text-color: var(--el-text-color-disabled);
+  --el-disabled-border-color: var(--el-border-color-light);
+
+  --el-overlay-color: rgba(10, 12, 16, 0.8);
+  --el-overlay-color-light: rgba(10, 12, 16, 0.7);
+  --el-overlay-color-lighter: rgba(10, 12, 16, 0.6);
+  /* The scrim is a flat neutral veil: the design system bans backdrop blurs, and
+     the library's light-white mask would wash out on the dark preset. */
+  --el-mask-color: rgba(10, 12, 16, 0.75);
+  --el-mask-color-extra-light: rgba(10, 12, 16, 0.3);
+
+  /* ---------------------------------------------------------------- geometry */
+  /* 3px micro-radius everywhere; `round` stays a full pill because the only
+     library parts that use it are small toggles and status pills, which the
+     design system explicitly allows to be fully rounded. */
+  --el-border-radius-base: var(--radius);
+  --el-border-radius-small: 2px;
+  --el-border-radius-round: 999px;
+  --el-border-radius-circle: 100%;
+
+  /* Control tiers follow the frozen 4px grid: 24 / 28 / 32. The library's 40px
+     default tier would be the loudest thing on the screen. */
+  --el-component-size-large: 32px;
+  --el-component-size: var(--control-height);
+  --el-component-size-small: 24px;
+
+  /* ---------------------------------------------------------------- type */
+  --el-font-family: var(--font-family);
+  --el-font-size-extra-large: var(--text-size-20);
+  --el-font-size-large: var(--text-size-14);
+  --el-font-size-medium: var(--text-size-13);
+  --el-font-size-base: var(--text-size-12);
+  --el-font-size-small: var(--text-size-11);
+  --el-font-size-extra-small: var(--text-size-10);
+  --el-font-weight-primary: 500;
+  --el-font-line-height-primary: 1.5;
+
+  /* ---------------------------------------------------------------- motion */
+  /* Motion budget: 0.12s, and never `all` — the library's own `transition-all`
+     token would animate width and height on resize. */
+  --el-transition-duration: 0.12s;
+  --el-transition-duration-fast: 0.1s;
+  --el-transition-all: color 0.12s ease-out, background-color 0.12s ease-out,
+    border-color 0.12s ease-out, box-shadow 0.12s ease-out;
+
+  /* ---------------------------------------------------------------- elevation */
+  /* Nothing at rest carries a shadow. Only parts that leave the document flow
+     (dialogs, dropdowns, popovers, messages) get a hairline boundary plus a
+     short drop so the edge reads against the page. */
+  --el-box-shadow: 0 0 0 1px var(--color-border), 0 6px 16px rgba(10, 12, 16, 0.1);
+  --el-box-shadow-light: 0 0 0 1px var(--color-border), 0 4px 10px rgba(10, 12, 16, 0.08);
+  --el-box-shadow-lighter: 0 0 0 1px var(--color-border);
+  --el-box-shadow-dark: 0 0 0 1px var(--color-border), 0 10px 28px rgba(10, 12, 16, 0.16);
+
+  /* Layering stays below the platform's own overlays; the event bus drawer and
+     the terminal float window own the top of the stack. */
+  --el-index-normal: 1;
+  --el-index-top: 1000;
+  --el-index-popper: 2000;
+
+  --el-svg-monochrome-grey: var(--color-border-strong);
+}
+
+/* --------------------------------------------------------------- menus ---- */
+/* The side navigation is `el-menu`, and the Data Terminal rules are stricter
+   than the library's defaults: hover must stay neutral (the library tints with
+   the primary), the active item is marked by a 2px accent edge on the left edge
+   rather than coloured text, and the default 56px row would triple the height
+   of a compact sidebar card. */
+html .el-menu {
+  --el-menu-bg-color: transparent;
+  --el-menu-text-color: var(--el-text-color-regular);
+  --el-menu-hover-bg-color: var(--el-fill-color-light);
+  --el-menu-hover-text-color: var(--el-text-color-primary);
+  --el-menu-active-color: var(--el-text-color-primary);
+  --el-menu-item-height: 46px;
+  --el-menu-sub-item-height: 34px;
+  --el-menu-base-level-padding: 8px;
+  --el-menu-level-padding: 12px;
+  border-right: none;
+}
+
+/* The Move: a 2px accent rule flush on the left edge, inset so it never shifts
+   the row's content. Applied per item rather than via `--el-menu-active-color`
+   because the library has no vertical active indicator at all. */
+html .el-menu--vertical .el-menu-item.is-active,
+html .el-menu--vertical .el-sub-menu.is-active > .el-sub-menu__title {
+  background-color: var(--el-fill-color-light);
+  box-shadow: inset 2px 0 0 0 var(--color-accent);
+  font-weight: 500;
+}
+
+/* The row's glyph carries the state the text is not allowed to: muted at rest,
+   ink on hover, accent when the row is the current one. */
+html .el-menu-item .el-icon,
+html .el-sub-menu__title .el-icon {
+  color: var(--el-text-color-secondary);
+  transition: color var(--el-transition-duration-fast) ease-out;
+}
+
+html .el-menu-item:hover .el-icon,
+html .el-sub-menu__title:hover .el-icon {
+  color: var(--el-text-color-primary);
+}
+
+html .el-menu-item.is-active .el-icon,
+html .el-sub-menu.is-active > .el-sub-menu__title .el-icon {
+  color: var(--color-accent);
+}
+
+html .el-menu--vertical .el-menu-item,
+html .el-menu--vertical .el-sub-menu__title {
+  border-radius: var(--el-border-radius-base);
+  margin: 1px 0;
+}
+
+/* Sub-menu rows read as second level by their indent and caption size, not by a
+   heavier background. */
+html .el-menu--vertical .el-menu--inline {
+  --el-menu-bg-color: transparent;
+}
+
+html .el-menu--vertical .el-menu--inline .el-menu-item {
+  font-size: var(--el-font-size-small);
+}
+
+/* 菜单条目不只有导航一种：任务列表把实体放进第二栏，一行是「标题 +
+   摘要 + 元信息」三行，库的 46px 导航行高装不下。`entity-row` 是平台钩子（页面
+   只挂这个类），卡高交还给内容流，顶对齐才能让标题与 chip 在同一基线。 */
+html .el-menu--vertical .el-menu-item.entity-row {
+  height: auto;
+  align-items: flex-start;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+/* ------------------------------------------------------------------ shared */
+/* Library-wide behaviours a token cannot express. Anything specific to one
+   screen belongs to that screen's own style block instead — this file is the
+   only place allowed to reach into the library's parts.
+
+   The `html ` prefix outranks the library's class rules; a bare `.el-*` would
+   tie with them and lose to source order. */
+
+/* A native control keeps its inherited face; the library's inputs would
+   otherwise fall back to the UA font and stop following the appearance tier. */
+html .el-input__wrapper,
+html .el-textarea__inner,
+html .el-select__wrapper,
+html .el-button {
+  font-family: var(--el-font-family);
+}
+
+/* ------------------------------------------------------- density bridge ---- */
+/* The library derives most heights from `--el-component-size` (inputs do), but a
+   few parts hard-code their ladder (a button is 32px, a select wrapper
+   min-height 32px, a form label 40px). Those constants are bridged onto the
+   platform's tiers here and nowhere else, so a screen never nudges a widget's
+   height locally and the 4px grid holds: small 24 / default 28 / large 32. */
+html .el-button {
+  height: var(--el-component-size);
+  padding: 0 12px;
+}
+
+html .el-button--small {
+  height: var(--el-component-size-small);
+  padding: 0 8px;
+}
+
+html .el-button--large {
+  height: var(--el-component-size-large);
+  padding: 0 15px;
+}
+
+html .el-select__wrapper {
+  min-height: var(--el-component-size);
+}
+
+html .el-select--small .el-select__wrapper {
+  min-height: var(--el-component-size-small);
+}
+
+/* The library hard-codes `font-size 14px` on the select wrapper instead of
+   reading the size ladder, so a filter select shouts 14px next to a 12px input,
+   a 12px button and a 12px table row — and the page-size select inside a
+   pagination bar shouts next to an 11px pager. Every size class takes the
+   platform's control size; the option list already renders at that size. */
+html .el-select__wrapper {
+  font-size: var(--el-font-size-base);
+}
+
+html .el-input-number {
+  line-height: calc(var(--el-component-size) - 2px);
+}
+
+html .el-form-item__label {
+  height: var(--el-component-size);
+  line-height: 1.5;
+  padding-bottom: 0;
+  font-size: var(--el-font-size-base);
+  font-weight: 500;
+  color: var(--el-text-color-primary);
+}
+
+/* Table rows are the data terminal's lines: about 33px of single-line text
+   rather than the library's ~41. `el-table` hardcodes cell padding in both
+   states, so it can only be reached here; long content is clipped by the column
+   (`show-overflow-tooltip`) instead of wrapping. */
+html .el-table .el-table__cell {
+  padding: 5px 0;
+  font-size: var(--el-font-size-base);
+}
+
+html .el-table th.el-table__cell {
+  padding: 7px 0;
+}
+
+html .el-table .cell {
+  line-height: 22px;
+}
+
+html .el-table th.el-table__cell > .cell {
+  font-size: var(--el-font-size-small);
+}
+
+/* A pagination bar is a toolbar strip, not a floating widget: mono numerals on
+   the compact tier, the current page a solid block. */
+html .el-pagination {
+  /* One bar, one size: the pager, the total and the page-size select sit on the
+     same line, and a select at 14px beside an 11px pager reads as two widgets. */
+  --el-pagination-font-size: var(--el-font-size-base);
+  --el-pagination-button-height: 24px;
+  --el-pagination-button-width: 24px;
+  --el-pagination-border-radius: var(--el-border-radius-base);
+  font-family: var(--font-mono);
+  font-weight: 400;
+}
+
+html .el-pagination.is-background .el-pager li.is-active {
+  background: var(--color-primary);
+  border: 1px solid var(--color-primary);
+}
+
+/* A selected segment is a hairline chip, not a filled primary block: the design
+   system keeps colour under a 3% budget and marks selection with an edge.
+
+   Note the selector. The library scopes these names to `.el-segmented` itself,
+   and an inherited custom property is taken from the nearest ancestor that sets
+   it — a value declared on the root would never reach the thumb. Overriding a
+   component-scoped variable therefore needs a selector that hits the *same*
+   element with higher specificity than the library's class rule.
+
+   圆角只重指 `--el-border-radius-base` 这一个变量：库的算法是「外框 = base、选项与滑块
+   = base − 2px 内衬」，两个半径因此天然同心。平台的 `--radius` 是 3px，喂进这条减法只剩
+   1px —— 在 28px 的控件上就是直角。所以分段控件比 `--radius` 高一档（外 4px / 滑块 2px）：
+   它是全站唯一自带内衬轨道的控件，圆角得同时包住外框和那圈 2px 轨道。
+
+   容器**不画 border**：库里那 `--el-segmented-padding: 2px` 已经把选项垫在轨道里（滑块是
+   绝对定位、挂在 padding 之内的 group 上，四周天然露一圈轨道底色）。再套一圈边框就叠成
+   「边框 → 灰轨道 → 芯片内描边」三层同心环，看着像选中块外面又裹了一层背景色。 */
+html .el-segmented {
+  --el-border-radius-base: calc(var(--radius) + 1px);
+  /* background: var(--el-fill-color-light); */
+  /* --el-segmented-item-selected-bg-color: var(--el-bg-color); */
+  /* --el-segmented-item-selected-color: var(--el-text-color-primary); */
+  /* --el-segmented-item-hover-bg-color: transparent; */
+  /* --el-segmented-item-hover-color: var(--el-text-color-primary); */
+  /* --el-segmented-item-active-bg-color: var(--el-fill-color); */
+  /* 密度桥（同上面的 button / select wrapper）：库把 `font-size` 钉成 14px，在尺寸类
+     上钉死 32 / 24 / 40 的 min-height，两者都不吃
+     `--el-component-size`——它因此站在 12px / 28px 的按钮旁边就大一圈。 */
+  /* min-height: var(--el-component-size); */
+  font-size: var(--el-font-size-base);
+}
+
+html .el-segmented--small {
+  /* small 档库还要往外框上再减 1px（`calc(base - 1px)`），补回来才不至于是直角。 */
+  --el-border-radius-base: calc(var(--radius) + 2px);
+  min-height: var(--el-component-size-small);
+  font-size: var(--el-font-size-base);
+}
+
+html .el-segmented--large {
+  min-height: var(--el-component-size-large);
+  font-size: var(--el-font-size-base);
+}
+
+html .el-segmented__item-selected {
+  /* The thumb is a sibling of the options (it slides between them), not a child
+     of the selected one, so the hairline hangs on the thumb itself. */
+  /* box-shadow: inset 0 0 0 1px var(--el-border-color-dark); */
+}
+
+
+/* 卡片式单选项（`.option-card` 是平台钩子）：库把带边框的 radio 钉成一行的
+   32px 控件，标签垂直居中在圆点中点。设置中心用它承载「色板预览」「渲染模式」
+   这类带副文本的选项，卡体比圆点高得多——居中会把圆点甩到卡片腰部，固定高度
+   会把卡体裁掉。这里交还内容流：卡体自己决定高度，圆点贴顶对齐，标签不再一行
+   截断。页面侧只写卡体内部的排版，不碰 `.el-*`。 */
+html .el-radio.option-card {
+  height: auto;
+  align-items: flex-start;
+  padding: 8px 10px;
+  white-space: normal;
+}
+
+html .el-radio.option-card .el-radio__label {
+  display: block;
+  padding-left: 8px;
+  white-space: normal;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+/* 文档标题式的输入（`entity-bare-input` 是平台钩子）：字段外壳在工具条里是噪声
+   —— 标题本来就在它自己的面板里。悬停与聚焦时才把外壳画回来，否则用户无从判断
+   它能不能输。 */
+html .el-input.entity-bare-input .el-input__wrapper {
+  background-color: transparent;
+  box-shadow: none;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+html .el-input.entity-bare-input:hover .el-input__wrapper {
+  background-color: var(--el-fill-color-light);
+}
+
+html .el-input.entity-bare-input .el-input__wrapper.is-focus {
+  background-color: var(--el-bg-color);
+  box-shadow: 0 0 0 1px var(--el-color-primary) inset;
+}
+
+/* 文档正文式的 textarea（`entity-fill-textarea` 是平台钩子）：铺满容器、去掉
+   字段外壳，它不是表单里的一个格，而是整个阅读面。内边距与字面由页面通过
+   `input-style` 给（库会把它们直接写到内层 textarea 上）。 */
+html .el-textarea.entity-fill-textarea,
+html .el-textarea.entity-fill-textarea .el-textarea__inner {
+  height: 100%;
+}
+
+html .el-textarea.entity-fill-textarea .el-textarea__inner {
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+
+/* Scrollbars inside library scrollers follow the platform's 6px hairline
+   (the global rule already colours the thumb; this only keeps the library from
+   reserving a wider gutter than the rest of the shell). */
+html .el-scrollbar__bar {
+  opacity: 0.55;
+}
+
+/* Dialogs and drawers are panels, not floating cards: a 1px edge, the panel
+   radius, and no ambient glow beyond the boundary shadow above. */
+html .el-dialog {
+  border-radius: var(--el-border-radius-base);
+  box-shadow: var(--el-box-shadow-dark);
+}
+
+/* 弹窗一律垂直居中（`alignCenter` 由 App.vue 的 el-config-provider 全局开启：
+   overlay 变 flex + `margin: auto`），并且不许把整页顶出视口——库不限制弹窗
+   高度，长表单会让整块面板滚出屏幕，底部「取消 / 保存」跑到视野外。所以弹窗
+   自身按列排布并封顶高度，滚动交给 body：头部与底栏因此始终固定。 */
+html .el-dialog:not(.is-fullscreen) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px);
+}
+
+html .el-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  font-size: var(--el-font-size-base);
+  color: var(--el-text-color-regular);
+}
+
+/* The confirmation box carries the same panel radius as a dialog; the library
+   scopes this one to the component, so it is re-pointed on the same element. */
+html .el-message-box {
+  --el-messagebox-border-radius: var(--el-border-radius-base);
+  --el-messagebox-title-color: var(--el-text-color-primary);
+  --el-messagebox-content-color: var(--el-text-color-regular);
+  border-radius: var(--el-border-radius-base);
+  box-shadow: var(--el-box-shadow-dark);
+}
+
+html .el-dialog__header {
+  padding: 14px 16px 12px;
+  margin-right: 0;
+  border-bottom: 1px solid var(--el-border-color);
+}
+
+html .el-dialog__title {
+  font-size: var(--el-font-size-medium);
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+html .el-dialog__footer {
+  padding: 12px 16px;
+  border-top: 1px solid var(--el-border-color);
+}
+
+/* Table headers stay sentence case at caption size: the library's default
+   13px/regular reads as body copy next to the platform's 10–12px meta tier. */
+html .el-table th.el-table__cell {
+  background-color: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+  font-weight: 600;
+}
+
+/* 表头分格、数据不分格：竖线只回答「哪一列从哪里开始」，画在数据之间就会把
+   一行切成碎片——行的横向连续性正是扫读的依据。最后一列（通常是固定的操作列）
+   不画，否则在表格右缘叠出一道重线。竖线走 `--color-border-strong`（比行分隔
+   那一档发丝强一级）：用行分隔的同色实测几乎看不见，等于没画。 */
+html .el-table th.el-table__cell:not(:last-child) {
+  border-right: 1px solid var(--color-border-strong);
+}
+
+/* The library paints a fixed column's cells with the plain surface so scrolled
+   text cannot bleed through — which left 操作's header a white block next to the
+   tinted ones. The header must stay opaque, so it gets the same tint rather than
+   a transparent rule; the body cells keep the library's own background. */
+html .el-table th.el-table__cell.el-table-fixed-column--left,
+html .el-table th.el-table__cell.el-table-fixed-column--right {
+  background-color: var(--el-fill-color-light);
+}
+
+/* ------------------------------------------------- 分类色轴 categorical -----
+ * 给「同一列里互斥的枚举值」上色的独立一轴。语义色干不了这活：预设之间会并色——
+ * cool 与 emerald 里 `success == primary`，ocean 与 midnight 里 `info == primary`，
+ * 青竹里 角色类 / 流程类 都是橄榄绿——「不同即不同色」这个要求语义色给不了。
+ *
+ * 色相固定、明度向主题的 `--color-text` / `--color-surface` / `--color-border`
+ * 混合，所以浅色预设得到浅底深字、深色预设自动翻成深底亮字，任何皮肤下两档都
+ * 分得开。这套色不跟主题主色走，它表达的是「类别」，不是「状态」。
+ */
+html {
+  --cat-hue-1: #3f5fd0; /* 靛蓝 */
+  --cat-hue-2: #0f8a7a; /* 青绿 */
+  --cat-hue-3: #b4611c; /* 琥珀 */
+  --cat-hue-4: #b0467c; /* 玫红 */
+  --cat-hue-5: #7b52c4; /* 紫 */
+  --cat-hue-6: #6b7f2a; /* 橄榄 */
+}
+
+/* chip 的盒子不得超过它标注的文字（全平台契约：表格 / 下拉浮层 / 卡片 / 抽屉一视
+   同仁）。库的 small 档是 20px 高 + `0 7px` 内边距，比它旁边 12px 正文的行盒（16px）
+   还高出一圈——「角色 / 流程」本该是正文的注脚，不该比正文本身大。这里不分场合收到
+   16px（1px 描边算在盒内，库已全局 border-box）、字号退到 11px、左右内边距 4px、
+   行高 14px。胶囊形（`round`）与色底（`effect`）仍由库决定，这里只管盒子。 */
+html .el-tag {
+  height: 16px;
+  padding: 0 4px;
+  font-size: var(--el-font-size-small);
+  line-height: 14px;
+}
+
+/* `.entity-chip` 是平台给分类 chip 的钩子（档位映射见
+   shared/styles/entity-chip.css）：页面只声明自己落在哪一档，这里把 `--chip-hue`
+   翻成 el-tag 的三个部件变量。缺档位时退回第一档，不会掉成无色。
+
+   选择器要带上 `.el-tag`：库的档位类写成 `.el-tag.el-tag--primary`（两位 class），
+   单挂一个 `.entity-chip` 特异度不够，颜色会被类型类抢回去。 */
+html .el-tag.entity-chip {
+  --el-tag-text-color: color-mix(in srgb, var(--chip-hue, var(--cat-hue-1)) 74%, var(--color-text));
+  --el-tag-bg-color: color-mix(in srgb, var(--chip-hue, var(--cat-hue-1)) 12%, var(--color-surface));
+  --el-tag-border-color: color-mix(in srgb, var(--chip-hue, var(--cat-hue-1)) 30%, var(--color-border));
+  --el-tag-hover-color: var(--el-tag-border-color);
+}
+
+/* 浮层（tooltip / popover / popconfirm）：库的 is-dark 变体拿文字色同时当底色和
+   描边色（`--el-popper-bg-color-dark` + `--el-text-color-primary`），映射到平台
+   色板后深色预设会反相成白底白框，浅色预设描边过重。浮层一律用平台的浮层表面
+   与强描边，箭头随之。 */
+.el-popper.is-dark {
+  --el-popper-bg-color-dark: var(--color-surface);
+  --el-popover-bg-color: var(--color-surface);
+  --el-popover-border-color: var(--color-border-strong);
+  --el-popover-title-text-color: var(--color-text-muted);
+  background: var(--el-bg-color-overlay);
+  border-color: var(--el-border-color-dark);
+  color: var(--el-text-color-primary);
+}
+
+.el-popper.is-dark > .el-popper__arrow::before {
+  background: var(--el-bg-color-overlay);
+  border-color: var(--el-border-color-dark);
+}
+
+/* 长文本 tooltip：库不给最大宽度，一整段正文提示会铺满整屏；统一收到 720px
+   以内并把行高拉回可读值。 */
+.el-popper.el-tooltip {
+  max-width: min(720px, 92vw);
+  line-height: 1.6;
+}
+
+/* 两行下拉项（`el-select` 挂 `popper-class="entity-option-popper"` 认领）：
+   库把选项钉成 34px 单行（`height` + `line-height` + `nowrap`，右缘留 32px 勾选位），
+   单选还不画勾选（选中只把文字刷主色并加粗到 700，在浅底浮层里几乎看不出来），
+   装不下「主标题 + 次级说明」。这里放开高度、把 slot 内容排成 flex（主副文本各
+   一行、chip 贴右垂直居中），并补回软底与勾选；两行本身的排布在
+   shared/styles/entity-editor.css。单行下拉不挂这个 popper-class，保持库的密度。 */
+html .entity-option-popper .el-select-dropdown__list {
+  padding: 4px;
+}
+
+html .entity-option-popper .el-select-dropdown__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius);
+  height: auto;
+  padding: 5px 26px 5px 10px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+/* 键盘活动项（↑↓ 与鼠标悬停共用 `.is-hovering`）要一眼看到它「回车会落在这一行」：
+   库的 `--el-fill-color-light` 在两行项上太淡，这里用实打实的 muted 底。 */
+html .entity-option-popper .el-select-dropdown__item.is-hovering {
+  background-color: var(--color-surface-muted);
+}
+
+html .entity-option-popper .el-select-dropdown__item.is-selected {
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 500;
+}
+
+/* 选中勾选：单选下拉库不画，补一枚细线条矢量勾。 */
+html .entity-option-popper .el-select-dropdown__item.is-selected::after {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  width: 5px;
+  height: 9px;
+  margin-top: -6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  content: "";
+}
+
+html .entity-option-popper .el-select-dropdown__item.is-selected.is-hovering {
+  background-color: color-mix(in srgb, var(--color-primary) 16%, var(--color-primary-soft));
+}
+
+/* 命片与选中态同料（都是主色文字 + 主色软底），直接叠到选中行上会糊成一片：
+   选中行里把命片底纹加深一档，保证「命中的是哪几个字」仍然看得出来。 */
+html .entity-option-popper .el-select-dropdown__item.is-selected .entity-option-hit {
+  background-color: color-mix(in srgb, var(--color-primary) 24%, transparent);
+}
+
+/* ---------------------------------------------------- feedback: buttons ---- */
+/* The motion budget above is expressed in custom properties, but `.el-button`
+   hard-codes `transition: all .1s` instead of reading `--el-transition-all`, so
+   every button in the product animated geometry — a row action repainting its
+   own width while the list reflows. Named properties, same budget. */
+html .el-button {
+  transition: color 0.12s ease-out, background-color 0.12s ease-out,
+    border-color 0.12s ease-out, box-shadow 0.12s ease-out,
+    transform 0.12s ease-out, opacity 0.12s ease-out;
+}
+
+/* A solid button steps toward the pointer and sits back down when pressed: the
+   control acknowledges the hand instead of only shifting hue. Text and link
+   buttons stay put — they live inside a 34px row, where a shift would read as
+   jitter. */
+@media (prefers-reduced-motion: no-preference) {
+  html .el-button:not(.is-link):not(.is-text):not(.is-disabled):hover {
+    transform: translateY(-1px);
+  }
+
+  html .el-button:not(.is-link):not(.is-text):not(.is-disabled):active {
+    transform: translateY(0);
+  }
+}
+
+/* Rows own their own rhythm: a page spaces its actions with a flex `gap`, while
+   the library stacks `margin-left: 12px` between sibling buttons on top of it —
+   three actions then measure 183px inside a 168px column and 删除 gets clipped by
+   the fixed edge. Inside a table cell the page decides the spacing. */
+html .el-table .el-button + .el-button {
+  margin-left: 0;
+}
+
+/* Row actions are the only way into a record, and the library gives a link
+   button 2px of padding: the hit area is the glyph, and the gap between 复制 and
+   编辑 answers nothing. Give them a real target that still fits the 24px tier. */
+html .el-button.is-link,
+html .el-button.is-text {
+  height: var(--el-component-size-small);
+  padding: 0 7px;
+  border-radius: var(--el-border-radius-base);
+}
+
+/* Inside a table the data speaks and everything else annotates: cells run at the
+   base 12px, so row actions drop one step to 11px. Chips are governed by the
+   platform-wide chip box (see the 「分类 chip」 section) — they must never outweigh
+   the word they label — which is why there is no table-local chip rule here. */
+html .el-table .el-button.is-link {
+  font-size: var(--el-font-size-small);
+}
+
+/* Hover used to *desaturate* a typed link: `.el-button.is-link:hover` paints the
+   neutral secondary colour over the primary one, so pointing at 复制 or 删除 made
+   the action look less available than before it was touched. Re-point the
+   library's own hover token per type instead of overpainting `color`: the hue
+   stays and takes one step deeper, while the background — one step above the
+   row's own hover tint, since the row underneath is already tinted — carries the
+   signal. */
+html .el-button.is-link:not(.is-disabled):hover,
+html .el-button.is-text:not(.is-disabled):hover {
+  --el-button-hover-link-text-color: var(--el-text-color-primary);
+  background-color: var(--el-fill-color);
+}
+
+html .el-button--primary.is-link:not(.is-disabled):hover,
+html .el-button--primary.is-text:not(.is-disabled):hover {
+  --el-button-hover-link-text-color: var(--el-color-primary-dark-2);
+}
+
+html .el-button--danger.is-link:not(.is-disabled):hover,
+html .el-button--danger.is-text:not(.is-disabled):hover {
+  --el-button-hover-link-text-color: var(--el-color-danger-dark-2);
+}
+
+html .el-button.is-link:not(.is-disabled):active,
+html .el-button.is-text:not(.is-disabled):active {
+  background-color: var(--el-fill-color-dark);
+}
+
+/* ------------------------------------------------------- feedback: table --- */
+/* Numbers that re-glyph between rows are numbers that get misread: dates, ids
+   and counts all get tabular figures, in the table and wherever a list of them
+   scrolls by (pagination, option lists). */
+html .el-table,
+html .el-pagination,
+html .el-select-dropdown__item {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Empty space is designed, not leftover: the library wraps slot content in a
+   50%-wide box on a 60px line, which turns a two-line empty state into a
+   floating strip. The block takes the body's height and hands it down, so the
+   content decides where it sits — an empty state centres itself, a skeleton
+   stays at the top where its rows will land. ListEmptyState owns that choice. */
+html .el-table__empty-block {
+  align-items: stretch;
+  min-height: 100%;
+  padding: 0;
+}
+
+/* The text box is a flex child, so an `auto` width collapses it to the width of
+   its own content — a skeleton then renders 32px wide. It gets the block as a
+   box; the content inside decides how wide its own lines run (an empty state
+   centres itself, a skeleton spans the table). */
+html .el-table__empty-text {
+  display: block;
+  width: 100%;
+  line-height: 1.5;
+  color: inherit;
+}
+
+/* A skeleton is a promise about shape, so it must not glow or pulse past the
+   point of usefulness: the library's shimmer stays, its colours come from the
+   same muted fills as everything else at rest. */
+html .el-skeleton__text {
+  background-color: var(--el-fill-color-light);
+}
+
+/* el-alert 的正文整段染成语义色是库的默认（title 与 description 共用
+   --el-alert-text-color，info 即浅蓝），两行连排读起来是一整块色块而不是
+   「一句标题 + 一段说明」。标题保留语义色作为「这是哪一类提示」的信号，
+   正文回到常规字色，字阶也随之分得开。 */
+html .el-alert .el-alert__description {
+  margin: 4px 0 0;
+  color: var(--el-text-color-regular);
+}
+
+
+:root {
+  --color-bg: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8fafc;
+  --color-text: #1f2328;
+  --color-text-muted: #64748b;
+  --color-border: #e3e6eb;
+  --color-border-strong: #cbd5e1;
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-soft: #e8effd;
+  --color-on-primary: #ffffff;
+  --color-danger: #b91c1c;
+  --color-danger-border: #fca5a5;
+  --color-danger-soft: #fee2e2;
+  --color-accent: #4a8ad6;
+  --color-accent-soft: #edf3fb;
+  --color-success: #15803d;
+  --color-success-soft: #ecfdf5;
+  --color-success-border: #86efac;
+  --color-warning: #92400e;
+  --color-warning-soft: #fffbeb;
+  --color-warning-border: #fcd34d;
+  --color-info: #0369a1;
+  --color-info-soft: #eff6ff;
+  --color-info-border: #93c5fd;
+  --rail-bg: #1e2330;
+  --rail-text: #aab2c5;
+  --rail-active: #3b4560;
+
+  --font-family: 'Google Sans Code', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'Google Sans Code', 'Noto Sans SC', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-size-base: 14px;
+
+  --text-size-10: max(9.5px, 0.7143rem);
+  --text-size-11: max(10px, 0.7857rem);
+  --text-size-12: max(10.5px, 0.8571rem);
+  --text-size-13: max(11px, 0.9286rem);
+  --text-size-14: 1rem;
+  --text-size-20: 1.4286rem;
+  --text-size-22: 1.5714rem;
+
+  --space-unit: 4px;
+  --control-height: 28px;
+  --radius: 3px;
+  --page-pad-x: 24px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+html { font-family: var(--font-family); font-size: var(--font-size-base); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+body { overflow: hidden; background: var(--color-bg); color: var(--color-text); font-variant-numeric: tabular-nums; }
+button, input, select, textarea { font-family: inherit; font-size: inherit; font-variant-numeric: tabular-nums; }
+.font-mono { font-family: var(--font-mono); }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--color-border-strong); border-radius: 9999px; }
+
+/* === IRON LAW 2: Single Unified Full-Bleed White Page Header === */
+.page-header {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px var(--page-pad-x);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  flex-wrap: wrap;
+}
+.page-header-left { min-width: 0; flex: 1; }
+.page-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.page-title {
+  margin: 0;
+  font-size: var(--text-size-20);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1.3;
+  color: var(--color-text);
+}
+.page-subtitle {
+  margin: 3px 0 0;
+  font-size: var(--text-size-12);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+.page-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/* === IRON LAW 1 & 3: Full-Bleed L0 Canvas + L1 White Cards + L2 Muted Insets === */
+.page-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px var(--page-pad-x) 48px;
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.page-list-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px var(--page-pad-x) 12px;
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+/* L1 Primary Surface Card (ALWAYS --color-surface on --color-bg, 1px border, 3px radius, 0 shadow) */
+.surface-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+}
+.surface-card--flush {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.surface-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--color-border);
+  flex-wrap: wrap;
+}
+.surface-card-title {
+  margin: 0;
+  font-size: var(--text-size-13);
+  font-weight: 600;
+  color: var(--color-text);
+}
+.surface-card-desc {
+  margin: 2px 0 0;
+  font-size: var(--text-size-11);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+/* Left-aligned measure for forms inside full-bleed L1 cards (never stretches inputs across ultrawide screens) */
+.form-measure {
+  max-width: 880px;
+  width: 100%;
+}
+
+/* L2 Nested Inset Block inside L1 White Card (ALWAYS --color-surface-muted) */
+.inset-switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+.inset-switch-title { font-size: var(--text-size-12); font-weight: 500; color: var(--color-text); }
+.inset-switch-desc { margin: 2px 0 0; font-size: var(--text-size-11); line-height: 1.5; color: var(--color-text-muted); }
+
+/* 3-Band Table Panel inside L1 Surface Card */
+.list-band-toolbar {
+  flex: none;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.list-band-table {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.list-band-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+/* Element Plus Core Primitives */
+.el-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: var(--control-height); padding: 0 12px;
+  border: 1px solid var(--color-border-strong); border-radius: var(--radius);
+  background: var(--color-surface); color: var(--color-text);
+  font-size: var(--text-size-12); font-weight: 500; cursor: pointer; white-space: nowrap;
+  transition: color 0.12s ease-out, border-color 0.12s ease-out, background-color 0.12s ease-out;
+}
+.el-button:hover { background: var(--color-surface-muted); border-color: var(--color-text-muted); }
+.el-button--small { height: 24px; padding: 0 8px; font-size: var(--text-size-12); }
+.el-button--large { height: 32px; padding: 0 15px; font-size: var(--text-size-12); }
+.el-button--primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
+.el-button--primary:hover { background: var(--color-primary-hover); border-color: var(--color-primary-hover); color: var(--color-on-primary); }
+.el-button--danger { background: var(--color-danger); border-color: var(--color-danger); color: #ffffff; }
+.el-button.is-link { border: none; background: transparent; height: 24px; padding: 0 6px; font-size: var(--text-size-11); }
+.el-button.is-link:hover { background: var(--color-surface-muted); }
+.el-button--primary.is-link { color: var(--color-primary); }
+.el-button--danger.is-link { color: var(--color-danger); }
+
+.el-input-native, .el-select-native {
+  height: var(--control-height); padding: 0 8px;
+  border: 1px solid var(--color-border-strong); border-radius: var(--radius);
+  background: var(--color-surface); color: var(--color-text);
+  font-size: var(--text-size-12); outline: none; transition: border-color 0.12s ease-out;
+}
+.el-input-native:focus, .el-select-native:focus { border-color: var(--color-accent); }
+.el-input-native.is-error { border-color: var(--color-danger); }
+.el-input-native.is-small, .el-select-native.is-small { height: 24px; padding: 0 6px; }
+.el-input-native.is-large { height: 32px; padding: 0 10px; }
+.form-error-msg { font-size: var(--text-size-11); color: var(--color-danger); margin-top: 2px; line-height: 1.4; }
+.field-hint { margin: 2px 0 0; font-size: var(--text-size-11); line-height: 1.5; color: var(--color-text-muted); }
+
+.el-input-group-prefix {
+  display: flex; align-items: center; height: var(--control-height);
+  border: 1px solid var(--color-border-strong); border-radius: var(--radius);
+  background: var(--color-surface); padding: 0 8px; gap: 6px;
+}
+.el-input-group-prefix:focus-within { border-color: var(--color-accent); }
+.el-input-group-prefix input { border: none; outline: none; background: transparent; color: var(--color-text); font-size: var(--text-size-12); flex: 1; min-width: 0; }
+
+.el-tag {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 16px; padding: 0 4px; border-radius: var(--radius);
+  font-size: var(--text-size-11); line-height: 14px; font-weight: 500; white-space: nowrap;
+  border: 1px solid var(--color-border); background: var(--color-surface-muted); color: var(--color-text-muted);
+}
+.el-tag--success { background: var(--color-success-soft); border-color: var(--color-success-border); color: var(--color-success); }
+.el-tag--warning { background: var(--color-warning-soft); border-color: var(--color-warning-border); color: var(--color-warning); }
+.el-tag--danger { background: var(--color-danger-soft); border-color: var(--color-danger-border); color: var(--color-danger); }
+.el-tag--primary { background: var(--color-primary-soft); border-color: var(--color-accent); color: var(--color-primary); }
+.el-tag.entity-chip {
+  color: color-mix(in srgb, var(--chip-hue, var(--cat-hue-1)) 74%, var(--color-text));
+  background: color-mix(in srgb, var(--chip-hue, var(--cat-hue-1)) 12%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--chip-hue, var(--cat-hue-1)) 30%, var(--color-border));
+}
+
+.el-alert-box {
+  padding: 8px 12px; border-radius: var(--radius); border: 1px solid var(--color-warning-border);
+  background: var(--color-warning-soft); color: var(--color-warning); font-size: var(--text-size-12); line-height: 1.5;
+}
+
+.el-switch-btn {
+  position: relative; width: 30px; height: 16px; border-radius: 9999px;
+  border: none; background: var(--color-border-strong); cursor: pointer; padding: 0; flex: none;
+  transition: background-color 0.12s ease-out;
+}
+.el-switch-btn::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+  border-radius: 9999px; background: #ffffff; transition: transform 0.12s ease-out;
+}
+.el-switch-btn.is-checked { background: var(--color-primary); }
+.el-switch-btn.is-checked::after { transform: translateX(14px); }
+
+.el-seg-group {
+  display: inline-flex; align-items: center; padding: 2px;
+  border-radius: calc(var(--radius) + 1px); background: var(--color-surface-muted); gap: 2px;
+}
+.el-seg-item {
+  height: 24px; padding: 0 10px; border: 1px solid transparent; border-radius: 2px;
+  background: transparent; color: var(--color-text-muted); font-size: var(--text-size-12);
+  font-weight: 500; cursor: pointer; white-space: nowrap;
+}
+.el-seg-item.is-active { background: var(--color-surface); color: var(--color-text); border-color: var(--color-border-strong); }
+.el-seg-group.is-small .el-seg-item { height: 20px; padding: 0 8px; font-size: var(--text-size-11); }
+
+/* Element Plus Tabs attached cleanly under Page Header */
+.page-tabs-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 var(--page-pad-x);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.ep-tab-btn {
+  padding: 8px 12px; border: none; background: transparent; color: var(--color-text-muted);
+  font-size: var(--text-size-12); font-weight: 500; cursor: pointer;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.ep-tab-btn:hover { color: var(--color-text); }
+.ep-tab-btn.is-active { color: var(--color-text); border-bottom-color: var(--color-accent); font-weight: 600; }
+.status-dot-sm { width: 6px; height: 6px; border-radius: 9999px; background: var(--color-success); display: inline-block; }
+
+/* Element Plus Table */
+.ep-table-wrap { width: 100%; height: 100%; overflow: auto; background: var(--color-surface); }
+.ep-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--text-size-12); color: var(--color-text); }
+.ep-table thead th {
+  position: sticky; top: 0; z-index: 2; text-align: left; padding: 7px 10px;
+  background: var(--color-surface-muted); font-size: var(--text-size-11); font-weight: 600;
+  color: var(--color-text-muted); border-bottom: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-border-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ep-table thead th:last-child { border-right: none; }
+.ep-table tbody td {
+  padding: 6px 10px; line-height: 22px; border-bottom: 1px solid var(--color-border);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;
+}
+.ep-table tbody tr:hover td { background: var(--color-surface-muted); }
+
+.ep-pagination { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-size-12); font-family: var(--font-mono); color: var(--color-text-muted); }
+.ep-pager-btn { min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); color: var(--color-text); font-size: var(--text-size-12); display: inline-flex; align-items: center; justify-content: center; }
+.ep-pager-btn.is-active { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); font-weight: 600; }
+
+.ep-menu { list-style: none; margin: 0; padding: 6px 0; flex: 1; overflow-y: auto; }
+.ep-menu-item {
+  display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px;
+  font-size: var(--text-size-12); color: var(--color-text); cursor: pointer;
+  border-left: 2px solid transparent; transition: background-color 0.12s ease-out;
+}
+.ep-menu-item:hover { background: var(--color-surface-muted); }
+.ep-menu-item.is-active { background: var(--color-surface-muted); border-left-color: var(--color-accent); font-weight: 600; }
+
+/* Dialog & Drawer Overlays */
+.ep-dialog-overlay { position: fixed; inset: 0; z-index: 1000; background: rgba(10, 12, 16, 0.55); display: none; align-items: center; justify-content: center; padding: 24px; }
+.ep-dialog-overlay.is-open { display: flex; }
+.ep-dialog {
+  width: min(640px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column;
+  background: var(--color-surface); border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius); box-shadow: 0 0 0 1px var(--color-border), 0 12px 28px rgba(0,0,0,0.18); overflow: hidden;
+}
+.ep-dialog--sm { width: min(440px, 100%); }
+.ep-dialog--lg { width: min(720px, 100%); }
+.ep-dialog-head { padding: 14px 18px; border-bottom: 1px solid var(--color-border); flex: none; background: var(--color-surface); }
+.ep-dialog-body { padding: 16px 18px; overflow-y: auto; flex: 1 1 auto; background: var(--color-surface); }
+.ep-dialog-foot { padding: 12px 18px; border-top: 1px solid var(--color-border); flex: none; background: var(--color-surface-muted); }
+
+.ep-drawer-overlay { position: fixed; inset: 0; z-index: 1000; background: rgba(10, 12, 16, 0.5); display: none; justify-content: flex-end; }
+.ep-drawer-overlay.is-open { display: flex; }
+.ep-drawer { width: min(520px, 100%); height: 100%; display: flex; flex-direction: column; background: var(--color-surface); border-left: 1px solid var(--color-border-strong); box-shadow: -8px 0 24px rgba(0,0,0,0.15); }
+
+/* SearchableSelect */
+.ss-wrap { position: relative; width: 100%; }
+.ss-trigger { width: 100%; height: var(--control-height); padding: 0 24px 0 8px; border: 1px solid var(--color-border-strong); border-radius: var(--radius); background: var(--color-surface); color: var(--color-text); display: flex; align-items: center; gap: 6px; cursor: pointer; text-align: left; font-size: var(--text-size-12); overflow: hidden; }
+.ss-trigger:focus, .ss-wrap.is-open .ss-trigger { border-color: var(--color-accent); outline: none; }
+.ss-caret { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--color-text-muted); pointer-events: none; font-size: 10px; }
+.ss-popper { display: none; position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 60; background: var(--color-surface); border: 1px solid var(--color-border-strong); border-radius: var(--radius); box-shadow: 0 6px 18px rgba(0,0,0,0.12); overflow: hidden; }
+.ss-wrap.is-open .ss-popper { display: block; }
+.ss-search { width: 100%; height: 28px; padding: 0 8px; border: none; border-bottom: 1px solid var(--color-border); background: var(--color-surface-muted); color: var(--color-text); font-size: var(--text-size-12); outline: none; }
+.ss-list { max-height: 180px; overflow-y: auto; padding: 4px; }
+.ss-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: var(--radius); cursor: pointer; }
+.ss-opt:hover { background: var(--color-surface-muted); }
+.ss-opt.is-selected { background: var(--color-primary-soft); }
+
+.ep-toast-stack { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 2000; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.ep-toast { padding: 7px 14px; border-radius: var(--radius); border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font-size: var(--text-size-12); box-shadow: 0 4px 14px rgba(0,0,0,0.12); }
+.ep-toast--success { border-color: var(--color-success-border); background: var(--color-success-soft); color: var(--color-success); }
+.ep-toast--warning { border-color: var(--color-warning-border); background: var(--color-warning-soft); color: var(--color-warning); }
+
+/* Studio Topbar & AppShell */
+.studio-root { display: flex; flex-direction: column; height: 100vh; width: 100vw; overflow: hidden; background: var(--color-bg); color: var(--color-text); }
+.studio-topbar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; height: 44px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); overflow-x: auto; }
+.studio-brand { display: flex; align-items: center; gap: 8px; flex: none; }
+.studio-logo { width: 24px; height: 24px; border-radius: var(--radius); border: 1px solid var(--color-border-strong); background: var(--color-surface-muted); display: inline-flex; align-items: center; justify-content: center; color: var(--color-accent); }
+.studio-brand-title { font-size: var(--text-size-13); font-weight: 600; white-space: nowrap; }
+.studio-nav { display: flex; align-items: stretch; gap: 2px; height: 100%; flex: 1; min-width: 0; overflow-x: auto; }
+.studio-tab { display: inline-flex; align-items: center; padding: 0 9px; border: none; background: transparent; color: var(--color-text-muted); font-size: var(--text-size-12); font-weight: 500; cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; }
+.studio-tab:hover { color: var(--color-text); background: var(--color-surface-muted); }
+.studio-tab.is-active { color: var(--color-text); border-bottom-color: var(--color-accent); font-weight: 600; }
+.studio-controls { display: flex; align-items: center; gap: 8px; flex: none; }
+.studio-ctrl-group { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-size-11); color: var(--color-text-muted); white-space: nowrap; }
+.studio-stage { flex: 1 1 auto; min-height: 0; display: flex; overflow: hidden; }
+.tab-pane { display: none; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
+.tab-pane.is-active { display: flex; }
+
+.mock-appshell { display: flex; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
+.mock-rail { width: 50px; flex: none; background: var(--rail-bg); color: var(--rail-text); display: flex; flex-direction: column; align-items: center; padding: 6px 0; gap: 4px; }
+.mock-rail-item { width: 42px; padding: 6px 0 5px; border-radius: var(--radius); display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; color: var(--rail-text); cursor: pointer; position: relative; border: none; background: transparent; }
+.mock-rail-item.is-active { background: var(--rail-active); color: #ffffff; }
+.mock-rail-item.is-active::before { content: ''; position: absolute; left: -4px; top: 4px; bottom: 4px; width: 2px; background: var(--color-accent); }
+.mock-sidebar { width: 224px; flex: none; background: var(--color-surface); border-right: 1px solid var(--color-border); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.mock-sidebar-head { padding: 10px 12px 8px; font-size: var(--text-size-12); font-weight: 600; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--color-border); }
+.mock-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--color-bg); }
+
+/* Spec Callout Overlay */
+.spec-callout { display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px; border: 1px dashed var(--color-accent); border-left: 3px solid var(--color-accent); border-radius: var(--radius); background: var(--color-accent-soft); color: var(--color-text); font-size: var(--text-size-11); line-height: 1.5; }
+body.hide-specs .spec-callout { display: none !important; }
+.spec-callout-tag { flex: none; display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: var(--radius); background: var(--color-accent); color: #ffffff; font-size: var(--text-size-10); font-weight: 600; white-space: nowrap; }
+.spec-callout code { font-family: var(--font-mono); font-size: var(--text-size-11); padding: 0 4px; border-radius: 2px; background: var(--color-surface); border: 1px solid var(--color-border); color: var(--color-primary); }
+
+/* Helpers */
+.list-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.toolbar-actions { display: flex; align-items: center; gap: 8px; }
+.toolbar-search { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.toolbar-keyword { width: 150px; }
+.list-page-filter { width: 120px; }
+
+.list-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 220px; padding: 28px 12px 32px; text-align: center; background: var(--color-surface); }
+.list-state--loading { align-items: stretch; justify-content: flex-start; padding: 8px 12px; text-align: left; }
+.skeleton-row { display: flex; gap: 12px; align-items: center; height: 34px; border-bottom: 1px solid var(--color-border); }
+.skeleton-bar { height: 10px; border-radius: 2px; background: var(--color-border); animation: skelPulse 1.4s ease-in-out infinite; }
+@keyframes skelPulse { 0%,100% { opacity: 0.45; } 50% { opacity: 0.9; } }
+.list-state-glyph { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; color: var(--color-text-muted); background: var(--color-surface-muted); border: 1px solid var(--color-border); border-radius: var(--radius); }
+
+.kpi-grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.meta-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.launcher-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.option-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.option-card-item { padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface-muted); cursor: pointer; text-align: left; }
+.option-card-item.is-selected { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.step-gauge-track { height: 6px; border-radius: 9999px; background: var(--color-border); overflow: hidden; margin-top: 6px; }
+.step-gauge-fill { height: 100%; background: var(--color-accent); transition: width 0.15s ease-out; }
+.kpi-num { font-size: var(--text-size-20); font-weight: 600; font-family: var(--font-mono); }
+.kpi-label { margin-top: 2px; font-size: var(--text-size-11); color: var(--color-text-muted); }
+.meta-label { font-size: var(--text-size-11); color: var(--color-text-muted); }
+.meta-val { margin-top: 4px; font-size: var(--text-size-13); font-weight: 500; }
+
+.focused-stage { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: var(--color-bg); width: 100%; }
+.focused-card { width: min(400px, 100%); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); overflow: hidden; }
+.focused-card--wide { width: min(512px, 100%); }
+.focused-card-head { padding: 20px 24px 16px; border-bottom: 1px solid var(--color-border); background: var(--color-surface-muted); text-align: center; }
+.focused-card-body { padding: 20px 24px 22px; }
+.form-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.form-label { font-size: var(--text-size-12); font-weight: 500; color: var(--color-text); }
+.code-pre { margin: 0; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface-muted); font-family: var(--font-mono); font-size: var(--text-size-11); line-height: 1.55; overflow: auto; max-height: 55vh; white-space: pre; color: var(--color-text); }
+
+@media (max-width: 960px) {
+  .mock-sidebar { display: none; }
+  .option-card-grid, .meta-grid-4, .kpi-grid-5, .launcher-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+  </style>
+</head>
+<body>
+  <div class="studio-root">
+    <!-- Top Bar -->
+    <header class="studio-topbar">
+      <div class="studio-brand">
+        <span class="studio-logo">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
+          </svg>
+        </span>
+        <span class="studio-brand-title">dev_platform 统一规范 v3</span>
+      </div>
+
+      <nav id="studioNav" class="studio-nav" aria-label="规范与模板切换">
+        <button type="button" class="studio-tab" data-tab="overview">统一规范铁律</button>
+        <button type="button" class="studio-tab" data-tab="list">1·表格列表</button>
+        <button type="button" class="studio-tab" data-tab="config">2·配置画布</button>
+        <button type="button" class="studio-tab" data-tab="dialog">3·弹窗与表单</button>
+        <button type="button" class="studio-tab" data-tab="task">4·任务工作流</button>
+        <button type="button" class="studio-tab" data-tab="focused">5·独立聚焦</button>
+      </nav>
+
+      <div class="studio-controls">
+        <button type="button" id="btnViewSource" class="el-button el-button--small" style="display:none">查看 Vue 源码</button>
+        <div class="studio-ctrl-group">
+          <span>主题</span>
+          <select id="themeSelect" class="el-select-native is-small">
+            <option value="light">浅色</option>
+            <option value="warm">暖阳</option>
+            <option value="midnight">极光(深色)</option>
+          </select>
+        </div>
+        <div class="studio-ctrl-group">
+          <span>字号</span>
+          <select id="fontSizeSelect" class="el-select-native is-small">
+            <option value="12">12px</option>
+            <option value="14" selected>14px</option>
+            <option value="16">16px</option>
+          </select>
+        </div>
+        <div class="studio-ctrl-group">
+          <span>规范标注</span>
+          <button type="button" id="specToggle" class="el-switch-btn is-checked" aria-label="切换规范标注"></button>
+        </div>
+      </div>
+    </header>
+
+    <div class="studio-stage">
+      <!-- ==================== TAB 0: UNIFIED V3 OVERVIEW ==================== -->
+      <section class="tab-pane" data-pane="overview">
+        <main class="mock-main">
+          <!-- Even the Overview uses the EXACT SAME .page-header! -->
+          <header class="page-header">
+            <div class="page-header-left">
+              <div class="page-title-row">
+                <h1 class="page-title">dev_platform 全站一致性规范 v3（零跳动统一骨架）</h1>
+                <span class="el-tag el-tag--success">5 条铁律已全量落地</span>
+                <span class="el-tag entity-chip entity-chip--role">零新增组件</span>
+              </div>
+              <p class="page-subtitle">快速切换顶栏 1~4 号模板即可直观验证：所有工作区页面的通栏白底页头、标题坐标、24px 左侧基准线与 L0灰/L1白/L2浅灰 层级完全锁死零抖动。</p>
+            </div>
+          </header>
+
+          <div class="page-scroll-body">
+            <div class="kpi-grid-5">
+              <div class="surface-card"><div class="kpi-num">100% 铺满</div><div class="kpi-label">工作区通栏 + 24px 左对齐</div></div>
+              <div class="surface-card"><div class="kpi-num">0px 抖动</div><div class="kpi-label">全站唯一通栏白底页头</div></div>
+              <div class="surface-card"><div class="kpi-num">L0→L1→L2</div><div class="kpi-label">灰底→白卡→浅灰内衬不反转</div></div>
+              <div class="surface-card"><div class="kpi-num">880px</div><div class="kpi-label">表单区内部左对齐阅读宽</div></div>
+              <div class="surface-card"><div class="kpi-num">480/640/720</div><div class="kpi-label">弹窗三档宽度 (px)</div></div>
+            </div>
+
+            <section class="surface-card">
+              <div class="surface-card-head">
+                <div>
+                  <h2 class="surface-card-title">一、v3 全站一致性 5 条铁律（彻底根治“草台班子”拼凑感）</h2>
+                  <p class="surface-card-desc">以下 5 条规范已直接应用于全部 5 套可交互模板页，点击右侧链接可直接对比切换体验。</p>
+                </div>
+              </div>
+              <div class="ep-table-wrap" style="border:1px solid var(--color-border);border-radius:var(--radius)">
+                <table class="ep-table">
+                  <thead>
+                    <tr><th style="width:130px">一致性维度</th><th style="width:260px">v2/现网割裂问题</th><th>v3 统一收口铁律（所有模板严格对齐）</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>1. 容器宽度与基准线</td><td>列表铺满、配置居中 1080px、任务 1040px</td><td>工作区内<b>全站 100% 铺满 + 统一 24px 左对齐基准线</b>；表单内容内部左对齐限宽 <code>880px</code>，表格吃满可用宽度</td></tr>
+                    <tr><td>2. 唯一通栏页头</td><td>白底、透明灰底、卡片内标题三种写法混用</td><td>全站唯一 <code>.page-header</code>：<b>白底(--color-surface) + 1px 底边线 + padding 14px 24px</b>；徽章同行右置，右侧统一操作槽</td></tr>
+                    <tr><td>3. 三层表面不反转</td><td>列表白底、配置浅灰卡套白行、任务白灰混用</td><td><b>L0 画布(--color-bg) → L1 一级容器(--color-surface) → L2 内嵌块(--color-surface-muted)</b>，全站绝不反转</td></tr>
+                    <tr><td>4. 侧栏与控件密度</td><td>el-menu 与 sidebar.css 原生 26px 控件并存</td><td>纯导航用 <code>el-menu</code>，业务侧栏顶部统一 <code>el-button / el-input size="small"</code>(24px)，激活态统一左缘 2px accent</td></tr>
+                    <tr><td>5. 弹层与校验口径</td><td>多档弹窗宽、测试按钮进底栏、报错横幅混用</td><td>弹窗固化 <b>480/640/720px</b>，底栏仅「取消+保存」，辅助动作入 <code>#head-extra</code>；校验走 <code>el-form rules</code>，反馈走 <code>ElMessage</code></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="surface-card">
+              <div class="surface-card-head">
+                <div>
+                  <h2 class="surface-card-title">二、5 套标准模板与系统全场景覆盖矩阵（排除会话交互类）</h2>
+                  <p class="surface-card-desc">100% 复用现有自建组件 + Element Plus，覆盖除会话交互及 Monaco/Xterm 渲染器外的全部 45 个视图与弹层。</p>
+                </div>
+              </div>
+              <div class="ep-table-wrap" style="border:1px solid var(--color-border);border-radius:var(--radius)">
+                <table class="ep-table">
+                  <thead>
+                    <tr><th style="width:76px">编号</th><th style="width:170px">模板类型</th><th style="width:68px">覆盖数</th><th style="width:280px">对应系统页面 / 弹层</th><th>统一骨架说明</th><th style="width:82px">预览</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td class="font-mono">Type 01</td><td>表格列表类（含主从变体）</td><td class="font-mono">7 页</td><td>组织中心 6 页 + ModelServiceView</td><td>通栏白底页头 + L0灰底托L1白卡三段式（ListToolbar + el-table + 分页）</td><td><button type="button" class="el-button el-button--primary is-link" data-jump="list">查看模板</button></td></tr>
+                    <tr><td class="font-mono">Type 02</td><td>配置画布与多标签设置类</td><td class="font-mono">9 页</td><td>设置 4 页 + MCP + Agent(多签) + 引擎 3 页</td><td>通栏白底页头 + 贴边 el-tabs + L1白卡（表单内限 880px，表格铺满）</td><td><button type="button" class="el-button el-button--primary is-link" data-jump="config">查看模板</button></td></tr>
+                    <tr><td class="font-mono">Type 03</td><td>弹窗、表单与抽屉类</td><td class="font-mono">24 个</td><td>12+ EntityFormDialog + 工具弹窗 + 抽屉 + 确认框</td><td>480/640/720px 三档宽 + #head-extra + 行内 rules + 固定双按钮底栏</td><td><button type="button" class="el-button el-button--primary is-link" data-jump="dialog">查看模板</button></td></tr>
+                    <tr><td class="font-mono">Type 04</td><td>任务详情与工作流类</td><td class="font-mono">3 页</td><td>TasksView, TaskDetailView, TaskCreatePanel</td><td>24px 统一业务侧栏 + 通栏白底页头（徽章同行）+ L1 白卡元数据与日志</td><td><button type="button" class="el-button el-button--primary is-link" data-jump="task">查看模板</button></td></tr>
+                    <tr><td class="font-mono">Type 05</td><td>独立聚焦类（登录/空态）</td><td class="font-mono">2 页</td><td>LoginView, EmptyWorkspace</td><td>唯一居中单卡场景：3px 微倒角、零静止阴影、el-form large(32px)</td><td><button type="button" class="el-button el-button--primary is-link" data-jump="focused">查看模板</button></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </main>
+      </section>
+
+      <!-- ==================== TAB 1: LIST & TABLE (Unified v3) ==================== -->
+      <section class="tab-pane" data-pane="list">
+        <div class="mock-appshell">
+          <aside class="mock-rail">
+            <button type="button" class="mock-rail-item is-active" data-jump="list"><span>组织</span></button>
+            <button type="button" class="mock-rail-item" data-jump="config"><span>设置</span></button>
+            <button type="button" class="mock-rail-item" data-jump="dialog"><span>弹层</span></button>
+            <button type="button" class="mock-rail-item" data-jump="task"><span>任务</span></button>
+          </aside>
+          <aside class="mock-sidebar">
+            <div class="mock-sidebar-head"><span>列表场景</span><span style="font-size:var(--text-size-10);color:var(--color-text-muted)">el-menu</span></div>
+            <ul class="ep-menu" id="listVariantMenu">
+              <li class="ep-menu-item is-active" data-lvar="standard">标准单列表（组织中心）</li>
+              <li class="ep-menu-item" data-lvar="master">主从实体列表（模型服务）</li>
+            </ul>
+            <div style="padding:8px">
+              <div class="spec-callout"><span class="spec-callout-tag">统一坐标</span><div>对比切到「2·配置画布」或「4·任务工作流」：页头高度、白底、24px 左缘完全重合，0px 抖动。</div></div>
+            </div>
+          </aside>
+
+          <main class="mock-main">
+            <header class="page-header">
+              <div class="page-header-left">
+                <div class="page-title-row">
+                  <h1 id="listHeaderTitle" class="page-title">AI 提示词（标准单列表）</h1>
+                  <span id="listHeaderBadge" class="el-tag el-tag--success" style="display:none">服务已启用</span>
+                </div>
+                <p id="listHeaderDesc" class="page-subtitle">集中管理角色设定与工作流提示词；标准单列表页头右侧留空，主从变体放父级实体操作。</p>
+              </div>
+              <div id="listHeaderMasterActions" class="page-header-actions" style="display:none">
+                <button type="button" class="el-button el-button--small" data-toast="测试父级模型服务连通性">测试连接</button>
+                <button type="button" class="el-button el-button--small" data-jump="dialog">编辑服务</button>
+              </div>
+            </header>
+
+            <div class="page-list-body">
+              <div class="spec-callout" style="margin-bottom:10px"><span class="spec-callout-tag">L0→L1→L2 层级</span><div>外层 L0 灰底（<code>padding: 12px 24px</code>，与页头 24px 左对齐）托起 L1 白底三段式卡片（<code>.surface-card--flush</code>）；表头与分页底栏为 L2 浅灰衬底。</div></div>
+
+              <section class="surface-card surface-card--flush">
+                <div class="list-band-toolbar">
+                  <div class="list-toolbar">
+                    <div class="toolbar-actions">
+                      <button type="button" id="btnNewPrompt" class="el-button el-button--primary">+ 新建记录</button>
+                      <div class="el-seg-group is-small" id="listStateSeg">
+                        <button type="button" class="el-seg-item is-active" data-state="data">数据态</button>
+                        <button type="button" class="el-seg-item" data-state="loading">加载骨架</button>
+                        <button type="button" class="el-seg-item" data-state="filtered">筛选空态</button>
+                        <button type="button" class="el-seg-item" data-state="empty">无数据态</button>
+                      </div>
+                    </div>
+                    <form id="listSearchForm" class="toolbar-search">
+                      <select id="listCategoryFilter" class="el-select-native list-page-filter">
+                        <option value="all">全部 (5)</option>
+                        <option value="role">角色类</option>
+                        <option value="flow">流程类</option>
+                      </select>
+                      <input id="listKeywordInput" class="el-input-native toolbar-keyword" placeholder="搜索名称…" />
+                      <button type="submit" class="el-button el-button--primary">搜索</button>
+                      <button type="button" id="btnListReset" class="el-button">重置</button>
+                    </form>
+                  </div>
+                </div>
+
+                <div class="list-band-table">
+                  <div class="ep-table-wrap">
+                    <table class="ep-table">
+                      <thead>
+                        <tr>
+                          <th style="width:68px">ID</th><th style="width:170px">名称</th><th style="width:104px">分类(分类轨)</th>
+                          <th style="width:140px">推荐模型</th><th>职责说明</th><th style="width:82px">启用</th>
+                          <th style="width:132px">更新时间</th><th style="width:108px">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody id="listTableBody"></tbody>
+                    </table>
+                    <div id="listEmptyMount"></div>
+                  </div>
+                </div>
+
+                <div class="list-band-footer">
+                  <div class="ep-pagination" id="listPagination"></div>
+                </div>
+              </section>
+            </div>
+          </main>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: CONFIG CANVAS (Unified v3 Full-Bleed!) ==================== -->
+      <section class="tab-pane" data-pane="config">
+        <div class="mock-appshell">
+          <aside class="mock-rail">
+            <button type="button" class="mock-rail-item" data-jump="list"><span>组织</span></button>
+            <button type="button" class="mock-rail-item is-active" data-jump="config"><span>设置</span></button>
+            <button type="button" class="mock-rail-item" data-jump="dialog"><span>弹层</span></button>
+            <button type="button" class="mock-rail-item" data-jump="task"><span>任务</span></button>
+          </aside>
+          <aside class="mock-sidebar">
+            <div class="mock-sidebar-head"><span>设置与引擎中心</span><span style="font-size:var(--text-size-10);color:var(--color-text-muted)">el-menu</span></div>
+            <ul class="ep-menu" id="cfgSideMenu">
+              <li class="ep-menu-item is-active" data-cfg="appearance">外观与代理配置</li>
+              <li class="ep-menu-item" data-cfg="agents">Agent 后端与诊断</li>
+            </ul>
+          </aside>
+
+          <main class="mock-main">
+            <!-- IDENTICAL .page-header to Tab 1! -->
+            <header class="page-header">
+              <div class="page-header-left">
+                <div class="page-title-row"><h1 class="page-title">外观与代理配置（v3 铺满左对齐版）</h1></div>
+                <p class="page-subtitle">已废除 1080px 居中飘浮画布；与列表页共享同一条 24px 左对齐基准线、通栏白底页头与 L0灰→L1白→L2浅灰 层级。</p>
+              </div>
+              <div class="page-header-actions">
+                <button type="button" id="btnSaveConfig" class="el-button el-button--primary">保存全部配置</button>
+              </div>
+            </header>
+
+            <!-- Unified tabs bar flush under white header -->
+            <div class="page-tabs-bar" id="cfgTabsBar">
+              <button type="button" class="ep-tab-btn is-active" data-ctab="general"><span class="status-dot-sm"></span>外观与通用配置</button>
+              <button type="button" class="ep-tab-btn" data-ctab="agent"><span class="status-dot-sm"></span>Agent 后端与诊断（el-tabs 范式）</button>
+            </div>
+
+            <div class="page-scroll-body">
+              <div class="spec-callout"><span class="spec-callout-tag">v3 重构要点</span><div>① 外壳通栏铺满（无左右居中死白）；② 所有分区卡升级为 <b>L1 纯白底</b>（<code>.surface-card</code>），内部开关行/卡片选项退为 <b>L2 浅灰衬底</b>（<code>.inset-switch-row</code>），彻底解决白灰反转；③ 表单区通过 <code>.form-measure</code>（880px）左对齐控宽，表格区自然吃满宽度。</div></div>
+
+              <div id="cfgPaneGeneral" style="display:flex;flex-direction:column;gap:16px">
+                <section class="surface-card">
+                  <div class="surface-card-head">
+                    <div>
+                      <h2 class="surface-card-title">分区一：主题配色与全局开关（L1 白卡 + L2 浅灰内嵌块）</h2>
+                      <p class="surface-card-desc">内部包裹 <code>.form-measure</code>（max-width: 880px 左对齐），超宽屏下控件依然紧凑不拉扁。</p>
+                    </div>
+                  </div>
+                  <div class="form-measure" style="display:flex;flex-direction:column;gap:12px">
+                    <div class="option-card-grid" id="cfgThemeCards">
+                      <button type="button" class="option-card-item is-selected" data-theme-card="light"><div style="font-weight:600;font-size:var(--text-size-12)">浅色 (light)</div><div class="field-hint">浅色高对比调色板</div></button>
+                      <button type="button" class="option-card-item" data-theme-card="warm"><div style="font-weight:600;font-size:var(--text-size-12)">暖阳 (warm)</div><div class="field-hint">暖纸色调工作台</div></button>
+                      <button type="button" class="option-card-item" data-theme-card="midnight"><div style="font-weight:600;font-size:var(--text-size-12)">极光 (midnight)</div><div class="field-hint">深色终端调色板</div></button>
+                    </div>
+                    <div class="inset-switch-row">
+                      <div><div class="inset-switch-title">启用快捷助手浮窗</div><div class="inset-switch-desc">L2 浅灰衬底清晰嵌套于 L1 白卡之内，与弹窗内开关行保持 100% 视觉一致。</div></div>
+                      <button type="button" class="el-switch-btn is-checked" data-toggle-switch></button>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="surface-card">
+                  <div class="surface-card-head">
+                    <div><h2 class="surface-card-title">分区二：路径前后缀与引擎步数（#prefix .path-affix + EngineStepControl）</h2></div>
+                  </div>
+                  <div class="form-measure">
+                    <div class="entity-grid-2">
+                      <div class="form-field">
+                        <label class="form-label">代理路由挂载路径</label>
+                        <div class="el-input-group-prefix"><span class="path-affix">/proxy/</span><input value="docs-preview" /></div>
+                        <p class="field-hint">严禁写 prefix prop，必须使用 #prefix 插槽。</p>
+                      </div>
+                      <div class="form-field">
+                        <label class="form-label">单轮工具调用步数上限（EngineStepControl）</label>
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                          <input id="stepInput" type="number" class="el-input-native font-mono" value="25" min="-1" max="200" style="width:76px" />
+                          <div class="el-seg-group" id="stepSeg">
+                            <button type="button" class="el-seg-item" data-step="10">10 步</button>
+                            <button type="button" class="el-seg-item is-active" data-step="25">25 步</button>
+                            <button type="button" class="el-seg-item" data-step="50">50 步</button>
+                            <button type="button" class="el-seg-item" data-step="-1">不限(-1)</button>
+                          </div>
+                        </div>
+                        <div class="step-gauge-track"><div id="stepGaugeFill" class="step-gauge-fill" style="width:25%"></div></div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="surface-card">
+                  <div class="surface-card-head">
+                    <div>
+                      <h2 class="surface-card-title">分区三：内嵌自然高度表格（通栏铺满，彻底解除 866px 挤压）</h2>
+                      <p class="surface-card-desc">表格区块不套 .form-measure，直接随 L1 白卡铺满可用宽度，长路径与目标地址完整展示。</p>
+                    </div>
+                    <button type="button" class="el-button el-button--small el-button--primary" data-jump="dialog">新增代理</button>
+                  </div>
+                  <div class="ep-table-wrap" style="border:1px solid var(--color-border);border-radius:var(--radius)">
+                    <table class="ep-table">
+                      <thead><tr><th style="width:150px">名称</th><th style="width:92px">类型</th><th style="width:200px">访问路径</th><th>目标地址</th><th style="width:72px">启用</th><th style="width:136px">更新时间</th><th style="width:96px">操作</th></tr></thead>
+                      <tbody>
+                        <tr><td>文档预览站</td><td><span class="el-tag entity-chip entity-chip--directory">静态目录</span></td><td class="font-mono">/proxy/docs-preview</td><td class="font-mono">/srv/docs/dist</td><td><button type="button" class="el-switch-btn is-checked" data-toggle-switch></button></td><td class="font-mono">2026-12-03 12:10</td><td><button type="button" class="el-button el-button--primary is-link" data-jump="dialog">编辑</button></td></tr>
+                        <tr><td>本地调试 API</td><td><span class="el-tag entity-chip entity-chip--port">端口反代</span></td><td class="font-mono">/proxy/api-dev</td><td class="font-mono">127.0.0.1:8088</td><td><button type="button" class="el-switch-btn is-checked" data-toggle-switch></button></td><td class="font-mono">2026-12-02 17:45</td><td><button type="button" class="el-button el-button--primary is-link" data-jump="dialog">编辑</button></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+
+              <div id="cfgPaneAgent" style="display:none;flex-direction:column;gap:16px">
+                <div class="el-alert-box">前置环境提示（el-alert 合法场景）：仅用于需持续阅读的环境前提，操作报错统一走 ElMessage。</div>
+                <section class="surface-card">
+                  <div class="surface-card-head"><h2 class="surface-card-title">配额监控条（AgentUsagePanel 范式）</h2></div>
+                  <div class="form-measure">
+                    <div style="display:flex;justify-content:space-between;font-size:var(--text-size-12)"><span>5 小时滚动窗口配额</span><span class="font-mono">38% · 重置于 21:00</span></div>
+                    <div class="step-gauge-track"><div class="step-gauge-fill" style="width:38%;background:var(--color-success)"></div></div>
+                  </div>
+                </section>
+                <section class="surface-card">
+                  <div class="surface-card-head"><h2 class="surface-card-title">后端诊断与命令检测（BackendDiagnostics）</h2></div>
+                  <pre class="code-pre">[OK] binary: /usr/local/bin/claude (v1.0.42)
+[OK] transport: stdio · idle disconnect: 15 min</pre>
+                </section>
+              </div>
+            </div>
+          </main>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: DIALOG, FORM & DRAWER (Unified v3) ==================== -->
+      <section class="tab-pane" data-pane="dialog">
+        <main class="mock-main">
+          <header class="page-header">
+            <div class="page-header-left">
+              <div class="page-title-row">
+                <h1 class="page-title">弹窗、表单与抽屉规范（Type 03 · 覆盖全站 24 个弹层）</h1>
+                <span class="el-tag entity-chip entity-chip--assistant">480 / 640 / 720px 三档宽</span>
+              </div>
+              <p class="page-subtitle">基于 EntityFormDialog / SearchableSelect / McpServerChecklist / el-form / el-dialog / el-drawer / ElMessageBox 组合，零新增组件。</p>
+            </div>
+          </header>
+
+          <div class="page-scroll-body">
+            <div class="spec-callout"><span class="spec-callout-tag">弹层铁律</span><div>全局居中、<code>max-height: calc(100vh - 48px)</code> 内部滚动、零 <code>backdrop-filter</code>；底栏严格仅留 <b>取消 + 保存</b>（L2 浅灰衬底）；辅助动作强制放 <code>#head-extra</code>；字段校验走 <code>el-form rules</code> 行内红字。</div></div>
+
+            <section class="surface-card">
+              <div class="surface-card-head">
+                <div><h2 class="surface-card-title">一、四种标准弹层交互演示（点击实测）</h2></div>
+              </div>
+              <div class="launcher-grid">
+                <div class="inset-switch-row" style="flex-direction:column;gap:8px">
+                  <div><div class="inset-switch-title">标准实体表单弹窗</div><div class="inset-switch-desc"><code>EntityFormDialog</code> · 640px · #head-extra + 双列栅格</div></div>
+                  <button type="button" id="btnOpenStdDialog" class="el-button el-button--primary el-button--small">打开 640px 表单弹窗</button>
+                </div>
+                <div class="inset-switch-row" style="flex-direction:column;gap:8px">
+                  <div><div class="inset-switch-title">只读 / 工具型弹窗</div><div class="inset-switch-desc"><code>el-dialog</code> · 560px · Schema 查看 / 扫码 / 目录</div></div>
+                  <button type="button" id="btnOpenToolDialog" class="el-button el-button--small">打开 Schema 弹窗</button>
+                </div>
+                <div class="inset-switch-row" style="flex-direction:column;gap:8px">
+                  <div><div class="inset-switch-title">侧滑抽屉面板</div><div class="inset-switch-desc"><code>el-drawer</code> · 520px · 渠道实时调试流</div></div>
+                  <button type="button" id="btnOpenDrawer" class="el-button el-button--small">打开侧滑抽屉</button>
+                </div>
+                <div class="inset-switch-row" style="flex-direction:column;gap:8px">
+                  <div><div class="inset-switch-title">破坏性确认框</div><div class="inset-switch-desc"><code>ElMessageBox.confirm</code> · 440px · danger 主按钮</div></div>
+                  <button type="button" id="btnOpenConfirm" class="el-button el-button--danger el-button--small">触发删除确认框</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="surface-card">
+              <div class="surface-card-head">
+                <div>
+                  <h2 class="surface-card-title">二、标准表单排版与校验规范（.form-measure 880px 左对齐）</h2>
+                  <p class="surface-card-desc">弹窗内与独立表单页共用一套 <code>entity-editor.css</code> 语法与 L1/L2 表面层级。</p>
+                </div>
+                <button type="button" id="btnTestFormValidate" class="el-button el-button--small el-button--primary">模拟提交校验</button>
+              </div>
+              <div class="form-measure">
+                <div class="entity-grid-2">
+                  <div class="form-field">
+                    <label class="form-label">实体名称 <span style="color:var(--color-danger)">*</span>（行内 prop 校验态）</label>
+                    <input id="specFormName" class="el-input-native is-error" placeholder="留空触发行内红字，输入即消除" />
+                    <div id="specFormNameErr" class="form-error-msg">请输入名称（字段错误一律走行内 prop，不堆叠顶部横幅）</div>
+                  </div>
+                  <div class="form-field">
+                    <label class="form-label">来源切换（el-segmented 小范围互斥）</label>
+                    <div class="el-seg-group" id="specFormSourceSeg">
+                      <button type="button" class="el-seg-item is-active" data-src="lib">引用提示词库</button>
+                      <button type="button" class="el-seg-item" data-src="custom">自定义人设</button>
+                    </div>
+                  </div>
+                  <div class="form-field entity-col-span-2">
+                    <label class="form-label">模型选择（内置 SearchableSelect · 主副文本检索高亮 + 分类 chip）</label>
+                    <div id="specFormModelMount"></div>
+                  </div>
+                </div>
+
+                <div class="entity-form-section">
+                  <div class="entity-section-head entity-section-head-split">
+                    <h3 class="entity-section-title"><span class="entity-section-num">01</span>可折叠提示词预览（L2 衬底 · 消除双层滚动）</h3>
+                    <button type="button" id="btnTogglePreview" class="el-button el-button--primary is-link">展开全文</button>
+                  </div>
+                  <div class="entity-prompt-preview-box">
+                    <p id="specPromptText" class="entity-prompt-preview-text is-collapsed">你是 dev_platform 的前端架构审查专家。请严格依据 v3 全站一致性规范审查：
+1. 所有工作区页面必须使用通栏白底 .page-header（padding: 14px 24px），左缘与内容区 24px 对齐；
+2. 严禁出现 L1 卡片底色反转为浅灰、内部行反转为纯白的层级错乱；
+3. 弹窗底栏仅留取消/保存，辅助动作放入 #head-extra。</p>
+                  </div>
+                </div>
+
+                <div class="entity-form-section">
+                  <div class="entity-grid-2">
+                    <div>
+                      <h3 class="entity-section-title" style="margin-bottom:8px"><span class="entity-section-num">02</span>紧凑开关列表（McpServerChecklist）</h3>
+                      <div class="entity-switch-list">
+                        <div class="entity-switch-item">
+                          <div class="entity-switch-info"><span style="font-size:var(--text-size-12);font-weight:500">platform-memory</span><span class="el-tag entity-chip entity-chip--mcp-internal">内置</span></div>
+                          <button type="button" class="el-switch-btn is-checked" data-toggle-switch></button>
+                        </div>
+                        <div class="entity-switch-item">
+                          <div class="entity-switch-info"><span style="font-size:var(--text-size-12);font-weight:500">github-mcp</span><span class="el-tag entity-chip entity-chip--mcp-external">外部</span></div>
+                          <button type="button" class="el-switch-btn" data-toggle-switch></button>
+                        </div>
+                      </div>
+                    </div>
+                    <div>
+                      <h3 class="entity-section-title" style="margin-bottom:8px"><span class="entity-section-num">03</span>6 色标识色点（.entity-swatches）</h3>
+                      <div class="entity-swatches">
+                        <span class="entity-swatch is-picked" style="background:#3f5fd0" data-sw></span>
+                        <span class="entity-swatch" style="background:#0f8a7a" data-sw></span>
+                        <span class="entity-swatch" style="background:#b4611c" data-sw></span>
+                        <span class="entity-swatch" style="background:#b0467c" data-sw></span>
+                        <span class="entity-swatch" style="background:#7b52c4" data-sw></span>
+                        <span class="entity-swatch" style="background:#6b7f2a" data-sw></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+      </section>
+
+      <!-- ==================== TAB 4: TASK WORKFLOW (Unified v3 Header + L1 Cards!) ==================== -->
+      <section class="tab-pane" data-pane="task">
+        <div class="mock-appshell">
+          <aside class="mock-rail">
+            <button type="button" class="mock-rail-item" data-jump="list"><span>组织</span></button>
+            <button type="button" class="mock-rail-item" data-jump="config"><span>设置</span></button>
+            <button type="button" class="mock-rail-item" data-jump="dialog"><span>弹层</span></button>
+            <button type="button" class="mock-rail-item is-active" data-jump="task"><span>任务</span></button>
+          </aside>
+          <aside class="mock-sidebar">
+            <div class="sidebar-panel" style="padding-top:10px">
+              <div style="display:flex;gap:6px;padding:0 10px 8px">
+                <button type="button" id="btnNewTaskMode" class="el-button el-button--small el-button--primary" style="flex:1">+ 新建任务</button>
+              </div>
+              <div style="padding:0 10px 8px">
+                <input id="taskSearchInput" class="el-input-native is-small" style="width:100%" placeholder="筛选任务…" />
+              </div>
+              <div class="sidebar-list-container" id="taskSidebarList"></div>
+            </div>
+          </aside>
+
+          <main class="mock-main" id="taskMainMount"></main>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: STANDALONE FOCUSED CARD ==================== -->
+      <section class="tab-pane" data-pane="focused">
+        <div class="focused-stage">
+          <div style="margin-bottom:14px;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:560px;width:100%">
+            <div class="el-seg-group" id="focusedSeg">
+              <button type="button" class="el-seg-item is-active" data-fmode="login">登录认证页 (LoginView)</button>
+              <button type="button" class="el-seg-item" data-fmode="empty">工作台空态 (EmptyWorkspace)</button>
+            </div>
+            <div class="spec-callout" style="width:100%"><span class="spec-callout-tag">唯一居中例外</span><div>仅脱离工作台外壳的登录页与空工作台采用单卡居中：L0 灰底 + L1 纯白单卡 + L2 浅灰头栏，圆角 <b>3px</b>，零阴影，登录表单走 <code>size="large"</code>(32px)。</div></div>
+          </div>
+
+          <main id="focusedLoginCard" class="focused-card">
+            <header class="focused-card-head">
+              <div class="list-state-glyph" style="margin:0 auto 10px;color:var(--color-accent)">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>
+              </div>
+              <h1 style="margin:0;font-size:var(--text-size-14);font-weight:600">AI 开发项目管理平台</h1>
+              <p style="margin:4px 0 0;font-size:var(--text-size-12);color:var(--color-text-muted)">工程工作台与智能体协同环境</p>
+            </header>
+            <div class="focused-card-body">
+              <form id="loginDemoForm">
+                <div class="form-field"><label class="form-label">访问密码</label><input id="loginPwdInput" type="password" class="el-input-native is-large" placeholder="输入平台访问密码" /></div>
+                <button type="submit" class="el-button el-button--primary el-button--large" style="width:100%">进入工作台</button>
+              </form>
+            </div>
+          </main>
+
+          <section id="focusedEmptyCard" class="focused-card focused-card--wide" style="display:none">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--color-border);background:var(--color-surface-muted);font-size:var(--text-size-12)">
+              <span style="font-weight:500">工程工作台</span>
+              <span class="el-tag el-tag--success">就绪</span>
+            </div>
+            <div class="focused-card-body">
+              <h1 style="margin:0;font-size:var(--text-size-20);font-weight:600">工作台就绪</h1>
+              <p style="margin:4px 0 16px;font-size:var(--text-size-12);color:var(--color-text-muted)">从左侧选择一个项目、任务或配置模块开始协作。</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="el-button el-button--primary" data-jump="list">管理 AI 提示词</button>
+                <button type="button" class="el-button" data-jump="config">外观与引擎配置</button>
+                <button type="button" class="el-button" data-jump="task">查看自动化任务</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Overlays -->
+  <div id="entityDialogOverlay" class="ep-dialog-overlay">
+    <div class="ep-dialog" role="dialog" aria-modal="true">
+      <div class="ep-dialog-head">
+        <div class="entity-dialog-head">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px"><h2 id="dialogTitle" class="entity-dialog-title">新建提示词</h2><span id="dialogIdChip" class="entity-id-chip font-mono" style="display:none"></span></div>
+            <p class="entity-dialog-subtitle">EntityFormDialog.vue（宽 640px、垂直居中、内部滚动、底栏固定取消/保存）</p>
+          </div>
+          <button type="button" class="el-button el-button--small" data-toast="#head-extra 辅助动作：测试连接通过">测试连接</button>
+        </div>
+      </div>
+      <div class="ep-dialog-body">
+        <div class="entity-grid-2">
+          <div class="form-field"><label class="form-label">名称 *</label><input id="dlgName" class="el-input-native" placeholder="例如：前端架构审查专家" /></div>
+          <div class="form-field"><label class="form-label">分类</label><div class="el-seg-group" id="dlgCatSeg"><button type="button" class="el-seg-item is-active" data-cat="role">角色类</button><button type="button" class="el-seg-item" data-cat="flow">流程类</button></div></div>
+          <div class="form-field entity-col-span-2"><label class="form-label">推荐运行模型（内置 SearchableSelect）</label><div id="dlgModelSelectMount"></div></div>
+        </div>
+        <div class="entity-form-section">
+          <div class="inset-switch-row">
+            <div><div class="inset-switch-title">启用该记录</div><div class="inset-switch-desc">停用后不出现在默认下拉选项中。</div></div>
+            <button type="button" id="dlgEnabledSwitch" class="el-switch-btn is-checked"></button>
+          </div>
+        </div>
+        <div class="entity-form-section">
+          <div class="form-field" style="margin-bottom:0"><label class="form-label">职责说明（.entity-mono-input）</label><textarea id="dlgDesc" class="el-input-native entity-mono-input" rows="3" style="height:auto;padding:8px" placeholder="输入说明…"></textarea></div>
+        </div>
+      </div>
+      <div class="ep-dialog-foot"><div class="entity-dialog-foot"><div class="entity-dialog-actions" style="gap:12px"><button type="button" id="btnDlgCancel" class="el-button">取消</button><button type="button" id="btnDlgSave" class="el-button el-button--primary">保存</button></div></div></div>
+    </div>
+  </div>
+
+  <div id="toolDialogOverlay" class="ep-dialog-overlay">
+    <div class="ep-dialog" style="width:min(560px,100%)">
+      <div class="ep-dialog-head"><div class="entity-dialog-head"><div><h2 class="entity-dialog-title">工具输入 Schema（只读工具弹窗范式 · el-dialog）</h2><p class="entity-dialog-subtitle">对应 McpToolSchemaDialog / ServerDirectoryPicker / ChannelQrLoginDialog</p></div><span class="el-tag entity-chip entity-chip--mcp-internal">JSON Schema</span></div></div>
+      <div class="ep-dialog-body"><pre class="code-pre">{ "type": "object", "required": ["query", "scope"], "properties": { "query": { "type": "string" }, "scope": { "type": "string", "enum": ["global", "project"] } } }</pre></div>
+      <div class="ep-dialog-foot"><div class="entity-dialog-foot"><button type="button" id="btnToolDlgClose" class="el-button">关闭</button></div></div>
+    </div>
+  </div>
+
+  <div id="drawerOverlay" class="ep-drawer-overlay">
+    <div class="ep-drawer" role="dialog" aria-modal="true">
+      <div class="ep-dialog-head"><div class="entity-dialog-head"><div><h2 class="entity-dialog-title">渠道实时调试抽屉（el-drawer 范式 · 520px）</h2><p class="entity-dialog-subtitle">头部状态 + 中间独立滚动 + 底部 180px 工具条</p></div><button type="button" id="btnDrawerClose" class="el-button el-button--small">关闭</button></div></div>
+      <div class="ep-dialog-body" style="display:flex;flex-direction:column;gap:10px">
+        <div class="inset-switch-row" style="flex-direction:column;gap:4px"><div style="font-size:var(--text-size-11);color:var(--color-text-muted)">入站事件 · 19:20</div><div style="font-size:var(--text-size-12)">/status 检查渠道绑定模型与连接状态</div></div>
+        <div class="surface-card" style="padding:10px 14px"><div style="font-size:var(--text-size-11);color:var(--color-success);margin-bottom:4px">AI 助手回复 · 19:20</div><div style="font-size:var(--text-size-12)">渠道在线，当前模型：Claude Sonnet 4，响应正常。</div></div>
+      </div>
+      <div class="ep-dialog-foot" style="display:flex;align-items:center;justify-content:space-between"><span style="font-size:var(--text-size-11);color:var(--color-text-muted)">抽屉底栏固定</span><button type="button" class="el-button el-button--primary el-button--small" data-toast="已发送测试消息">发送测试</button></div>
+    </div>
+  </div>
+
+  <div id="confirmOverlay" class="ep-dialog-overlay">
+    <div class="ep-dialog ep-dialog--sm">
+      <div class="ep-dialog-head"><h2 class="entity-dialog-title">删除确认（ElMessageBox.confirm）</h2></div>
+      <div class="ep-dialog-body" style="font-size:var(--text-size-12);line-height:1.6">确定要永久删除该记录吗？全站破坏性操作统一使用 <code>ElMessageBox.confirm</code>，严禁原生 <code>confirm()</code>。</div>
+      <div class="ep-dialog-foot"><div class="entity-dialog-foot"><div class="entity-dialog-actions" style="gap:12px"><button type="button" id="btnConfirmCancel" class="el-button">取消</button><button type="button" id="btnConfirmOk" class="el-button el-button--danger">确认删除</button></div></div></div>
+    </div>
+  </div>
+
+  <div id="sourceDialogOverlay" class="ep-dialog-overlay">
+    <div class="ep-dialog ep-dialog--lg">
+      <div class="ep-dialog-head"><div class="entity-dialog-head"><div><h2 class="entity-dialog-title">平台标准 Vue 3 + Element Plus 组件源码（v3 统一骨架）</h2><p class="entity-dialog-subtitle">零新增组件，直接复制落地到 web/src/features/</p></div><button type="button" id="btnCopySource" class="el-button el-button--small el-button--primary">复制源码</button></div></div>
+      <div class="ep-dialog-body"><pre id="sourceCodePre" class="code-pre"></pre></div>
+      <div class="ep-dialog-foot"><div class="entity-dialog-foot"><button type="button" id="btnSourceClose" class="el-button">关闭</button></div></div>
+    </div>
+  </div>
+
+  <div id="toastStack" class="ep-toast-stack"></div>
+
+  <script>
+  (function () {
+    const IS_SINGLE = false;
+    const INITIAL_TAB = 'overview';
+    const VUE_SNIPPETS = {"list": "<!-- Type 01 · 表格列表类（v3 统一通栏白底页头 + L0灰底托L1白卡三段式） -->\n<template>\n  <main class=\"flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--color-bg)]\">\n    <!-- 全站唯一通栏白底页头：padding 14px 24px，左对齐 24px 基准线 -->\n    <header class=\"page-header\">\n      <div class=\"page-header-left\">\n        <div class=\"page-title-row\">\n          <h1 class=\"page-title\">AI 提示词</h1>\n        </div>\n        <p class=\"page-subtitle\">集中管理角色设定与工作流提示词。</p>\n      </div>\n      <!-- 标准单列表留空；主从实体列表变体(ModelServiceView)放父级实体操作按钮 -->\n    </header>\n    <div class=\"page-list-body\">\n      <section class=\"surface-card surface-card--flush\">\n        <div class=\"list-band-toolbar\">\n          <ListToolbar v-model:keyword=\"keywordDraft\" placeholder=\"搜索提示词…\" @search=\"onSearch\" @reset=\"onReset\">\n            <template #actions><el-button type=\"primary\" :icon=\"Plus\" @click=\"openCreate\">新建</el-button></template>\n            <template #filters>\n              <el-select v-model=\"category\" class=\"list-page-filter\" @change=\"page = 1\">\n                <el-option :label=\"`全部 (${rows.length})`\" value=\"all\" />\n                <el-option label=\"角色类\" value=\"role\" />\n                <el-option label=\"流程类\" value=\"flow\" />\n              </el-select>\n            </template>\n          </ListToolbar>\n        </div>\n        <div class=\"list-band-table\">\n          <el-table :data=\"pagedRows\" height=\"100%\">\n            <el-table-column prop=\"name\" label=\"名称\" min-width=\"180\" show-overflow-tooltip />\n            <el-table-column label=\"分类\" width=\"96\">\n              <template #default=\"{ row }\"><el-tag class=\"entity-chip\" :class=\"`entity-chip--${row.category}`\">{{ row.categoryLabel }}</el-tag></template>\n            </el-table-column>\n            <el-table-column label=\"操作\" width=\"120\" fixed=\"right\">\n              <template #default=\"{ row }\">\n                <div class=\"flex items-center gap-2\">\n                  <el-button link type=\"primary\" size=\"small\" @click=\"openEdit(row)\">编辑</el-button>\n                  <el-button link type=\"danger\" size=\"small\" @click=\"onDelete(row)\">删除</el-button>\n                </div>\n              </template>\n            </el-table-column>\n            <template #empty><ListEmptyState :state=\"emptyState\" :icon=\"EditPen\" title=\"暂无数据\" @reset=\"onReset\" /></template>\n          </el-table>\n        </div>\n        <div class=\"list-band-footer\">\n          <el-pagination v-model:current-page=\"page\" v-model:page-size=\"pageSize\" :page-sizes=\"[10,20,50]\" :total=\"total\" size=\"small\" background layout=\"total, sizes, prev, pager, next\" />\n        </div>\n      </section>\n    </div>\n  </main>\n</template>", "config": "<!-- Type 02 · 配置画布类（v3 废除居中 1080px，统一通栏白底页头 + L1 白卡 + 内部 .form-measure 左对齐限宽） -->\n<template>\n  <main class=\"flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--color-bg)]\">\n    <header class=\"page-header\">\n      <div class=\"page-header-left\">\n        <div class=\"page-title-row\"><h1 class=\"page-title\">外观与引擎配置</h1></div>\n        <p class=\"page-subtitle\">与列表页共享同一条 24px 左侧基准线与 L0/L1/L2 表面层级。</p>\n      </div>\n      <div class=\"page-header-actions\"><el-button type=\"primary\" @click=\"onSave\">保存配置</el-button></div>\n    </header>\n    <div class=\"page-scroll-body\">\n      <section class=\"surface-card\">\n        <div class=\"surface-card-head\"><h2 class=\"surface-card-title\">基础配置（表单区内部左对齐限宽 880px）</h2></div>\n        <div class=\"form-measure\">\n          <div class=\"inset-switch-row\">\n            <div><div class=\"inset-switch-title\">启用快捷助手</div><div class=\"inset-switch-desc\">L2 浅灰衬底嵌在 L1 白卡内，层级不反转。</div></div>\n            <el-switch v-model=\"form.quickAssistant\" />\n          </div>\n          <el-form label-position=\"top\" class=\"entity-grid-2 mt-3\">\n            <el-form-item label=\"代理前缀\"><el-input v-model=\"form.path\"><template #prefix><span class=\"path-affix\">/proxy/</span></template></el-input></el-form-item>\n            <el-form-item label=\"步数上限\"><EngineStepControl v-model=\"form.maxSteps\" /></el-form-item>\n          </el-form>\n        </div>\n      </section>\n      <section class=\"surface-card\">\n        <div class=\"surface-card-head\"><h2 class=\"surface-card-title\">内嵌表格（直接铺满可用宽度，告别 866px 挤压）</h2></div>\n        <el-table :data=\"proxies\">...</el-table>\n      </section>\n    </div>\n  </main>\n</template>", "dialog": "<!-- Type 03 · 弹窗、表单与抽屉规范（v3：480/640/720 三档宽，#head-extra 辅助动作，底栏双按钮） -->\n<template>\n  <EntityFormDialog title=\"编辑 AI 助手\" subtitle=\"全局居中、内部滚动、底栏固定取消/保存\" :identifier=\"101\" :width=\"640\" @save=\"onSave\">\n    <template #head-extra><el-button size=\"small\" @click=\"onTest\">测试连接</el-button></template>\n    <el-form ref=\"formRef\" :model=\"form\" :rules=\"rules\" label-position=\"top\">\n      <div class=\"entity-grid-2\">\n        <el-form-item label=\"助手名称\" prop=\"name\"><el-input v-model=\"form.name\" /></el-form-item>\n        <el-form-item label=\"提示词来源\"><el-segmented v-model=\"form.source\" :options=\"sourceOpts\" /></el-form-item>\n        <el-form-item label=\"默认大模型\" prop=\"modelId\" class=\"entity-col-span-2\">\n          <SearchableSelect v-model=\"form.modelId\" :options=\"modelOptions\" mono-sub />\n        </el-form-item>\n      </div>\n      <div class=\"entity-form-section\"><McpServerChecklist v-model=\"form.mcpIds\" /></div>\n    </el-form>\n  </EntityFormDialog>\n</template>", "task": "<!-- Type 04 · 任务详情与工作流类（v3：标题移入通栏白底 .page-header，徽章同行右置，主体 L1 白卡） -->\n<template>\n  <main class=\"flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--color-bg)]\">\n    <header class=\"page-header\">\n      <div class=\"page-header-left\">\n        <div class=\"page-title-row\">\n          <h1 class=\"page-title\">{{ task.title }}</h1>\n          <el-tag class=\"entity-chip entity-chip--flow\">定时任务</el-tag>\n          <el-tag type=\"success\">上次成功</el-tag>\n        </div>\n        <p class=\"page-subtitle\">自动拉取最新分支并执行类型检查与源码守卫。</p>\n      </div>\n      <div class=\"page-header-actions\">\n        <el-button type=\"primary\" @click=\"onRun\">立即执行</el-button>\n        <el-button @click=\"onCreate\">新建任务</el-button>\n      </div>\n    </header>\n    <div class=\"page-scroll-body\">\n      <div class=\"meta-grid-4\">...L1 surface-card 元数据卡...</div>\n      <section class=\"surface-card\"><el-table :data=\"runs\">...</el-table></section>\n    </div>\n  </main>\n</template>", "focused": "<!-- Type 05 · 独立聚焦类（唯一允许居中的脱离外壳场景：3px 微倒角、零阴影、el-form size=\"large\"） -->\n<template>\n  <div class=\"focused-stage\">\n    <main class=\"focused-card\">\n      <header class=\"focused-card-head\">\n        <h1 class=\"text-[var(--text-size-14)] font-semibold\">AI 开发项目管理平台</h1>\n        <p class=\"text-[var(--text-size-12)] text-[var(--color-text-muted)]\">工程工作台与智能体协同环境</p>\n      </header>\n      <div class=\"focused-card-body\">\n        <el-form :model=\"form\" :rules=\"rules\" label-position=\"top\" @submit.prevent=\"onSubmit\">\n          <el-form-item label=\"访问密码\" prop=\"password\"><el-input v-model=\"form.password\" type=\"password\" show-password size=\"large\" /></el-form-item>\n          <el-button type=\"primary\" size=\"large\" native-type=\"submit\" class=\"w-full\">进入工作台</el-button>\n        </el-form>\n      </div>\n    </main>\n  </div>\n</template>"};
+
+    const THEMES = {
+      light: {
+        dark: false,
+        vars: {
+          '--color-bg': '#f4f5f7', '--color-surface': '#ffffff', '--color-surface-muted': '#f8fafc',
+          '--color-text': '#1f2328', '--color-text-muted': '#64748b', '--color-border': '#e3e6eb',
+          '--color-border-strong': '#cbd5e1', '--color-primary': '#2563eb', '--color-primary-hover': '#1d4ed8',
+          '--color-primary-soft': '#e8effd', '--color-on-primary': '#ffffff', '--color-danger': '#b91c1c',
+          '--color-danger-border': '#fca5a5', '--color-danger-soft': '#fee2e2', '--color-accent': '#4a8ad6',
+          '--color-accent-soft': '#edf3fb', '--color-success': '#15803d', '--color-success-soft': '#ecfdf5',
+          '--color-success-border': '#86efac', '--color-warning': '#92400e', '--color-warning-soft': '#fffbeb',
+          '--color-warning-border': '#fcd34d', '--color-info': '#0369a1', '--color-info-soft': '#eff6ff',
+          '--color-info-border': '#93c5fd', '--rail-bg': '#1e2330', '--rail-text': '#aab2c5', '--rail-active': '#3b4560'
+        }
+      },
+      warm: {
+        dark: false,
+        vars: {
+          '--color-bg': '#f6f1e7', '--color-surface': '#fffaf0', '--color-surface-muted': '#f1e8d8',
+          '--color-text': '#3a3226', '--color-text-muted': '#7a6f5c', '--color-border': '#e4d9c5',
+          '--color-border-strong': '#d3c4a8', '--color-primary': '#b45309', '--color-primary-hover': '#92400e',
+          '--color-primary-soft': '#f9ead7', '--color-on-primary': '#ffffff', '--color-danger': '#b91c1c',
+          '--color-danger-border': '#e0a3a3', '--color-danger-soft': '#fbe3e3', '--color-accent': '#b45309',
+          '--color-accent-soft': '#fdf6eb', '--color-success': '#15803d', '--color-success-soft': '#eef7ee',
+          '--color-success-border': '#a7d8a7', '--color-warning': '#92400e', '--color-warning-soft': '#fdf6e3',
+          '--color-warning-border': '#e0c98a', '--color-info': '#1d4ed8', '--color-info-soft': '#eef2fb',
+          '--color-info-border': '#b9c8ea', '--rail-bg': '#4a3f2f', '--rail-text': '#cbbfa8', '--rail-active': '#6b5a3f'
+        }
+      },
+      midnight: {
+        dark: true,
+        vars: {
+          '--color-bg': '#0b1120', '--color-surface': '#111827', '--color-surface-muted': '#1e293b',
+          '--color-text': '#f1f5f9', '--color-text-muted': '#94a3b8', '--color-border': '#1f293d',
+          '--color-border-strong': '#334155', '--color-primary': '#38bdf8', '--color-primary-hover': '#0ea5e9',
+          '--color-primary-soft': '#082f49', '--color-on-primary': '#0f172a', '--color-danger': '#ef4444',
+          '--color-danger-border': '#7f1d1d', '--color-danger-soft': '#450a0a', '--color-accent': '#38bdf8',
+          '--color-accent-soft': '#0c4a6e', '--color-success': '#22c55e', '--color-success-soft': '#052e16',
+          '--color-success-border': '#14532d', '--color-warning': '#f59e0b', '--color-warning-soft': '#451a03',
+          '--color-warning-border': '#78350f', '--color-info': '#38bdf8', '--color-info-soft': '#082f49',
+          '--color-info-border': '#0284c7', '--rail-bg': '#060a12', '--rail-text': '#64748b', '--rail-active': '#0f172a'
+        }
+      }
+    };
+
+    function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function showToast(msg, type) {
+      const stack = document.getElementById('toastStack');
+      const el = document.createElement('div');
+      el.className = 'ep-toast' + (type ? ' ep-toast--' + type : '');
+      el.textContent = msg;
+      stack.appendChild(el);
+      setTimeout(() => el.remove(), 2200);
+    }
+
+    function mountSearchableSelect(container, config) {
+      let value = config.value; let query = '';
+      const wrap = document.createElement('div'); wrap.className = 'ss-wrap';
+      container.innerHTML = ''; container.appendChild(wrap);
+      function hl(text) {
+        const raw = String(text || ''); const q = query.trim();
+        if (!q) return esc(raw);
+        const i = raw.toLowerCase().indexOf(q.toLowerCase());
+        if (i < 0) return esc(raw);
+        return esc(raw.slice(0, i)) + '<span class="entity-option-hit">' + esc(raw.slice(i, i + q.length)) + '</span>' + esc(raw.slice(i + q.length));
+      }
+      function render() {
+        const sel = config.options.find(o => o.value === value);
+        const f = config.options.filter(o => !query.trim() || (o.label || '').toLowerCase().includes(query.trim().toLowerCase()) || (o.sub || '').toLowerCase().includes(query.trim().toLowerCase()));
+        wrap.innerHTML = `<button type="button" class="ss-trigger"><span class="select-label-main">${sel ? esc(sel.label) : '请选择'}</span>${sel && sel.sub ? '<span class="select-label-sub font-mono">' + esc(sel.sub) + '</span>' : ''}</button><span class="ss-caret">▾</span><div class="ss-popper"><input class="ss-search" placeholder="搜索主标题或次级说明…" value="${esc(query)}" /><div class="ss-list">${f.length ? f.map(o => `<div class="ss-opt ${o.value === value ? 'is-selected' : ''}" data-val="${esc(o.value)}"><div class="entity-option-main"><span class="entity-option-title">${hl(o.label)}</span><span class="entity-option-sub font-mono">${hl(o.sub)}</span></div>${o.tag ? '<span class="el-tag entity-chip entity-chip--' + o.kind + '">' + esc(o.tag) + '</span>' : ''}</div>`).join('') : '<div style="padding:10px;text-align:center;font-size:var(--text-size-11);color:var(--color-text-muted)">无匹配项</div>'}</div></div>`;
+        const trigger = wrap.querySelector('.ss-trigger'); const search = wrap.querySelector('.ss-search');
+        trigger.addEventListener('click', e => { e.stopPropagation(); const wasOpen = wrap.classList.contains('is-open'); document.querySelectorAll('.ss-wrap.is-open').forEach(w => w.classList.remove('is-open')); if (!wasOpen) { wrap.classList.add('is-open'); search.focus(); } });
+        search.addEventListener('click', e => e.stopPropagation());
+        search.addEventListener('input', e => { query = e.target.value; render(); wrap.classList.add('is-open'); wrap.querySelector('.ss-search').focus(); });
+        wrap.querySelectorAll('.ss-opt').forEach(optEl => optEl.addEventListener('click', e => { e.stopPropagation(); value = optEl.dataset.val; query = ''; wrap.classList.remove('is-open'); render(); }));
+      }
+      render();
+      return { getValue: () => value, setValue: (v) => { value = v; render(); } };
+    }
+    document.addEventListener('click', () => document.querySelectorAll('.ss-wrap.is-open').forEach(w => w.classList.remove('is-open')));
+
+    let activeTab = INITIAL_TAB;
+    function applyTheme(key) {
+      const p = THEMES[key] || THEMES.light;
+      Object.entries(p.vars).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
+      document.documentElement.style.colorScheme = p.dark ? 'dark' : 'light';
+      document.getElementById('themeSelect').value = key;
+      document.querySelectorAll('[data-theme-card]').forEach(c => c.classList.toggle('is-selected', c.dataset.themeCard === key));
+    }
+    function setTab(tabKey) {
+      activeTab = tabKey;
+      document.querySelectorAll('.studio-tab').forEach(b => b.classList.toggle('is-active', b.dataset.tab === tabKey));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('is-active', p.dataset.pane === tabKey));
+      document.getElementById('btnViewSource').style.display = VUE_SNIPPETS[tabKey] ? 'inline-flex' : 'none';
+    }
+
+    if (IS_SINGLE) {
+      document.getElementById('studioNav').innerHTML = '<span style="font-size:var(--text-size-12);color:var(--color-text-muted);display:inline-flex;align-items:center;padding-left:8px">独立标准模板 v3 · 通栏白底页头 + 24px 左对齐 + L0/L1/L2 层级</span>';
+    } else {
+      document.querySelectorAll('.studio-tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    }
+    document.querySelectorAll('[data-jump]').forEach(b => b.addEventListener('click', () => setTab(b.dataset.jump)));
+    document.getElementById('themeSelect').addEventListener('change', e => applyTheme(e.target.value));
+    document.querySelectorAll('[data-theme-card]').forEach(c => c.addEventListener('click', () => applyTheme(c.dataset.themeCard)));
+    document.getElementById('fontSizeSelect').addEventListener('change', e => document.documentElement.style.setProperty('--font-size-base', e.target.value + 'px'));
+    document.getElementById('specToggle').addEventListener('click', function () { this.classList.toggle('is-checked'); document.body.classList.toggle('hide-specs', !this.classList.contains('is-checked')); });
+    document.querySelectorAll('[data-toggle-switch]').forEach(btn => btn.addEventListener('click', () => btn.classList.toggle('is-checked')));
+    document.querySelectorAll('[data-toast]').forEach(btn => btn.addEventListener('click', () => showToast(btn.dataset.toast, 'success')));
+
+    document.getElementById('btnViewSource').addEventListener('click', () => { document.getElementById('sourceCodePre').textContent = VUE_SNIPPETS[activeTab] || ''; document.getElementById('sourceDialogOverlay').classList.add('is-open'); });
+    document.getElementById('btnSourceClose').addEventListener('click', () => document.getElementById('sourceDialogOverlay').classList.remove('is-open'));
+    document.getElementById('btnCopySource').addEventListener('click', () => {
+      const txt = document.getElementById('sourceCodePre').textContent;
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt).then(() => showToast('已复制 Vue 模板源码', 'success')).catch(() => showToast('已选中源码', 'success')); }
+      else { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); showToast('已复制 Vue 模板源码', 'success'); }
+    });
+
+    const MODEL_OPTIONS = [
+      { value: 'claude-sonnet-4', label: 'Claude Sonnet 4', sub: 'Anthropic 官方服务 · claude-sonnet-4-20250514', tag: 'LLM', kind: 'model-llm' },
+      { value: 'gpt-4.1', label: 'GPT-4.1', sub: 'OpenAI 网关 · gpt-4.1-2025-04-14', tag: 'LLM', kind: 'model-llm' },
+      { value: 'deepseek-r1', label: 'DeepSeek R1', sub: 'DeepSeek 推理集群 · deepseek-reasoner', tag: 'LLM', kind: 'model-llm' }
+    ];
+    const PROJECT_OPTIONS = [
+      { value: 'dev_platform', label: 'dev_platform', sub: '/workspace/nickdevelop/dev_platform', tag: 'Git', kind: 'scope-project' },
+      { value: 'agent_memory', label: 'agent-memory-mcp', sub: '/workspace/nickdevelop/agent-memory-mcp', tag: 'MCP', kind: 'mcp-external' }
+    ];
+
+    /* Template 1 */
+    let listRows = [
+      { id: 101, name: '前端架构审查专家', category: 'role', categoryLabel: '角色类', model: 'claude-sonnet-4', enabled: true, desc: '按 v3 统一规范审计通栏页头与 L0/L1/L2 表面层级', updatedAt: '2026-12-03 14:20' },
+      { id: 102, name: 'PR 变更风险分级流程', category: 'flow', categoryLabel: '流程类', model: 'gpt-4.1', enabled: true, desc: '自动分析 Diff 影响面并生成回归测试清单', updatedAt: '2026-12-03 11:05' },
+      { id: 103, name: 'Go 并发死锁诊断师', category: 'role', categoryLabel: '角色类', model: 'deepseek-r1', enabled: true, desc: '排查 goroutine 泄漏、channel 阻塞与锁顺序问题', updatedAt: '2026-12-02 19:42' },
+      { id: 104, name: '发布前检查单流水线', category: 'flow', categoryLabel: '流程类', model: 'claude-sonnet-4', enabled: false, desc: '核验 typecheck、vitest 守卫与构建产物体积基线', updatedAt: '2026-12-01 16:30' },
+      { id: 105, name: 'SQL 慢查询优化顾问', category: 'role', categoryLabel: '角色类', model: 'gpt-4.1', enabled: true, desc: '针对 SQLite / PostgreSQL 执行计划给出索引重构建议', updatedAt: '2026-11-30 09:15' }
+    ];
+    let listPreviewState = 'data', listKeyword = '', listCat = 'all', editingRowId = null, dlgCat = 'role';
+    const dlgModelSelect = mountSearchableSelect(document.getElementById('dlgModelSelectMount'), { value: 'claude-sonnet-4', options: MODEL_OPTIONS });
+    mountSearchableSelect(document.getElementById('specFormModelMount'), { value: 'claude-sonnet-4', options: MODEL_OPTIONS });
+
+    document.querySelectorAll('#listVariantMenu .ep-menu-item').forEach(li => li.addEventListener('click', () => {
+      document.querySelectorAll('#listVariantMenu .ep-menu-item').forEach(x => x.classList.toggle('is-active', x === li));
+      const isMaster = li.dataset.lvar === 'master';
+      document.getElementById('listHeaderTitle').textContent = isMaster ? 'Anthropic 官方服务（主从实体列表变体）' : 'AI 提示词（标准单列表）';
+      document.getElementById('listHeaderDesc').textContent = isMaster ? 'API Base: https://api.anthropic.com · 主从变体允许页头右侧放父级服务操作，子列表仍守三段式。' : '集中管理角色设定与工作流提示词；标准单列表页头右侧留空，主从变体放父级实体操作。';
+      document.getElementById('listHeaderBadge').style.display = isMaster ? 'inline-flex' : 'none';
+      document.getElementById('listHeaderMasterActions').style.display = isMaster ? 'flex' : 'none';
+    }));
+
+    function renderListTable() {
+      const tbody = document.getElementById('listTableBody');
+      const emptyMount = document.getElementById('listEmptyMount');
+      const pag = document.getElementById('listPagination');
+      document.querySelector('#listCategoryFilter option[value="all"]').textContent = `全部 (${listRows.length})`;
+      const filtered = listPreviewState !== 'data' ? [] : listRows.filter(r => {
+        if (listCat !== 'all' && r.category !== listCat) return false;
+        const q = listKeyword.trim().toLowerCase();
+        if (q && !r.name.toLowerCase().includes(q) && !r.desc.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      if (filtered.length === 0) {
+        tbody.innerHTML = '';
+        const mode = listPreviewState === 'loading' ? 'loading' : (listPreviewState === 'filtered' || listKeyword.trim() ? 'filtered' : 'empty');
+        if (mode === 'loading') {
+          emptyMount.innerHTML = '<div class="list-state list-state--loading">' + Array.from({ length: 6 }).map(() => `<div class="skeleton-row"><div class="skeleton-bar" style="width:20%"></div><div class="skeleton-bar" style="width:52px"></div><div class="skeleton-bar" style="flex:1"></div><div class="skeleton-bar" style="width:96px"></div></div>`).join('') + '</div>';
+        } else {
+          emptyMount.innerHTML = `<div class="list-state"><div class="list-state-glyph">✎</div><p style="margin:0;font-size:var(--text-size-13)">${mode === 'filtered' ? '没有匹配的记录' : '还没有任何记录'}</p><p style="margin:0;font-size:var(--text-size-12);color:var(--color-text-muted)">${mode === 'filtered' ? '请调整筛选条件或重置搜索关键词' : '点击下方按钮创建第一条记录'}</p><div style="margin-top:6px">${mode === 'filtered' ? '<button type="button" class="el-button el-button--small" id="btnEmptyReset">重置筛选</button>' : '<button type="button" class="el-button el-button--small el-button--primary" id="btnEmptyCreate">+ 新建记录</button>'}</div></div>`;
+          const rBtn = document.getElementById('btnEmptyReset'); if (rBtn) rBtn.addEventListener('click', resetList);
+          const cBtn = document.getElementById('btnEmptyCreate'); if (cBtn) cBtn.addEventListener('click', () => openPromptDialog(null));
+        }
+      } else {
+        emptyMount.innerHTML = '';
+        tbody.innerHTML = filtered.map(r => `<tr><td class="font-mono">#${r.id}</td><td title="${esc(r.name)}">${esc(r.name)}</td><td><span class="el-tag entity-chip entity-chip--${r.category}">${esc(r.categoryLabel)}</span></td><td class="font-mono">${esc(r.model)}</td><td title="${esc(r.desc)}">${esc(r.desc)}</td><td><button type="button" class="el-switch-btn ${r.enabled ? 'is-checked' : ''}" data-row-toggle="${r.id}"></button></td><td class="font-mono">${esc(r.updatedAt)}</td><td><div style="display:flex;gap:6px;align-items:center"><button type="button" class="el-button el-button--primary is-link" data-row-edit="${r.id}">编辑</button><button type="button" class="el-button el-button--danger is-link" data-row-del="${r.id}">删除</button></div></td></tr>`).join('');
+        tbody.querySelectorAll('[data-row-toggle]').forEach(b => b.addEventListener('click', () => { const r = listRows.find(x => x.id === Number(b.dataset.rowToggle)); if (r) { r.enabled = !r.enabled; renderListTable(); showToast(r.enabled ? '已启用' : '已停用', 'success'); } }));
+        tbody.querySelectorAll('[data-row-edit]').forEach(b => b.addEventListener('click', () => { const r = listRows.find(x => x.id === Number(b.dataset.rowEdit)); if (r) openPromptDialog(r); }));
+        tbody.querySelectorAll('[data-row-del]').forEach(b => b.addEventListener('click', () => { document.getElementById('confirmOverlay').classList.add('is-open'); }));
+      }
+      pag.innerHTML = `<span>共 ${filtered.length} 条</span><span class="ep-pager-btn">&lt;</span><span class="ep-pager-btn is-active">1</span><span class="ep-pager-btn">&gt;</span>`;
+    }
+    function resetList() { listPreviewState = 'data'; listCat = 'all'; listKeyword = ''; document.getElementById('listCategoryFilter').value = 'all'; document.getElementById('listKeywordInput').value = ''; document.querySelectorAll('#listStateSeg .el-seg-item').forEach(b => b.classList.toggle('is-active', b.dataset.state === 'data')); renderListTable(); }
+    function openPromptDialog(row) {
+      editingRowId = row ? row.id : null;
+      document.getElementById('dialogTitle').textContent = row ? '编辑提示词' : '新建提示词';
+      const idChip = document.getElementById('dialogIdChip');
+      if (row) { idChip.textContent = '#' + row.id; idChip.style.display = 'inline-flex'; } else { idChip.style.display = 'none'; }
+      document.getElementById('dlgName').value = row ? row.name : '';
+      document.getElementById('dlgDesc').value = row ? row.desc : '';
+      dlgCat = row ? row.category : 'role';
+      document.querySelectorAll('#dlgCatSeg .el-seg-item').forEach(b => b.classList.toggle('is-active', b.dataset.cat === dlgCat));
+      dlgModelSelect.setValue(row ? row.model : 'claude-sonnet-4');
+      document.getElementById('dlgEnabledSwitch').classList.toggle('is-checked', row ? row.enabled : true);
+      document.getElementById('entityDialogOverlay').classList.add('is-open');
+    }
+    document.getElementById('btnNewPrompt').addEventListener('click', () => openPromptDialog(null));
+    document.getElementById('btnDlgCancel').addEventListener('click', () => document.getElementById('entityDialogOverlay').classList.remove('is-open'));
+    document.getElementById('dlgEnabledSwitch').addEventListener('click', function () { this.classList.toggle('is-checked'); });
+    document.querySelectorAll('#dlgCatSeg .el-seg-item').forEach(b => b.addEventListener('click', () => { dlgCat = b.dataset.cat; document.querySelectorAll('#dlgCatSeg .el-seg-item').forEach(x => x.classList.toggle('is-active', x.dataset.cat === dlgCat)); }));
+    document.getElementById('btnDlgSave').addEventListener('click', () => {
+      const name = document.getElementById('dlgName').value.trim();
+      if (!name) { showToast('请填写名称', 'warning'); return; }
+      const desc = document.getElementById('dlgDesc').value.trim() || '新建规范记录';
+      const enabled = document.getElementById('dlgEnabledSwitch').classList.contains('is-checked');
+      const model = dlgModelSelect.getValue();
+      const catLabel = dlgCat === 'role' ? '角色类' : '流程类';
+      if (editingRowId) { const r = listRows.find(x => x.id === editingRowId); if (r) Object.assign(r, { name, category: dlgCat, categoryLabel: catLabel, model, enabled, desc }); showToast('已更新', 'success'); }
+      else { listRows.unshift({ id: Math.floor(200 + Math.random() * 700), name, category: dlgCat, categoryLabel: catLabel, model, enabled, desc, updatedAt: '2026-12-03 19:22' }); showToast('已新增', 'success'); }
+      listPreviewState = 'data'; document.getElementById('entityDialogOverlay').classList.remove('is-open'); renderListTable();
+    });
+    document.getElementById('listSearchForm').addEventListener('submit', e => { e.preventDefault(); listPreviewState = 'data'; listKeyword = document.getElementById('listKeywordInput').value; renderListTable(); });
+    document.getElementById('listCategoryFilter').addEventListener('change', e => { listPreviewState = 'data'; listCat = e.target.value; renderListTable(); });
+    document.getElementById('btnListReset').addEventListener('click', resetList);
+    document.querySelectorAll('#listStateSeg .el-seg-item').forEach(b => b.addEventListener('click', () => { listPreviewState = b.dataset.state; document.querySelectorAll('#listStateSeg .el-seg-item').forEach(x => x.classList.toggle('is-active', x === b)); renderListTable(); }));
+
+    /* Template 2 */
+    document.getElementById('btnSaveConfig').addEventListener('click', () => showToast('配置已保存（ElMessage 单点反馈）', 'success'));
+    function setCfgTab(key) {
+      document.querySelectorAll('#cfgTabsBar .ep-tab-btn').forEach(b => b.classList.toggle('is-active', b.dataset.ctab === key));
+      document.getElementById('cfgPaneGeneral').style.display = key === 'general' ? 'flex' : 'none';
+      document.getElementById('cfgPaneAgent').style.display = key === 'agent' ? 'flex' : 'none';
+    }
+    document.querySelectorAll('#cfgTabsBar .ep-tab-btn').forEach(b => b.addEventListener('click', () => setCfgTab(b.dataset.ctab)));
+    document.querySelectorAll('#cfgSideMenu .ep-menu-item').forEach(li => li.addEventListener('click', () => {
+      document.querySelectorAll('#cfgSideMenu .ep-menu-item').forEach(x => x.classList.toggle('is-active', x === li));
+      setCfgTab(li.dataset.cfg === 'agents' ? 'agent' : 'general');
+    }));
+    function setStepValue(val) {
+      const n = Number(val); const safe = (isNaN(n) || n <= 0) ? -1 : n;
+      document.getElementById('stepInput').value = safe;
+      document.getElementById('stepGaugeFill').style.width = (safe < 0 ? 100 : Math.min(100, safe)) + '%';
+      document.querySelectorAll('#stepSeg .el-seg-item').forEach(b => b.classList.toggle('is-active', Number(b.dataset.step) === safe));
+    }
+    document.getElementById('stepInput').addEventListener('change', e => setStepValue(e.target.value));
+    document.querySelectorAll('#stepSeg .el-seg-item').forEach(b => b.addEventListener('click', () => setStepValue(b.dataset.step)));
+
+    /* Template 3 */
+    document.getElementById('btnOpenStdDialog').addEventListener('click', () => openPromptDialog(listRows[0]));
+    document.getElementById('btnOpenToolDialog').addEventListener('click', () => document.getElementById('toolDialogOverlay').classList.add('is-open'));
+    document.getElementById('btnToolDlgClose').addEventListener('click', () => document.getElementById('toolDialogOverlay').classList.remove('is-open'));
+    document.getElementById('btnOpenDrawer').addEventListener('click', () => document.getElementById('drawerOverlay').classList.add('is-open'));
+    document.getElementById('btnDrawerClose').addEventListener('click', () => document.getElementById('drawerOverlay').classList.remove('is-open'));
+    document.getElementById('btnOpenConfirm').addEventListener('click', () => document.getElementById('confirmOverlay').classList.add('is-open'));
+    document.getElementById('btnConfirmCancel').addEventListener('click', () => document.getElementById('confirmOverlay').classList.remove('is-open'));
+    document.getElementById('btnConfirmOk').addEventListener('click', () => { document.getElementById('confirmOverlay').classList.remove('is-open'); showToast('已执行删除操作', 'warning'); });
+    document.getElementById('btnTestFormValidate').addEventListener('click', () => {
+      const inp = document.getElementById('specFormName'); const err = document.getElementById('specFormNameErr');
+      if (!inp.value.trim()) { inp.classList.add('is-error'); err.style.display = 'block'; showToast('表单存在必填项未填写', 'warning'); }
+      else { inp.classList.remove('is-error'); err.style.display = 'none'; showToast('表单校验通过', 'success'); }
+    });
+    document.getElementById('specFormName').addEventListener('input', function () { const ok = Boolean(this.value.trim()); this.classList.toggle('is-error', !ok); document.getElementById('specFormNameErr').style.display = ok ? 'none' : 'block'; });
+    document.querySelectorAll('#specFormSourceSeg .el-seg-item').forEach(b => b.addEventListener('click', () => { document.querySelectorAll('#specFormSourceSeg .el-seg-item').forEach(x => x.classList.toggle('is-active', x === b)); }));
+    document.getElementById('btnTogglePreview').addEventListener('click', function () { const p = document.getElementById('specPromptText'); const c = p.classList.toggle('is-collapsed'); this.textContent = c ? '展开全文' : '收起预览'; });
+    document.querySelectorAll('[data-sw]').forEach(sw => sw.addEventListener('click', () => { document.querySelectorAll('[data-sw]').forEach(x => x.classList.toggle('is-picked', x === sw)); }));
+
+    /* Template 4: Task Workflow with IDENTICAL .page-header + L0/L1/L2! */
+    const tasksData = [
+      { id: 't-1', title: '每日依赖安全与类型巡检', typeLabel: '定时任务', status: 'success', statusLabel: '上次成功', cron: '0 9 * * 1-5', engine: 'Claude Code', project: 'dev_platform', lastRun: '2026-12-03 09:00', duration: '00:01:42' },
+      { id: 't-2', title: '前端 Token 守卫回归验证', typeLabel: '手动触发', status: 'primary', statusLabel: '执行中', cron: '—', engine: 'Codex CLI', project: 'dev_platform', lastRun: '2026-12-03 18:10', duration: '00:00:38' },
+      { id: 't-3', title: '文档站点构建与链接巡检', typeLabel: '定时任务', status: 'warning', statusLabel: '等待调度', cron: '30 22 * * *', engine: 'OpenCode', project: 'agent-memory-mcp', lastRun: '2026-12-02 22:30', duration: '00:02:11' }
+    ];
+    let selectedTaskId = 't-1', taskViewMode = 'detail';
+    function renderTasks() {
+      const q = document.getElementById('taskSearchInput').value.trim().toLowerCase();
+      const list = tasksData.filter(t => !q || t.title.toLowerCase().includes(q) || t.project.toLowerCase().includes(q));
+      const side = document.getElementById('taskSidebarList');
+      side.innerHTML = list.map(t => `<div class="sidebar-card ${taskViewMode === 'detail' && selectedTaskId === t.id ? 'active' : ''}" data-tid="${t.id}"><div class="sidebar-card-row-top"><span class="sidebar-card-title">${esc(t.title)}</span><span class="el-tag el-tag--${t.status}">${esc(t.statusLabel)}</span></div><div class="sidebar-card-row-bottom"><span class="sidebar-card-meta font-mono">${esc(t.project)} · ${esc(t.cron)}</span></div></div>`).join('');
+      side.querySelectorAll('[data-tid]').forEach(el => el.addEventListener('click', () => { selectedTaskId = el.dataset.tid; taskViewMode = 'detail'; renderTasks(); }));
+
+      const main = document.getElementById('taskMainMount');
+      if (taskViewMode === 'detail') {
+        const t = tasksData.find(x => x.id === selectedTaskId) || tasksData[0];
+        main.innerHTML = `
+          <header class="page-header">
+            <div class="page-header-left">
+              <div class="page-title-row">
+                <h1 class="page-title">${esc(t.title)}</h1>
+                <span class="el-tag entity-chip entity-chip--flow">${esc(t.typeLabel)}</span>
+                <span class="el-tag el-tag--${t.status}">${esc(t.statusLabel)}</span>
+              </div>
+              <p class="page-subtitle">自动拉取最新分支、执行类型检查与源码守卫测试，并将异常结果推送到消息渠道。</p>
+            </div>
+            <div class="page-header-actions">
+              <button type="button" class="el-button el-button--primary" id="btnRunTask">立即执行</button>
+              <button type="button" class="el-button" id="btnSwitchCreateTask">新建任务</button>
+            </div>
+          </header>
+          <div class="page-scroll-body">
+            <div class="spec-callout"><span class="spec-callout-tag">v3 页头与卡片统一</span><div>废除旧版“把标题塞进独立卡片且徽章压在标题上方”的做法；现与列表页、配置页共用 <code>.page-header</code>，主体全部采用 L1 纯白 <code>.surface-card</code>。</div></div>
+            <div class="meta-grid-4">
+              <div class="surface-card" style="padding:12px 14px"><div class="meta-label">目标项目</div><div class="meta-val font-mono">${esc(t.project)}</div></div>
+              <div class="surface-card" style="padding:12px 14px"><div class="meta-label">执行引擎</div><div class="meta-val">${esc(t.engine)}</div></div>
+              <div class="surface-card" style="padding:12px 14px"><div class="meta-label">Cron 调度</div><div class="meta-val font-mono">${esc(t.cron)}</div></div>
+              <div class="surface-card" style="padding:12px 14px"><div class="meta-label">最近运行 / 耗时</div><div class="meta-val font-mono">${esc(t.lastRun)} · ${esc(t.duration)}</div></div>
+            </div>
+            <section class="surface-card">
+              <div class="surface-card-head"><h2 class="surface-card-title">执行历史记录（通栏铺满 · 等宽时间与耗时）</h2></div>
+              <div class="ep-table-wrap" style="border:1px solid var(--color-border);border-radius:var(--radius)">
+                <table class="ep-table">
+                  <thead><tr><th style="width:76px">批次</th><th style="width:96px">触发方式</th><th style="width:84px">结果</th><th style="width:136px">开始时间</th><th style="width:90px">耗时</th><th>执行摘要</th></tr></thead>
+                  <tbody>
+                    <tr><td class="font-mono">#842</td><td>Cron 调度</td><td><span class="el-tag el-tag--success">成功</span></td><td class="font-mono">2026-12-03 09:00</td><td class="font-mono">00:01:42</td><td>vue-tsc 0 errors · vitest 48/48 passed</td></tr>
+                    <tr><td class="font-mono">#831</td><td>Cron 调度</td><td><span class="el-tag el-tag--danger">失败</span></td><td class="font-mono">2026-12-01 09:00</td><td class="font-mono">00:00:54</td><td>检测到 1 处未定义 CSS token，已自动阻断</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        `;
+        document.getElementById('btnRunTask').addEventListener('click', () => showToast('已触发任务「' + t.title + '」执行', 'success'));
+        document.getElementById('btnSwitchCreateTask').addEventListener('click', () => { taskViewMode = 'create'; renderTasks(); });
+      } else {
+        main.innerHTML = `
+          <header class="page-header">
+            <div class="page-header-left">
+              <div class="page-title-row"><h1 class="page-title">新建自动化任务</h1></div>
+              <p class="page-subtitle">与配置页共享通栏白底页头、L1 纯白卡片与内部 .form-measure(880px) 左对齐表单。</p>
+            </div>
+            <div class="page-header-actions"><button type="button" class="el-button" id="btnBackTaskDetail">返回详情</button></div>
+          </header>
+          <div class="page-scroll-body">
+            <section class="surface-card">
+              <div class="form-measure">
+                <div class="entity-grid-2">
+                  <div class="form-field"><label class="form-label">任务标题 *</label><input id="newTaskTitle" class="el-input-native" placeholder="例如：每周前端体积基线审计" /></div>
+                  <div class="form-field"><label class="form-label">Cron 调度表达式（CronBuilder）</label><input id="newTaskCron" class="el-input-native entity-mono-input" value="0 9 * * 1-5" /></div>
+                  <div class="form-field"><label class="form-label">关联项目</label><div id="taskProjMount"></div></div>
+                  <div class="form-field"><label class="form-label">执行模型</label><div id="taskModelMount"></div></div>
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px"><button type="button" class="el-button" id="btnCancelNewTask">取消</button><button type="button" class="el-button el-button--primary" id="btnSaveNewTask">创建任务</button></div>
+              </div>
+            </section>
+          </div>
+        `;
+        const tp = mountSearchableSelect(document.getElementById('taskProjMount'), { value: 'dev_platform', options: PROJECT_OPTIONS });
+        mountSearchableSelect(document.getElementById('taskModelMount'), { value: 'claude-sonnet-4', options: MODEL_OPTIONS });
+        document.getElementById('btnBackTaskDetail').addEventListener('click', () => { taskViewMode = 'detail'; renderTasks(); });
+        document.getElementById('btnCancelNewTask').addEventListener('click', () => { taskViewMode = 'detail'; renderTasks(); });
+        document.getElementById('btnSaveNewTask').addEventListener('click', () => {
+          const title = document.getElementById('newTaskTitle').value.trim();
+          if (!title) { showToast('请输入任务标题', 'warning'); return; }
+          const id = 't-' + (tasksData.length + 1);
+          tasksData.unshift({ id, title, typeLabel: '定时任务', status: 'warning', statusLabel: '等待调度', cron: document.getElementById('newTaskCron').value || '0 9 * * *', engine: 'Claude Code', project: tp.getValue(), lastRun: '2026-12-03 19:22', duration: '00:00:00' });
+          selectedTaskId = id; taskViewMode = 'detail'; renderTasks(); showToast('任务已创建', 'success');
+        });
+      }
+    }
+    document.getElementById('btnNewTaskMode').addEventListener('click', () => { taskViewMode = 'create'; renderTasks(); });
+    document.getElementById('taskSearchInput').addEventListener('input', renderTasks);
+
+    /* Template 5 */
+    document.querySelectorAll('#focusedSeg .el-seg-item').forEach(b => b.addEventListener('click', () => {
+      const m = b.dataset.fmode;
+      document.querySelectorAll('#focusedSeg .el-seg-item').forEach(x => x.classList.toggle('is-active', x === b));
+      document.getElementById('focusedLoginCard').style.display = m === 'login' ? 'block' : 'none';
+      document.getElementById('focusedEmptyCard').style.display = m === 'empty' ? 'block' : 'none';
+    }));
+    document.getElementById('loginDemoForm').addEventListener('submit', e => { e.preventDefault(); if (!document.getElementById('loginPwdInput').value) { showToast('请输入访问密码', 'warning'); return; } showToast('认证通过（模板演示态）', 'success'); });
+
+    applyTheme('light');
+    setTab(INITIAL_TAB);
+    renderListTable();
+    renderTasks();
+  })();
+  </script>
+</body>
+</html>
