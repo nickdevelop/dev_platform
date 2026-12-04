@@ -32,7 +32,9 @@ describe('Column 2 (Sidebar) Design Consistency across menus', () => {
 
     // Zone B: Search with inset icon and filter
     expect(wrapper.find('.sidebar-search-bar').exists()).toBe(true)
-    expect(wrapper.find('.sidebar-search-icon').exists()).toBe(true)
+    // el-input owns the field and its inset magnifier prefix (§3.4).
+    expect(wrapper.find('.sidebar-search-bar .el-input').exists()).toBe(true)
+    expect(wrapper.find('.sidebar-search-bar .el-input__prefix').exists()).toBe(true)
     expect(wrapper.find('.sidebar-filter-bar').exists()).toBe(true)
     expect(wrapper.find('[data-test="show-task-sessions"]').exists()).toBe(true)
 
@@ -49,7 +51,8 @@ describe('Column 2 (Sidebar) Design Consistency across menus', () => {
 
     // Zone B: Search with inset icon and dropdown filters
     expect(wrapper.find('.sidebar-search-bar').exists()).toBe(true)
-    expect(wrapper.find('.sidebar-search-icon').exists()).toBe(true)
+    expect(wrapper.find('.sidebar-search-bar .el-input').exists()).toBe(true)
+    expect(wrapper.find('.sidebar-search-bar .el-input__prefix').exists()).toBe(true)
     expect(wrapper.find('.sidebar-filters').exists()).toBe(true)
 
     // Zone C: Task list

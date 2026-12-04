@@ -177,7 +177,6 @@
 
 .task-create-container .create-card {
   width: 100%;
-  max-width: var(--form-measure, 880px);
   display: flex;
   flex-direction: column;
   gap: 16px;

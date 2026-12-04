@@ -346,7 +346,7 @@ async function handleSwitch(conn: ServerConnection) {
         :title="isEditing ? '编辑远程服务器' : '添加远程服务器'"
         subtitle="配置远程 dev_platform 服务端点地址与安全访问凭据"
         :saving="saving"
-        :width="620"
+        :width="640"
         save-test="btn-save-connection"
         data-test="connection-edit-dialog"
         @save="submit"

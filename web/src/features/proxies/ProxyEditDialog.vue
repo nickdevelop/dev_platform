@@ -150,7 +150,7 @@ async function submit() {
     subtitle="把服务器目录或本地端口暴露为独立的 /proxy/别名/ 访问路径"
     :identifier="isEditing ? props.proxy?.id : null"
     :saving="saving"
-    :width="620"
+    :width="640"
     save-test="btn-save-proxy"
     :data-test="`proxy-edit-dialog-${isEditing ? 'edit' : 'create'}`"
     @save="submit"

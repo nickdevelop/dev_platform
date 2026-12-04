@@ -21,7 +21,8 @@ const props = withDefaults(
     /** 主动作按钮的文字。平台默认「保存」（保存并关闭）。 */
     saveLabel?: string
     saving?: boolean
-    width?: number | string
+    /** §2.7 只承认三档弹窗宽度：480（短表）/ 640（默认）/ 720（宽表）。 */
+    width?: 480 | 640 | 720
     /** `data-test` for the save button, so specs keep their selectors. */
     saveTest?: string
   }>(),

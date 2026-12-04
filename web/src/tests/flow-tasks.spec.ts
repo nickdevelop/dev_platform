@@ -191,13 +191,10 @@ describe('Collaborative Flow Tasks Unit Tests', () => {
       },
     ]
 
+    // No Teleport stub: el-select owns its own popper teleport, and stubbing
+    // Teleport here traps it in a recursive update loop.
     const wrapper = mount(TaskCreatePanel, {
       props: { initialProjectId: 1 },
-      global: {
-        stubs: {
-          Teleport: true,
-        },
-      },
     })
     await flushPromises()
 

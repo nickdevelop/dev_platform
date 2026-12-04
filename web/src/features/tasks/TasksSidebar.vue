@@ -109,15 +109,17 @@ function getProjectName(pid: number) {
     </div>
 
     <!-- Search input with inset magnifier -->
-    <el-input
-      v-model="searchKeyword"
-      class="search-input sidebar-search-input"
-      size="small"
-      :prefix-icon="Search"
-      clearable
-      placeholder="搜索任务名称或描述"
-      aria-label="搜索任务名称或描述"
-    />
+    <div class="sidebar-search-bar">
+      <el-input
+        v-model="searchKeyword"
+        class="search-input sidebar-search-input"
+        size="small"
+        :prefix-icon="Search"
+        clearable
+        placeholder="搜索任务名称或描述"
+        aria-label="搜索任务名称或描述"
+      />
+    </div>
 
     <!-- Filter dropdowns -->
     <div class="sidebar-filters">

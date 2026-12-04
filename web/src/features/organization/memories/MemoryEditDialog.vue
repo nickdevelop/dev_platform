@@ -166,7 +166,7 @@ async function handleSave() {
     :identifier="isEdit ? memory?.id : null"
     :saving="submitting"
     save-test="btn-save-memory"
-    width="620"
+    :width="640"
     data-test="memory-edit-dialog"
     @save="handleSave"
     @cancel="emit('cancel')"

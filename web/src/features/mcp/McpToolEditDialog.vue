@@ -73,7 +73,7 @@ async function handleSave() {
     :subtitle="`服务「${serverName}」(${serverSlug}) — 设置平台别称与描述，对内与对外 MCP 网关同步生效。`"
     :saving="saving"
     save-test="btn-save-mcp-tool"
-    width="560"
+    :width="480"
     data-test="mcp-tool-edit-dialog"
     @save="handleSave"
     @cancel="emit('cancel')"

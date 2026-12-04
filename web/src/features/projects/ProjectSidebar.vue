@@ -5,6 +5,7 @@
 //   Zone B: Compact search bar with inset 1.5px magnifier icon and task-session filter toggle
 //   Zone C: Tree of projects with their respective agent session items
 import { ref } from 'vue'
+import { Search } from '@element-plus/icons-vue'
 import ProjectTree from './ProjectTree.vue'
 import { useOpenTabsStore } from '../../stores/openTabs'
 
@@ -83,32 +84,17 @@ function onShowTaskSessionsChange() {
       </button>
     </div>
 
-    <!-- Zone B: Search input with inset magnifier and task filter -->
+    <!-- Zone B: el-input owns the field, its prefix owns the magnifier (§3.4) -->
     <div class="sidebar-search-bar">
-      <svg class="sidebar-search-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-        <circle cx="7" cy="7" r="4.5" />
-        <line x1="10.5" y1="10.5" x2="14" y2="14" stroke-linecap="round" />
-      </svg>
-      <input
+      <el-input
         v-model="search"
-        class="search sidebar-search-input"
-        type="search"
+        class="sidebar-search-input"
+        size="small"
+        :prefix-icon="Search"
+        clearable
         placeholder="搜索项目或会话"
         aria-label="搜索项目或会话"
       />
-      <button
-        v-if="search"
-        type="button"
-        class="sidebar-search-clear"
-        title="清空搜索"
-        aria-label="清空搜索"
-        @click="search = ''"
-      >
-        <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <line x1="4" y1="4" x2="12" y2="12" />
-          <line x1="12" y1="4" x2="4" y2="12" />
-        </svg>
-      </button>
     </div>
 
     <div class="sidebar-filter-bar">

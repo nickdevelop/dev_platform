@@ -40,7 +40,7 @@ async function copySchema() {
 <template>
   <el-dialog
     :model-value="visible"
-    width="640"
+    :width="640"
     :title="tool ? `工具定义 · ${tool.name}` : '工具定义'"
     data-test="mcp-tool-schema-dialog"
     @update:model-value="emit('update:visible', $event)"

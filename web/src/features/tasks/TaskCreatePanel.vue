@@ -242,7 +242,7 @@ async function handleCreateTask() {
 
 <template>
   <div class="task-create-container" data-test="task-create-panel">
-    <div class="create-card">
+    <div class="create-card form-measure">
       <!-- Header -->
       <header class="create-header">
         <div class="header-titles">

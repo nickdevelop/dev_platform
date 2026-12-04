@@ -207,7 +207,7 @@ async function handleSubmit() {
     :identifier="isEdit ? props.assistant?.id : null"
     :saving="submitting"
     save-test="btn-save-assistant"
-    width="640"
+    :width="640"
     :data-test="`assistant-edit-dialog-${isEdit ? 'edit' : 'create'}`"
     @save="handleSubmit"
     @cancel="emit('cancel')"

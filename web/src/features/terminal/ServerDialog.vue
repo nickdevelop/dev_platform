@@ -124,7 +124,7 @@ async function onSubmit() {
     subtitle="配置远程 SSH 节点的主机、凭据与认证方式"
     :identifier="isEditing ? props.server?.id : null"
     :saving="saving"
-    :width="620"
+    :width="640"
     save-test="btn-save-server"
     data-test="server-dialog"
     @save="onSubmit"

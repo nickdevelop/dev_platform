@@ -81,7 +81,7 @@ async function handleSave() {
     subtitle="配置自动召回注入、Embedding 向量混合检索及对话结束后异步提炼模型。"
     :saving="saving"
     save-test="btn-save-memory-policy"
-    width="640"
+    :width="640"
     data-test="memory-policy-dialog"
     @save="handleSave"
     @cancel="emit('cancel')"

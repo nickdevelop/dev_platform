@@ -78,7 +78,7 @@ async function submit() {
     subtitle="支持接入任何兼容 OpenAI Chat Completion 协议的模型接口"
     :identifier="service?.id ?? null"
     :saving="saving"
-    :width="620"
+    :width="640"
     save-test="btn-save-service"
     data-test="service-edit-dialog"
     @save="submit"

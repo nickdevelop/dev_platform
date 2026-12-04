@@ -830,7 +830,7 @@ const emptyHint = computed(() => {
       subtitle="区分 LLM 对话模型与 Embedding 向量模型，并设置上下文与维度参数"
       :identifier="modelIsEditing ? editingModelId : null"
       :saving="savingModel"
-      :width="680"
+      :width="720"
       save-test="btn-save-model"
       data-test="model-edit-dialog"
       @save="submitModel"

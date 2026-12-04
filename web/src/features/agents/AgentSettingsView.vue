@@ -823,7 +823,7 @@ async function askStop(backend: string) {
               :identifier="editingModel.id"
               save-label="保存"
               :saving="editingModel.saving"
-              :width="520"
+              :width="480"
               save-test="agent-model-form-submit"
               data-test="agent-model-form"
               @save="submitEditModel"

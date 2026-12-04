@@ -170,7 +170,7 @@ async function handleSave() {
     :identifier="isEdit ? props.team?.id : null"
     :saving="saving"
     save-test="btn-save-team"
-    width="720"
+    :width="720"
     :data-test="`team-edit-dialog-${isEdit ? 'edit' : 'create'}`"
     @save="handleSave"
     @cancel="emit('cancel')"

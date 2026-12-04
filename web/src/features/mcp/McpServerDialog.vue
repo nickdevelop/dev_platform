@@ -236,7 +236,7 @@ async function handleSave() {
     :identifier="isEdit ? server?.id : null"
     :saving="submitting"
     save-test="btn-save-mcp-server"
-    width="660"
+    :width="720"
     data-test="mcp-server-dialog"
     @save="handleSave"
     @cancel="emit('cancel')"

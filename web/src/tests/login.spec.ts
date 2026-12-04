@@ -272,11 +272,11 @@ describe('project management', () => {
   it('filters the project list by name', async () => {
     const { wrapper } = await mountWithProjects()
 
-    await wrapper.find('input[type="search"]').setValue('dem')
+    await wrapper.find('.sidebar-search-input input').setValue('dem')
     expect(wrapper.text()).toContain('demo')
     expect(wrapper.text()).not.toContain('other')
 
-    await wrapper.find('input[type="search"]').setValue('no-such-project')
+    await wrapper.find('.sidebar-search-input input').setValue('no-such-project')
     expect(wrapper.text()).toContain('没有匹配的项目')
   })
 

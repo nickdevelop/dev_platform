@@ -203,7 +203,7 @@ async function handleSubmit() {
     :identifier="isEdit ? props.employee?.id : null"
     :saving="submitting"
     save-test="btn-save-employee"
-    width="640"
+    :width="640"
     :data-test="`employee-edit-dialog-${isEdit ? 'edit' : 'create'}`"
     @save="handleSubmit"
     @cancel="emit('cancel')"

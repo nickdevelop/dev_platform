@@ -77,7 +77,7 @@ async function submit() {
     :title="isEditing ? `编辑 AI 提示词 · ${props.prompt?.name}` : '新建 AI 提示词'"
     :identifier="isEditing ? props.prompt?.id : null"
     :saving="saving"
-    width="640"
+    :width="640"
     save-test="prompt-save-btn"
     :data-test="`prompt-dialog-${isEditing ? 'edit' : 'create'}`"
     @save="submit"

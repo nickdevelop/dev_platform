@@ -315,7 +315,7 @@ async function submit() {
     :title="isEdit ? `编辑消息渠道 · ${channel?.name}` : '新建消息渠道'"
     :identifier="isEdit ? channel?.id : null"
     :saving="saving"
-    width="640"
+    :width="640"
     save-test="save-channel"
     data-test="channel-edit-dialog"
     @save="submit"
