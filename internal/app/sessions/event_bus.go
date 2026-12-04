@@ -3,11 +3,8 @@ package sessions
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"devplatform/internal/app/events"
@@ -16,15 +13,10 @@ import (
 )
 
 const (
-	defaultBusGCTTL    = 60 * time.Second
-	defaultBusBufSize  = 512
-	heartbeatInterval  = 15 * time.Second
 	deltaCoalesceDelay = 25 * time.Millisecond
 	detailSummary      = "summary"
 	detailFull         = "full"
 )
-
-var errSlowClient = errors.New("sessions: subscriber too slow to keep up")
 
 // SubscriptionSnapshot captures the turn state and pending interactions of a session
 // at the moment it is subscribed to an event bus.
@@ -61,35 +53,23 @@ type busInstanceSub struct {
 	sessions   map[string]*busSessionSub
 }
 
-// busEnvelope carries an SSE event to be framed and sent.
-type busEnvelope struct {
-	id        uint64
-	eventType string
-	data      []byte
-}
-
-// ClientBus is an event pipeline for a single client (identified by UUID).
+// ClientBus tracks the session/instance forwarders attached to one client bus UUID.
+// SSE framing, connection lifecycle and replay buffering live in events.Manager.
 type ClientBus struct {
-	id         string
-	mgr        *EventBusManager
-	mu         sync.Mutex
-	sessions   map[string]*busSessionSub  // key: sessionID
-	instances  map[string]*busInstanceSub // key: instanceID
-	out        chan busEnvelope
-	active     bool
-	gcTimer    *time.Timer
-	connID     uint64
-	connCancel context.CancelFunc
+	id        string
+	mgr       *EventBusManager
+	mu        sync.Mutex
+	sessions  map[string]*busSessionSub  // key: sessionID
+	instances map[string]*busInstanceSub // key: instanceID
+	retired   bool
 }
 
-// EventBusManager manages all active client event buses.
+// EventBusManager manages per-client session forwarding into events.Manager.
 type EventBusManager struct {
 	mu        sync.RWMutex
 	buses     map[string]*ClientBus
 	service   *Service
 	eventsMgr *events.Manager
-	gcTTL     time.Duration
-	bufSize   int
 }
 
 // NewEventBusManager creates a new event bus manager.
@@ -97,8 +77,6 @@ func NewEventBusManager(service *Service) *EventBusManager {
 	return &EventBusManager{
 		buses:   make(map[string]*ClientBus),
 		service: service,
-		gcTTL:   defaultBusGCTTL,
-		bufSize: defaultBusBufSize,
 	}
 }
 
@@ -114,7 +92,6 @@ func (m *EventBusManager) GetOrCreate(uuid string) *ClientBus {
 			mgr:       m,
 			sessions:  make(map[string]*busSessionSub),
 			instances: make(map[string]*busInstanceSub),
-			out:       make(chan busEnvelope, m.bufSize),
 		}
 		m.buses[uuid] = bus
 	}
@@ -133,19 +110,12 @@ func (m *EventBusManager) RemoveBus(uuid string) {
 	}
 }
 
-// close tears down all subscriptions and channels of the bus.
+// close tears down all subscriptions and instance forwarders of the bus.
 func (b *ClientBus) close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	if b.gcTimer != nil {
-		b.gcTimer.Stop()
-		b.gcTimer = nil
-	}
-	if b.connCancel != nil {
-		b.connCancel()
-		b.connCancel = nil
-	}
+	b.retired = true
 	for _, instSub := range b.instances {
 		if instSub.cancel != nil {
 			instSub.cancel()
@@ -153,83 +123,6 @@ func (b *ClientBus) close() {
 	}
 	b.instances = make(map[string]*busInstanceSub)
 	b.sessions = make(map[string]*busSessionSub)
-}
-
-// onConnect is invoked when a client establishes or re-establishes an SSE connection.
-// It assigns a new monotonic connID, cancels any previous connection to displace it,
-// migrates unread messages to a fresh channel so the old connection cannot interleave
-// or consume events, and returns the current connID and delivery channel.
-func (b *ClientBus) onConnect(cancel context.CancelFunc) (uint64, chan busEnvelope) {
-	var oldCancel context.CancelFunc
-	var myConnID uint64
-	var newOut chan busEnvelope
-
-	b.mu.Lock()
-	if b.gcTimer != nil {
-		b.gcTimer.Stop()
-		b.gcTimer = nil
-	}
-
-	b.connID++
-	myConnID = b.connID
-	oldCancel = b.connCancel
-	b.connCancel = cancel
-	b.active = true
-
-	oldOut := b.out
-	bufSize := b.mgr.bufSize
-	if bufSize <= 0 {
-		bufSize = defaultBusBufSize
-	}
-	newOut = make(chan busEnvelope, bufSize)
-	if oldOut != nil {
-	drainLoop:
-		for {
-			select {
-			case env := <-oldOut:
-				select {
-				case newOut <- env:
-				default:
-					break drainLoop
-				}
-			default:
-				break drainLoop
-			}
-		}
-	}
-	b.out = newOut
-	b.mu.Unlock()
-
-	if oldCancel != nil {
-		oldCancel()
-	}
-
-	return myConnID, newOut
-}
-
-// onDisconnect is invoked when an SSE connection drops.
-func (b *ClientBus) onDisconnect(connID uint64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	// If this connection has already been displaced by a newer connection,
-	// do not alter active status or schedule GC.
-	if b.connID != connID {
-		return
-	}
-
-	b.active = false
-	b.connCancel = nil
-	if b.gcTimer != nil {
-		b.gcTimer.Stop()
-	}
-	// Start GC timer to clean up after grace period if client does not reconnect.
-	uuid := b.id
-	mgr := b.mgr
-	ttl := mgr.gcTTL
-	b.gcTimer = time.AfterFunc(ttl, func() {
-		mgr.RemoveBus(uuid)
-	})
 }
 
 // SubscribeSession attaches a session to the client bus using default summary mode.
@@ -267,9 +160,15 @@ func (m *EventBusManager) SubscribeSessionWithDetail(ctx context.Context, uuid s
 		m.service.projection.Ensure(row.InstanceID)
 	}
 
-	bus := m.GetOrCreate(uuid)
-
-	bus.mu.Lock()
+	var bus *ClientBus
+	for {
+		bus = m.GetOrCreate(uuid)
+		bus.mu.Lock()
+		if !bus.retired {
+			break
+		}
+		bus.mu.Unlock()
+	}
 	defer bus.mu.Unlock()
 
 	// 1. Check if instance is already subscribed for this bus.
@@ -313,10 +212,6 @@ func (m *EventBusManager) SubscribeSessionWithDetail(ctx context.Context, uuid s
 			resyncNeeded = true
 			// Push a resync frame for this session on the bus.
 			resyncData, _ := json.Marshal(map[string]string{"sessionId": row.ID})
-			select {
-			case bus.out <- busEnvelope{id: 0, eventType: "resync", data: resyncData}:
-			default:
-			}
 			if m.eventsMgr != nil {
 				m.eventsMgr.PushToBus(uuid, events.EventEnvelope{
 					Channel:   events.ChannelSessions,
@@ -345,10 +240,6 @@ func (m *EventBusManager) SubscribeSessionWithDetail(ctx context.Context, uuid s
 				payload, err := json.Marshal(ev)
 				if err != nil {
 					continue
-				}
-				select {
-				case bus.out <- busEnvelope{id: ev.Sequence, eventType: string(ev.Type), data: payload}:
-				default:
 				}
 				if m.eventsMgr != nil {
 					m.eventsMgr.PushToBus(uuid, events.EventEnvelope{
@@ -507,10 +398,6 @@ func (b *ClientBus) forwardInstanceEvents(ctx context.Context, instanceID string
 		if err != nil {
 			return
 		}
-		select {
-		case b.out <- busEnvelope{id: ev.Sequence, eventType: string(ev.Type), data: payload}:
-		default:
-		}
 		if b.mgr.eventsMgr != nil {
 			b.mgr.eventsMgr.PushToBus(b.id, events.EventEnvelope{
 				ID:        ev.Sequence,
@@ -648,7 +535,8 @@ func (m *EventBusManager) getInteractionsSnapshot(ctx context.Context, ref agent
 	return snapshot
 }
 
-// UnsubscribeSession detaches a session from the client bus.
+// UnsubscribeSession detaches a session from the client bus and reclaims the
+// bus entry once no sessions or instance forwarders remain attached.
 func (m *EventBusManager) UnsubscribeSession(uuid string, sessionID string) error {
 	m.mu.RLock()
 	bus, ok := m.buses[uuid]
@@ -659,10 +547,9 @@ func (m *EventBusManager) UnsubscribeSession(uuid string, sessionID string) erro
 	}
 
 	bus.mu.Lock()
-	defer bus.mu.Unlock()
-
 	sub, ok := bus.sessions[sessionID]
 	if !ok {
+		bus.mu.Unlock()
 		return nil
 	}
 	delete(bus.sessions, sessionID)
@@ -676,6 +563,21 @@ func (m *EventBusManager) UnsubscribeSession(uuid string, sessionID string) erro
 			}
 			delete(bus.instances, sub.instanceID)
 		}
+	}
+	empty := len(bus.sessions) == 0 && len(bus.instances) == 0
+	bus.mu.Unlock()
+
+	if empty {
+		m.mu.Lock()
+		if cur, exists := m.buses[uuid]; exists && cur == bus {
+			bus.mu.Lock()
+			if len(bus.sessions) == 0 && len(bus.instances) == 0 {
+				bus.retired = true
+				delete(m.buses, uuid)
+			}
+			bus.mu.Unlock()
+		}
+		m.mu.Unlock()
 	}
 
 	return nil
@@ -699,63 +601,6 @@ func (m *EventBusManager) ListSubscriptions(uuid string) ([]string, error) {
 		res = append(res, sid)
 	}
 	return res, nil
-}
-
-// StreamBus streams events for the client bus as Server-Sent Events.
-func (m *EventBusManager) StreamBus(ctx context.Context, uuid string, w io.Writer, flush func()) error {
-	bus := m.GetOrCreate(uuid)
-
-	connCtx, connCancel := context.WithCancel(ctx)
-	defer connCancel()
-
-	connID, outCh := bus.onConnect(connCancel)
-	defer bus.onDisconnect(connID)
-
-	// Send initial ready frame
-	if _, err := io.WriteString(w, "event: ready\ndata: {}\n\n"); err != nil {
-		return err
-	}
-	if flush != nil {
-		flush()
-	}
-
-	heartbeat := time.NewTicker(heartbeatInterval)
-	defer heartbeat.Stop()
-
-	var slow atomic.Bool
-
-	for {
-		select {
-		case <-connCtx.Done():
-			return connCtx.Err()
-		case <-heartbeat.C:
-			if _, err := io.WriteString(w, ": keep-alive\n\n"); err != nil {
-				return err
-			}
-			if flush != nil {
-				flush()
-			}
-		case env, ok := <-outCh:
-			if !ok {
-				if slow.Load() {
-					return errSlowClient
-				}
-				return nil
-			}
-			var err error
-			if env.id > 0 {
-				_, err = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", env.id, env.eventType, env.data)
-			} else {
-				_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", env.eventType, env.data)
-			}
-			if err != nil {
-				return err
-			}
-			if flush != nil {
-				flush()
-			}
-		}
-	}
 }
 
 // RebindNativeSession points the subscriptions of one indexed session at the
@@ -797,20 +642,14 @@ func (m *EventBusManager) BroadcastTurnEnded(nativeSessionID string) {
 				cloned.InstanceID = sub.instanceID
 				cloned.Backend = sub.backend
 				payload, err := json.Marshal(cloned)
-				if err == nil {
-					select {
-					case bus.out <- busEnvelope{id: 0, eventType: string(cloned.Type), data: payload}:
-					default:
-					}
-					if m.eventsMgr != nil {
-						m.eventsMgr.Broadcast(events.EventEnvelope{
-							Channel:   events.ChannelSessions,
-							TargetID:  sub.sessionID,
-							EventType: string(cloned.Type),
-							Timestamp: events.NowMillis(),
-							Payload:   payload,
-						})
-					}
+				if err == nil && m.eventsMgr != nil {
+					m.eventsMgr.Broadcast(events.EventEnvelope{
+						Channel:   events.ChannelSessions,
+						TargetID:  sub.sessionID,
+						EventType: string(cloned.Type),
+						Timestamp: events.NowMillis(),
+						Payload:   payload,
+					})
 				}
 			}
 		}

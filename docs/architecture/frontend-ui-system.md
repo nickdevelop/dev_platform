@@ -359,7 +359,7 @@ cd web && npm run build              # 生产构建，关注 css/js 体积不要
 
 1. 其余模块（任务、终端、工作区）按页面逐个迁移，每页一个 PR，随页更新本节清单（设置模块已随第 10 条全量迁完；其中的 `BuiltinDataPanel` / `AgentUsagePanel` 被引擎页内嵌，更早随引擎中心迁完）；新页面直接按 §四 布局契约与「列表的三态」写（三段式主体 + `.list-page-*` 类名，空态用 `ListEmptyState`，列表带分页），不要再写页头计数芯片、把工具条塞进页头、散装筛选行与自绘空态；**但设置中心的页用 `settings-page.css` 的 `.settings-page-*` / `.settings-panel*`，不要套三段式**（见 §四 的画布例外）。
 2. 助手的预设头像仍是 emoji（源码里带 `taste-skill-ignore` 标记），与 v1「零 Emoji」相冲，且缺 emoji 字体的环境会显示成豆腐块；待办：换成 v1 的手绘 SVG 图标集，头像字段改存图标 key。
-3. 技术债登记：`features/settings/ProxySettings.vue` 为了复用 `ProxyEditDialog` 而 `import from '../proxies'`（设置页跨特性引用了代理特性里的编辑器），下一轮把这类跨特性共用的编辑器下沉到 `shared/components/`；`features/groups/GroupEditPanel.vue` 与 `GroupManageDialog.vue` 仍是零路由引用的死代码（本轮只登记不动），删除时一并下调棘轮基线。
+3. 技术债登记：`features/settings/ProxySettings.vue` 为了复用 `ProxyEditDialog` 而 `import from '../proxies'`（设置页跨特性引用了代理特性里的编辑器），下一轮把这类跨特性共用的编辑器下沉到 `shared/components/`；原混放于 `features/engines/` 下的 Agent 配置与 MCP 管理面板已分别拆分归位至 `features/agents/` 与 `features/mcp/`。
 4. `UiSelectMenu` 在 `features/tasks/` 还剩三处（`TaskCreatePanel.vue` / `TaskManageDialog.vue` / `TasksSidebar.vue`）：它们仍是「选项数组 + 自绘浮层」的老契约，没有主副文本高亮；任务模块迁移时直接换成 `shared/components/SearchableSelect.vue`（见 §五 选型表与 §八 第 15 条），需要匹配次级说明的下拉不再另接 `filter-method`。
 5. 全平台只剩一枚裸原生 `<select>`：`features/projects/ProjectSettingsDialog.vue` 工作树创建区的「从最近提交选择…」（`.recent-commit-select`，选完回填到旁边的 Commit Hash 输入框）。它只是输入框的附属速选项、不是表单字段，换成 `SearchableSelect` 时要保留「选中即写回 `commitInput`」的写法，而不是 `v-model` 到业务字段。
 

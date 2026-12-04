@@ -191,7 +191,7 @@ vi.mock('../api/models', () => ({
   listModels: vi.fn(async () => ({ services: [] })),
 }))
 
-import McpSettingsView from '../features/engines/McpSettingsView.vue'
+import McpSettingsView from '../features/mcp/McpSettingsView.vue'
 import MemoryListView from '../features/organization/memories/MemoryListView.vue'
 import McpServerChecklist from '../shared/components/McpServerChecklist.vue'
 import { useMcpStore } from '../stores/mcp'
@@ -203,31 +203,46 @@ describe('MCP Management & Agent Memory Views', () => {
     vi.clearAllMocks()
   })
 
-  it('renders McpSettingsView with gateway, agent sync cards, builtin memory MCP, and external MCP table', async () => {
-    const wrapper = mount(McpSettingsView, {
+  it('renders McpSettingsView sections (gateway, agent-sync, builtin, external)', async () => {
+    const gatewayWrapper = mount(McpSettingsView, {
+      props: { section: 'gateway' },
       global: { plugins: [ElementPlus] },
     })
     await flushPromises()
-
-    expect(wrapper.find('[data-test="mcp-gateway-panel"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="gateway-token-display"]').text()).toBe('abcd••••wxyz')
-    expect(wrapper.find('[data-test="mcp-agent-card-opencode-v2"]').text()).toContain('已挂载')
-    expect(wrapper.find('[data-test="mcp-agent-card-deepseek"]').text()).toContain('不支持 MCP')
-    expect(wrapper.find('[data-test="mcp-builtin-memory"]').text()).toContain('memory_search')
-    expect(wrapper.find('[data-test="mcp-servers-table"]').text()).toContain('GitHub MCP')
-
-    await wrapper.find('[data-test="btn-save-mcp-gateway"]').trigger('click')
+    expect(gatewayWrapper.find('[data-test="mcp-gateway-panel"]').exists()).toBe(true)
+    expect(gatewayWrapper.find('[data-test="gateway-token-display"]').text()).toBe('abcd••••wxyz')
+    await gatewayWrapper.find('[data-test="btn-save-mcp-gateway"]').trigger('click')
     await flushPromises()
     expect(mockApi.saveGateway).toHaveBeenCalledWith({
       enabled: true,
       autoSyncAgents: true,
     })
 
-    await wrapper.find('[data-test="btn-sync-agent-opencode-v2"]').trigger('click')
+    const syncWrapper = mount(McpSettingsView, {
+      props: { section: 'agent-sync' },
+      global: { plugins: [ElementPlus] },
+    })
+    await flushPromises()
+    expect(syncWrapper.find('[data-test="mcp-agent-card-opencode-v2"]').text()).toContain('已挂载')
+    expect(syncWrapper.find('[data-test="mcp-agent-card-deepseek"]').text()).toContain('不支持 MCP')
+    await syncWrapper.find('[data-test="btn-sync-agent-opencode-v2"]').trigger('click')
     await flushPromises()
     expect(mockApi.syncAgent).toHaveBeenCalledWith('opencode-v2')
 
-    const testBtn = wrapper.findAll('button').find((b) => b.text().trim() === '测试')
+    const builtinWrapper = mount(McpSettingsView, {
+      props: { section: 'builtin' },
+      global: { plugins: [ElementPlus] },
+    })
+    await flushPromises()
+    expect(builtinWrapper.find('[data-test="mcp-builtin-memory"]').text()).toContain('memory_search')
+
+    const externalWrapper = mount(McpSettingsView, {
+      props: { section: 'external' },
+      global: { plugins: [ElementPlus] },
+    })
+    await flushPromises()
+    expect(externalWrapper.find('[data-test="mcp-servers-table"]').text()).toContain('GitHub MCP')
+    const testBtn = externalWrapper.findAll('button').find((b) => b.text().trim() === '测试')
     expect(testBtn).toBeTruthy()
     await testBtn!.trigger('click')
     await flushPromises()

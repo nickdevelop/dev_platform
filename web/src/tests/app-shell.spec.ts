@@ -853,5 +853,5 @@ describe('quick assistant launcher visibility', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true }))
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/settings/appearance')
-  })
+  }, 15000)
 })

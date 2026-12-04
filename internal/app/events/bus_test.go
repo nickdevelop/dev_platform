@@ -451,3 +451,66 @@ func TestClientBusDisplacementMigratesBufferedEvents(t *testing.T) {
 		}
 	}
 }
+
+type recordingHandler struct {
+	unsubs []string
+	done   chan string
+}
+
+func (h *recordingHandler) OnSubscribe(_ context.Context, _ string, _ SubscribeRequest) (any, error) {
+	return nil, nil
+}
+
+func (h *recordingHandler) OnUnsubscribe(_ context.Context, busID string, channel string, targetID string) error {
+	entry := busID + ":" + channel + ":" + targetID
+	h.unsubs = append(h.unsubs, entry)
+	if h.done != nil {
+		h.done <- entry
+	}
+	return nil
+}
+
+func TestManagerGCTimerNotifiesChannelHandlersOnDisconnect(t *testing.T) {
+	mgr := NewManager()
+	mgr.gcTTL = 25 * time.Millisecond
+
+	handler := &recordingHandler{done: make(chan string, 4)}
+	mgr.RegisterHandler(ChannelSessions, handler)
+
+	busID := "gc-cleanup-bus"
+	ctx, cancel := context.WithCancel(context.Background())
+	var buf bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- mgr.StreamBus(ctx, busID, &buf, nil, nil)
+	}()
+
+	time.Sleep(15 * time.Millisecond)
+	if _, err := mgr.Subscribe(context.Background(), busID, SubscribeRequest{
+		Channel:  ChannelSessions,
+		TargetID: "sess-gc-1",
+	}); err != nil {
+		t.Fatalf("Subscribe failed: %v", err)
+	}
+
+	// Simulate SSE disconnect; after gcTTL, GC should remove bus and call OnUnsubscribe.
+	cancel()
+	<-done
+
+	select {
+	case got := <-handler.done:
+		if got != "gc-cleanup-bus:sessions:sess-gc-1" {
+			t.Fatalf("unexpected OnUnsubscribe arg: %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for GC OnUnsubscribe callback")
+	}
+
+	subs, err := mgr.ListSubscriptions(busID)
+	if err != nil {
+		t.Fatalf("ListSubscriptions failed: %v", err)
+	}
+	if len(subs) != 0 {
+		t.Fatalf("expected empty subscriptions after GC, got %+v", subs)
+	}
+}

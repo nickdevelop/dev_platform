@@ -39,9 +39,23 @@ func (c *AgentLoopCompleter) Stream(ctx context.Context, req agentloop.Completio
 				})
 			}
 		}
+		var images []ImageAttachment
+		if len(m.Images) > 0 {
+			images = make([]ImageAttachment, 0, len(m.Images))
+			for _, img := range m.Images {
+				images = append(images, ImageAttachment{
+					ID:        img.ID,
+					Name:      img.Name,
+					MediaType: img.MediaType,
+					Data:      img.Data,
+					Size:      img.Size,
+				})
+			}
+		}
 		chatReq.Messages = append(chatReq.Messages, CompletionMessage{
 			Role:       m.Role,
 			Text:       m.Text,
+			Images:     images,
 			ToolCallID: m.ToolCallID,
 			ToolCalls:  toolCalls,
 		})

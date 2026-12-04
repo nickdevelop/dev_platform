@@ -398,16 +398,16 @@ func (s *Service) searchWorkspaceFiles(ctx context.Context, rootDir, normQuery s
 const maxFileReadBytes = 5 * 1024 * 1024
 
 // isAllowedExternalPath checks whether a path outside the project workspace is permitted
-// for preview and inspection (e.g. agent temporary demo files, plan markdown files in /tmp or agent scratch dirs).
+// for preview and inspection (e.g. temporary demo files or agent scratch/artifact dirs).
 func isAllowedExternalPath(p string) bool {
 	clean := filepath.Clean(p)
 	if !filepath.IsAbs(clean) {
 		return false
 	}
 
-	// Forbid dangerous system directories and files
+	// Forbid dangerous system directories.
 	forbiddenPrefixes := []string{
-		"/etc", "/proc", "/sys", "/dev", "/boot", "/root/.ssh",
+		"/etc", "/proc", "/sys", "/dev", "/boot",
 	}
 	for _, f := range forbiddenPrefixes {
 		if clean == f || strings.HasPrefix(clean, f+"/") {
@@ -415,33 +415,44 @@ func isAllowedExternalPath(p string) bool {
 		}
 	}
 
-	// Forbid sensitive credential files and shell histories
-	lower := strings.ToLower(filepath.ToSlash(clean))
-	if strings.Contains(lower, "/.ssh/") ||
-		strings.HasSuffix(lower, "/.bash_history") ||
-		strings.HasSuffix(lower, "/.zsh_history") ||
-		strings.Contains(lower, "/.gnupg/") {
+	// Forbid sensitive credential directories and files anywhere in the path.
+	slashLower := strings.ToLower(filepath.ToSlash(clean))
+	for _, seg := range []string{"/.ssh/", "/.gnupg/", "/.aws/", "/.kube/", "/.docker/"} {
+		if strings.Contains(slashLower, seg) {
+			return false
+		}
+	}
+	baseLower := strings.ToLower(filepath.Base(clean))
+	if baseLower == ".env" || strings.HasPrefix(baseLower, ".env.") {
 		return false
 	}
-
-	// Allowed directories:
-	// 1. Temporary directories
-	if strings.HasPrefix(clean, "/tmp/") || strings.HasPrefix(clean, "/var/tmp/") {
-		return true
+	for _, exact := range []string{".bash_history", ".zsh_history", ".netrc", ".git-credentials", ".npmrc", ".pypirc"} {
+		if baseLower == exact {
+			return false
+		}
 	}
 
-	// 2. User home directories (.gemini, agent directories, etc.)
-	home, err := os.UserHomeDir()
-	if err == nil && home != "" {
-		cleanHome := filepath.Clean(home)
-		if strings.HasPrefix(clean, cleanHome+"/") {
+	// Allowed external roots:
+	// 1. OS temporary directories.
+	tempRoots := []string{"/tmp", "/var/tmp"}
+	if tmpDir := filepath.Clean(os.TempDir()); tmpDir != "" && tmpDir != "/" {
+		tempRoots = append(tempRoots, tmpDir)
+	}
+	for _, root := range tempRoots {
+		if strings.HasPrefix(clean, root+"/") {
 			return true
 		}
 	}
 
-	// 3. /root/.gemini or /data directory (common container agent runtime workspaces)
-	if strings.HasPrefix(clean, "/root/.gemini/") || strings.HasPrefix(clean, "/data/") {
-		return true
+	// 2. User agent runtime directories (never expose the entire home directory).
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		cleanHome := filepath.Clean(home)
+		for _, sub := range []string{".gemini", ".opencode", ".pi", ".antigravity"} {
+			allowedRoot := filepath.Join(cleanHome, sub)
+			if strings.HasPrefix(clean, allowedRoot+"/") {
+				return true
+			}
+		}
 	}
 
 	return false

@@ -588,3 +588,36 @@ func TestBotChatsIsolatedFromDefaultAndGroupListing(t *testing.T) {
 		t.Fatalf("source=bot&channelId=10 failed: total=%d chats=%+v err=%v", totalCh10, botCh10, err)
 	}
 }
+
+func TestCreateForwardsImagesToCompleter(t *testing.T) {
+	var captured []CompletionMessage
+	completer := &fakeCompleter{
+		stream: func(ctx context.Context, req CompletionRequest, onDelta func(CompletionDelta) error) error {
+			captured = append([]CompletionMessage(nil), req.Messages...)
+			return onDelta(CompletionDelta{Text: "看到图片了"})
+		},
+	}
+	service, repo, _ := testService(t, completer)
+
+	created, err := service.Create(context.Background(), CreateInput{
+		ModelID: 1,
+		Text:    "请分析这张图片",
+		Images: []ImageAttachment{
+			{ID: "img-1", Name: "screen.png", MediaType: "image/png", Data: "aGVsbG8=", Size: 5},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	waitIdle(t, repo, created.ID)
+
+	if len(captured) != 1 {
+		t.Fatalf("captured messages = %d, want 1", len(captured))
+	}
+	if len(captured[0].Images) != 1 {
+		t.Fatalf("captured images = %d, want 1", len(captured[0].Images))
+	}
+	if captured[0].Images[0].MediaType != "image/png" || captured[0].Images[0].Data != "aGVsbG8=" {
+		t.Fatalf("forwarded image mismatch: %+v", captured[0].Images[0])
+	}
+}

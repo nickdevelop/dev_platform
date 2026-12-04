@@ -379,6 +379,32 @@ func TestFlowSubscriptionRecycledOnUnsubscribe(t *testing.T) {
 	if err := svc.OnUnsubscribe(context.Background(), "bus-1", events.ChannelSessions, target); err != nil {
 		t.Fatalf("OnUnsubscribe (foreign channel): %v", err)
 	}
+
+	// Multiple client buses subscribing to the same run must keep the engine
+	// subscription alive until the last bus unsubscribes.
+	controller.subscribes = 0
+	controller.unsubs = 0
+	if _, err := svc.OnSubscribe(context.Background(), "bus-a", events.SubscribeRequest{Channel: events.ChannelTasks, TargetID: target}); err != nil {
+		t.Fatalf("OnSubscribe bus-a: %v", err)
+	}
+	if _, err := svc.OnSubscribe(context.Background(), "bus-b", events.SubscribeRequest{Channel: events.ChannelTasks, TargetID: target}); err != nil {
+		t.Fatalf("OnSubscribe bus-b: %v", err)
+	}
+	if controller.subscribes != 1 {
+		t.Fatalf("expected 1 engine subscribe across two buses, got %d", controller.subscribes)
+	}
+	if err := svc.OnUnsubscribe(context.Background(), "bus-a", events.ChannelTasks, target); err != nil {
+		t.Fatalf("OnUnsubscribe bus-a: %v", err)
+	}
+	if controller.unsubs != 0 {
+		t.Fatalf("expected engine subscription to stay active while bus-b subscribed, got %d unsubs", controller.unsubs)
+	}
+	if err := svc.OnUnsubscribe(context.Background(), "bus-b", events.ChannelTasks, target); err != nil {
+		t.Fatalf("OnUnsubscribe bus-b: %v", err)
+	}
+	if controller.unsubs != 1 {
+		t.Fatalf("expected engine subscription to release after last bus unsubscribed, got %d unsubs", controller.unsubs)
+	}
 }
 
 func TestTasksReconcileOrphans(t *testing.T) {

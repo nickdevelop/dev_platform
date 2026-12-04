@@ -5,18 +5,17 @@
 package modelprobe
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"devplatform/internal/core/agents"
+	"devplatform/internal/core/llm"
 )
 
 // Probe errors. Handlers map them to API error codes.
@@ -135,39 +134,35 @@ func TestEmbeddingModel(ctx context.Context, baseURL, apiKey, modelID string, di
 
 // postJSON sends a JSON POST request to baseURL+path and returns the body and round-trip ms.
 func postJSON(ctx context.Context, baseURL, apiKey, path string, bodyPayload any) ([]byte, int64, error) {
-	base, err := normalizeBaseURL(baseURL)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	payload, err := json.Marshal(bodyPayload)
-	if err != nil {
-		return nil, 0, fmt.Errorf("modelprobe: encode request: %w", err)
-	}
-
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(payload))
-	if err != nil {
-		return nil, 0, fmt.Errorf("%w: %v", ErrInvalidBaseURL, err)
-	}
-	request.Header.Set("Content-Type", "application/json")
-	authorize(request, apiKey)
-
+	client := &http.Client{Timeout: requestTimeout}
 	start := time.Now()
-	body, err := do(request)
+	body, err := llm.PostJSON(ctx, client, baseURL, apiKey, path, bodyPayload, maxResponseBytes)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, mapLLMError(err)
 	}
 	return body, time.Since(start).Milliseconds(), nil
 }
 
 // normalizeBaseURL trims a trailing slash and requires an absolute http(s) URL.
 func normalizeBaseURL(raw string) (string, error) {
-	base := strings.TrimRight(strings.TrimSpace(raw), "/")
-	parsed, err := url.Parse(base)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+	base, err := llm.ValidateBaseURL(raw)
+	if err != nil {
 		return "", fmt.Errorf("%w: %q", ErrInvalidBaseURL, raw)
 	}
 	return base, nil
+}
+
+func mapLLMError(err error) error {
+	switch {
+	case errors.Is(err, llm.ErrInvalidBaseURL):
+		return fmt.Errorf("%w: %v", ErrInvalidBaseURL, err)
+	case errors.Is(err, llm.ErrUpstreamUnreachable):
+		return fmt.Errorf("%w: %v", ErrUpstreamUnreachable, err)
+	case errors.Is(err, llm.ErrUpstreamError):
+		return fmt.Errorf("%w: %v", ErrUpstreamError, err)
+	default:
+		return err
+	}
 }
 
 // authorize sets the bearer token when one is present.

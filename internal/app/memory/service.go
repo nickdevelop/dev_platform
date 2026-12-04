@@ -1,11 +1,9 @@
 package memory
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"sort"
@@ -18,6 +16,7 @@ import (
 	"devplatform/internal/app/database"
 	"devplatform/internal/app/modelconfig"
 	"devplatform/internal/core/agents"
+	"devplatform/internal/core/llm"
 )
 
 const (
@@ -813,8 +812,7 @@ type openAICompleter struct {
 }
 
 func (c *openAICompleter) Complete(ctx context.Context, baseURL, apiKey, modelID, systemPrompt, userPrompt string, maxTokens int) (string, error) {
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if base == "" {
+	if strings.TrimSpace(baseURL) == "" {
 		return "", fmt.Errorf("memory: llm base url is empty")
 	}
 	payload := map[string]any{
@@ -826,30 +824,9 @@ func (c *openAICompleter) Complete(ctx context.Context, baseURL, apiKey, modelID
 		"temperature": 0.1,
 		"max_tokens":  maxTokens,
 	}
-	raw, err := json.Marshal(payload)
+	body, err := llm.PostJSON(ctx, c.client, baseURL, apiKey, "/chat/completions", payload, 2<<20)
 	if err != nil {
 		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/chat/completions", bytes.NewReader(raw))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if strings.TrimSpace(apiKey) != "" {
-		req.Header.Set("Authorization", "Bearer "+apiKey)
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("memory: llm upstream %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	var parsed struct {
 		Choices []struct {

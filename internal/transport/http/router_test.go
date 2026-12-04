@@ -22,6 +22,7 @@ import (
 	"devplatform/internal/app/database"
 	"devplatform/internal/app/instances"
 	"devplatform/internal/app/projects"
+	"devplatform/internal/app/proxy"
 	"devplatform/internal/app/sessions"
 	"devplatform/internal/core/agents"
 )
@@ -611,6 +612,74 @@ func TestRouterServesSessionRoutesBehindSessionAndCSRF(t *testing.T) {
 	noCSRF.Body.Close()
 	if noCSRF.StatusCode != http.StatusForbidden {
 		t.Errorf("POST sessions without CSRF status = %d, want %d", noCSRF.StatusCode, http.StatusForbidden)
+	}
+}
+
+// TestProxyGatewayAllowsMutatingRequestsWithoutCSRF verifies that the public
+// /proxy/* data plane forwards mutating HTTP requests (POST/PUT/DELETE) without
+// requiring a platform CSRF token, while /api/proxies control-plane routes still
+// enforce CSRF.
+func TestProxyGatewayAllowsMutatingRequestsWithoutCSRF(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"method":"` + r.Method + `","path":"` + r.URL.Path + `"}`))
+	}))
+	defer upstream.Close()
+	port := strings.TrimPrefix(upstream.URL, "http://127.0.0.1:")
+
+	db := openTestDB(t)
+	authSvc := auth.NewService(db)
+	if err := authSvc.SetPassword("correct horse battery staple"); err != nil {
+		t.Fatalf("SetPassword: %v", err)
+	}
+	proxySvc := proxy.NewService(proxy.NewRepository(db))
+	enabled := true
+	if _, err := proxySvc.Create(proxy.CreateProxyRequest{
+		Name:    "Demo",
+		Alias:   "demo",
+		Type:    proxy.TypePort,
+		Target:  port,
+		Enabled: &enabled,
+	}); err != nil {
+		t.Fatalf("Create proxy: %v", err)
+	}
+
+	router := NewRouter(Dependencies{
+		Auth:  authSvc,
+		Proxy: proxySvc,
+	})
+	server := httptest.NewServer(router)
+	defer server.Close()
+
+	// Public data-plane POST without session or CSRF token must succeed.
+	resp, err := (&http.Client{}).Post(server.URL+"/proxy/demo/submit", "application/json", strings.NewReader(`{"ok":true}`))
+	if err != nil {
+		t.Fatalf("POST /proxy/demo/submit: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /proxy/demo/submit status = %d, want 200", resp.StatusCode)
+	}
+	var body struct {
+		Method string `json:"method"`
+		Path   string `json:"path"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode proxy response: %v", err)
+	}
+	if body.Method != http.MethodPost || body.Path != "/submit" {
+		t.Fatalf("unexpected upstream request: %+v", body)
+	}
+
+	// Control-plane POST /api/proxies without CSRF must still be rejected.
+	ctrlResp, err := (&http.Client{}).Post(server.URL+"/api/proxies", "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatalf("POST /api/proxies: %v", err)
+	}
+	ctrlResp.Body.Close()
+	if ctrlResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("POST /api/proxies without CSRF status = %d, want 403", ctrlResp.StatusCode)
 	}
 }
 

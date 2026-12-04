@@ -39,10 +39,19 @@ func TestMCPConfigSyncCommands(t *testing.T) {
 		t.Fatalf("MCPConfigStatus: %+v err=%v", status, err)
 	}
 
+	mismatch, err := adapter.MCPConfigStatus(context.Background(), "dev_platform", "http://127.0.0.1:19999/mcp")
+	if err != nil {
+		t.Fatalf("MCPConfigStatus (mismatch): err=%v", err)
+	}
+	if !mismatch.Configured || mismatch.Synced {
+		t.Fatalf("expected Configured=true Synced=false on URL mismatch, got %+v", mismatch)
+	}
+
 	if _, err := adapter.RemoveMCPConfig(context.Background(), "dev_platform"); err != nil {
 		t.Fatalf("RemoveMCPConfig: %v", err)
 	}
-	if !strings.Contains(strings.Join(recorded[2], " "), "mcp remove dev_platform") {
-		t.Fatalf("unexpected remove command: %v", recorded[2])
+	last := recorded[len(recorded)-1]
+	if !strings.Contains(strings.Join(last, " "), "mcp remove dev_platform") {
+		t.Fatalf("unexpected remove command: %v", last)
 	}
 }

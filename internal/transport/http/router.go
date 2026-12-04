@@ -154,11 +154,10 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	router.GET("/api/health", handleHealth)
 
 	if deps.Auth != nil {
-		// Enforce CSRF on every mutating API request centrally so no later
-		// management route can accidentally omit it.
-		router.Use(auth.RequireCSRF())
-
-		api := router.Group("/api")
+		// Enforce CSRF on every mutating /api request centrally so no
+		// management route can accidentally omit it, while leaving public
+		// data-plane routes (/proxy/*) free to forward arbitrary HTTP methods.
+		api := router.Group("/api", auth.RequireCSRF())
 
 		// Auth routes keep the standard body limit but are not session
 		// protected (login itself must be reachable without a session).

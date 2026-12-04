@@ -21,6 +21,10 @@ import (
 // between different client bus UUIDs.
 func TestEventBusMultiUUIDIsolation(t *testing.T) {
 	env := newTestEnv(t)
+	eventsMgr := events.NewManager()
+	env.svc.SetEventsManager(eventsMgr)
+	eventsMgr.RegisterHandler(events.ChannelSessions, env.svc)
+
 	s1 := createNativeSession(t, env, "native-1")
 	s2 := createNativeSession(t, env, "native-2")
 
@@ -34,10 +38,10 @@ func TestEventBusMultiUUIDIsolation(t *testing.T) {
 	busID2 := "uuid-bus-2"
 
 	go func() {
-		_ = env.svc.eventBus.StreamBus(ctx, busID1, w1, nil)
+		_ = eventsMgr.StreamBus(ctx, busID1, w1, nil, nil)
 	}()
 	go func() {
-		_ = env.svc.eventBus.StreamBus(ctx, busID2, w2, nil)
+		_ = eventsMgr.StreamBus(ctx, busID2, w2, nil, nil)
 	}()
 
 	// Wait for both buses to send initial "ready" frame
@@ -45,21 +49,31 @@ func TestEventBusMultiUUIDIsolation(t *testing.T) {
 	waitForFrames(t, w2, 1)
 
 	// Bus 1 subscribes to session 1
-	snap1, err := env.svc.eventBus.SubscribeSession(ctx, busID1, env.projectID, s1.ID, 0)
+	res1, err := eventsMgr.Subscribe(ctx, busID1, events.SubscribeRequest{
+		Channel:   events.ChannelSessions,
+		TargetID:  s1.ID,
+		ProjectID: env.projectID,
+	})
 	if err != nil {
-		t.Fatalf("SubscribeSession s1 on bus 1: %v", err)
+		t.Fatalf("Subscribe s1 on bus 1: %v", err)
 	}
-	if snap1.SessionID != s1.ID {
-		t.Fatalf("got snap1 session %q, want %q", snap1.SessionID, s1.ID)
+	snap1, _ := res1.Snapshot.(*SubscriptionSnapshot)
+	if snap1 == nil || snap1.SessionID != s1.ID {
+		t.Fatalf("got snap1 session %+v, want %q", snap1, s1.ID)
 	}
 
 	// Bus 2 subscribes to session 2
-	snap2, err := env.svc.eventBus.SubscribeSession(ctx, busID2, env.projectID, s2.ID, 0)
+	res2, err := eventsMgr.Subscribe(ctx, busID2, events.SubscribeRequest{
+		Channel:   events.ChannelSessions,
+		TargetID:  s2.ID,
+		ProjectID: env.projectID,
+	})
 	if err != nil {
-		t.Fatalf("SubscribeSession s2 on bus 2: %v", err)
+		t.Fatalf("Subscribe s2 on bus 2: %v", err)
 	}
-	if snap2.SessionID != s2.ID {
-		t.Fatalf("got snap2 session %q, want %q", snap2.SessionID, s2.ID)
+	snap2, _ := res2.Snapshot.(*SubscriptionSnapshot)
+	if snap2 == nil || snap2.SessionID != s2.ID {
+		t.Fatalf("got snap2 session %+v, want %q", snap2, s2.ID)
 	}
 
 	// Emit event for session 1
@@ -96,9 +110,14 @@ func TestEventBusMultiUUIDIsolation(t *testing.T) {
 	}
 }
 
-// TestEventBusUnsubscribe verifies that unsubscribed sessions stop receiving events on the bus.
+// TestEventBusUnsubscribe verifies that unsubscribed sessions stop receiving events on the bus
+// and empty ClientBus entries are reclaimed.
 func TestEventBusUnsubscribe(t *testing.T) {
 	env := newTestEnv(t)
+	eventsMgr := events.NewManager()
+	env.svc.SetEventsManager(eventsMgr)
+	eventsMgr.RegisterHandler(events.ChannelSessions, env.svc)
+
 	s1 := createNativeSession(t, env, "native-unsub")
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -108,14 +127,17 @@ func TestEventBusUnsubscribe(t *testing.T) {
 	busID := "uuid-unsub-bus"
 
 	go func() {
-		_ = env.svc.eventBus.StreamBus(ctx, busID, w, nil)
+		_ = eventsMgr.StreamBus(ctx, busID, w, nil, nil)
 	}()
 
 	waitForFrames(t, w, 1) // ready frame
 
-	_, err := env.svc.eventBus.SubscribeSession(ctx, busID, env.projectID, s1.ID, 0)
-	if err != nil {
-		t.Fatalf("SubscribeSession: %v", err)
+	if _, err := eventsMgr.Subscribe(ctx, busID, events.SubscribeRequest{
+		Channel:   events.ChannelSessions,
+		TargetID:  s1.ID,
+		ProjectID: env.projectID,
+	}); err != nil {
+		t.Fatalf("Subscribe: %v", err)
 	}
 
 	// Verify subscription exists
@@ -124,14 +146,20 @@ func TestEventBusUnsubscribe(t *testing.T) {
 		t.Fatalf("ListSubscriptions got %v, want [%s]", subs, s1.ID)
 	}
 
-	// Unsubscribe
-	if err := env.svc.eventBus.UnsubscribeSession(busID, s1.ID); err != nil {
-		t.Fatalf("UnsubscribeSession: %v", err)
+	// Unsubscribe via eventsMgr -> triggers OnUnsubscribe and reclaims empty sessions.ClientBus
+	if err := eventsMgr.Unsubscribe(ctx, busID, events.ChannelSessions, s1.ID); err != nil {
+		t.Fatalf("Unsubscribe: %v", err)
 	}
 
 	subs, err = env.svc.eventBus.ListSubscriptions(busID)
 	if err != nil || len(subs) != 0 {
 		t.Fatalf("ListSubscriptions after unsub got %v, want empty", subs)
+	}
+	env.svc.eventBus.mu.RLock()
+	_, stillExists := env.svc.eventBus.buses[busID]
+	env.svc.eventBus.mu.RUnlock()
+	if stillExists {
+		t.Fatalf("expected sessions ClientBus %q to be reclaimed after last unsubscribe", busID)
 	}
 
 	// Emit event for s1
@@ -141,6 +169,39 @@ func TestEventBusUnsubscribe(t *testing.T) {
 	frames := parseFrames(t, w.Bytes())
 	if len(frames) != 1 {
 		t.Fatalf("got %d frames after unsubscribe, want 1", len(frames))
+	}
+}
+
+// TestEventBusRemoveBusReclaimsSessionForwarder verifies that events.Manager.RemoveBus
+// triggers ChannelHandler.OnUnsubscribe so session ClientBus and instance forwarders are reclaimed.
+func TestEventBusRemoveBusReclaimsSessionForwarder(t *testing.T) {
+	env := newTestEnv(t)
+	eventsMgr := events.NewManager()
+	env.svc.SetEventsManager(eventsMgr)
+	eventsMgr.RegisterHandler(events.ChannelSessions, env.svc)
+
+	s1 := createNativeSession(t, env, "native-gc-reclaim")
+	busID := "uuid-gc-reclaim"
+
+	if _, err := eventsMgr.Subscribe(context.Background(), busID, events.SubscribeRequest{
+		Channel:   events.ChannelSessions,
+		TargetID:  s1.ID,
+		ProjectID: env.projectID,
+	}); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+
+	eventsMgr.RemoveBus(busID)
+
+	subs, err := env.svc.eventBus.ListSubscriptions(busID)
+	if err != nil || len(subs) != 0 {
+		t.Fatalf("expected empty sessions subscriptions after RemoveBus, got %v (err=%v)", subs, err)
+	}
+	env.svc.eventBus.mu.RLock()
+	_, stillExists := env.svc.eventBus.buses[busID]
+	env.svc.eventBus.mu.RUnlock()
+	if stillExists {
+		t.Fatalf("expected sessions ClientBus %q to be deleted after RemoveBus", busID)
 	}
 }
 
@@ -234,9 +295,13 @@ func TestEventBusHTTPHandlers(t *testing.T) {
 
 // TestEventBusConnectionDisplacement verifies that when a new SSE connection attaches
 // to the same bus UUID, the previous connection is displaced/terminated, and all subsequent
-// events are delivered exclusively to the new connection without splitting or missing.
+// session events are delivered exclusively to the new connection without splitting or missing.
 func TestEventBusConnectionDisplacement(t *testing.T) {
 	env := newTestEnv(t)
+	eventsMgr := events.NewManager()
+	env.svc.SetEventsManager(eventsMgr)
+	eventsMgr.RegisterHandler(events.ChannelSessions, env.svc)
+
 	s := createNativeSession(t, env, "native-displace")
 
 	busID := "uuid-displace-bus"
@@ -248,15 +313,19 @@ func TestEventBusConnectionDisplacement(t *testing.T) {
 	w1 := &recordingWriter{}
 	done1 := make(chan error, 1)
 	go func() {
-		done1 <- env.svc.eventBus.StreamBus(ctx1, busID, w1, nil)
+		done1 <- eventsMgr.StreamBus(ctx1, busID, w1, nil, nil)
 	}()
 
 	waitForFrames(t, w1, 1) // ready frame
 
 	// Subscribe to session s
-	_, err := env.svc.eventBus.SubscribeSession(ctx1, busID, env.projectID, s.ID, 0)
+	_, err := eventsMgr.Subscribe(ctx1, busID, events.SubscribeRequest{
+		Channel:   events.ChannelSessions,
+		TargetID:  s.ID,
+		ProjectID: env.projectID,
+	})
 	if err != nil {
-		t.Fatalf("SubscribeSession: %v", err)
+		t.Fatalf("Subscribe: %v", err)
 	}
 
 	// 2. Conn 2 connects to the same busID
@@ -266,7 +335,7 @@ func TestEventBusConnectionDisplacement(t *testing.T) {
 	w2 := &recordingWriter{}
 	done2 := make(chan error, 1)
 	go func() {
-		done2 <- env.svc.eventBus.StreamBus(ctx2, busID, w2, nil)
+		done2 <- eventsMgr.StreamBus(ctx2, busID, w2, nil, nil)
 	}()
 
 	// Conn 1 should be displaced and exit promptly

@@ -1174,3 +1174,42 @@ func TestWriteFileContentAndHandler(t *testing.T) {
 		t.Fatalf("non-existent file status = %d, want 404", w.Code)
 	}
 }
+
+func TestIsAllowedExternalPathWhitelist(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Skip("no user home directory configured")
+	}
+
+	allowed := []string{
+		"/tmp/demo/plan.md",
+		"/var/tmp/scratch.txt",
+		filepath.Join(home, ".gemini", "antigravity-cli", "brain", "plan.md"),
+		filepath.Join(home, ".opencode", "log.txt"),
+	}
+	for _, p := range allowed {
+		if !isAllowedExternalPath(p) {
+			t.Errorf("expected allowed external path: %s", p)
+		}
+	}
+
+	denied := []string{
+		"/etc/passwd",
+		"/data/platform.db",
+		"/root/other.txt",
+		filepath.Join(home, "notes.txt"),
+		filepath.Join(home, ".ssh", "id_rsa"),
+		filepath.Join(home, ".aws", "credentials"),
+		filepath.Join(home, ".kube", "config"),
+		filepath.Join(home, ".netrc"),
+		filepath.Join(home, ".git-credentials"),
+		filepath.Join(home, ".gemini", ".env"),
+		filepath.Join(home, ".gemini", ".env.local"),
+		"/tmp/.env",
+	}
+	for _, p := range denied {
+		if isAllowedExternalPath(p) {
+			t.Errorf("expected denied external path: %s", p)
+		}
+	}
+}

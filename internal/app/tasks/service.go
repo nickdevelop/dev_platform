@@ -42,6 +42,7 @@ type Service struct {
 // OnUnsubscribe hook and the forwarding goroutine's exit path to call it,
 // whichever happens first.
 type flowSubscription struct {
+	buses   map[string]struct{}
 	release func()
 }
 
@@ -424,7 +425,7 @@ func (s *Service) SetEventsManager(mgr *events.Manager) {
 	s.eventsMgr = mgr
 }
 
-func (s *Service) ensureFlowSubscription(runID uint) {
+func (s *Service) ensureFlowSubscription(runID uint, busID string) {
 	if s.flowController == nil || s.eventsMgr == nil {
 		return
 	}
@@ -432,13 +433,15 @@ func (s *Service) ensureFlowSubscription(runID uint) {
 	s.subMu.Lock()
 	defer s.subMu.Unlock()
 
-	if _, exists := s.flowSubs[runID]; exists {
+	if existing, exists := s.flowSubs[runID]; exists {
+		existing.buses[busID] = struct{}{}
 		return
 	}
 
 	ch, unsub := s.flowController.SubscribeEvents(runID)
 	var releaseOnce sync.Once
 	sub := &flowSubscription{
+		buses: map[string]struct{}{busID: {}},
 		release: func() {
 			releaseOnce.Do(unsub)
 		},
@@ -479,12 +482,12 @@ func (s *Service) OnSubscribe(ctx context.Context, busID string, req events.Subs
 		return nil, events.ErrInvalidRequest
 	}
 
-	s.ensureFlowSubscription(uint(runID))
+	s.ensureFlowSubscription(uint(runID), busID)
 	return s.GetFlowRun(uint(runID))
 }
 
 // OnUnsubscribe implements events.ChannelHandler for the "tasks" channel.
-// Dropping the last subscriber for a run tears down the flow engine
+// Dropping the last subscribed client bus for a run tears down the flow engine
 // subscription: unsub() closes the upstream channel, which ends the
 // ensureFlowSubscription forwarding goroutine and removes its flowSubs entry,
 // so long-lived services do not accumulate one goroutine per subscribed run.
@@ -497,15 +500,19 @@ func (s *Service) OnUnsubscribe(ctx context.Context, busID string, channel strin
 		return nil
 	}
 
+	var release func()
 	s.subMu.Lock()
-	sub, ok := s.flowSubs[uint(runID)]
-	if ok {
-		delete(s.flowSubs, uint(runID))
+	if sub, ok := s.flowSubs[uint(runID)]; ok {
+		delete(sub.buses, busID)
+		if len(sub.buses) == 0 {
+			delete(s.flowSubs, uint(runID))
+			release = sub.release
+		}
 	}
 	s.subMu.Unlock()
 
-	if ok {
-		sub.release()
+	if release != nil {
+		release()
 	}
 	return nil
 }

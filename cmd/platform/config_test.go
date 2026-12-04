@@ -6,10 +6,13 @@ package main
 // the data directory without touching code.
 
 import (
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"devplatform/internal/app/mcp"
 	"devplatform/internal/core/platform"
 )
 
@@ -128,4 +131,22 @@ func TestResolveWebDir(t *testing.T) {
 			t.Errorf("resolveWebDir(\"\") = %q, want empty (static hosting disabled)", got)
 		}
 	})
+}
+
+func TestDynamicListenAddrUpdatesMCPGatewayURL(t *testing.T) {
+	addr := newDynamicListenAddr("127.0.0.1:0")
+	svc := mcp.NewService(nil, nil, mcp.WithListenAddrResolver(addr.Get))
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("net.Listen: %v", err)
+	}
+	defer ln.Close()
+
+	addr.Update(ln.Addr().String())
+	got := svc.GatewayURL()
+	want := "http://" + ln.Addr().String() + "/mcp"
+	if got != want || strings.HasSuffix(got, ":0/mcp") {
+		t.Fatalf("GatewayURL() = %q, want %q", got, want)
+	}
 }

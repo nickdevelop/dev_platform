@@ -242,6 +242,10 @@ func TestTurnProjectionProgressInFlightAndChanges(t *testing.T) {
 
 func TestSummaryStreamKeepsQuestionToolCalls(t *testing.T) {
 	env := newTestEnv(t)
+	eventsMgr := events.NewManager()
+	env.svc.SetEventsManager(eventsMgr)
+	eventsMgr.RegisterHandler(events.ChannelSessions, env.svc)
+
 	sess := createNativeSession(t, env, "native-q-1")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -249,12 +253,16 @@ func TestSummaryStreamKeepsQuestionToolCalls(t *testing.T) {
 	w := &recordingWriter{}
 	busID := "bus-q-1"
 	go func() {
-		_ = env.svc.eventBus.StreamBus(ctx, busID, w, nil)
+		_ = eventsMgr.StreamBus(ctx, busID, w, nil, nil)
 	}()
 	waitForFrames(t, w, 1)
 
-	if _, err := env.svc.eventBus.SubscribeSession(ctx, busID, env.projectID, sess.ID, 0); err != nil {
-		t.Fatalf("SubscribeSession failed: %v", err)
+	if _, err := eventsMgr.Subscribe(ctx, busID, events.SubscribeRequest{
+		Channel:   events.ChannelSessions,
+		TargetID:  sess.ID,
+		ProjectID: env.projectID,
+	}); err != nil {
+		t.Fatalf("Subscribe failed: %v", err)
 	}
 
 	env.fake.emit(t, env.instanceID, agents.NormalizedEvent{
@@ -272,11 +280,25 @@ func TestSummaryStreamKeepsQuestionToolCalls(t *testing.T) {
 		ToolResult: &agents.ToolResultPayload{CallID: "q-1", Output: "Yes"},
 	})
 
-	waitForFrames(t, w, 3) // ready + question tool_call + tool_result
-	frames := parseFrames(t, w.Bytes())
-	if frames[1].event != "tool_call" || frames[2].event != "tool_result" {
-		t.Fatalf("expected question tool_call and tool_result in summary stream, got %+v", frames)
+	// Expect ready + turn_progress + question tool_call + tool_result frames.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		frames := parseFrames(t, w.Bytes())
+		hasCall, hasResult := false, false
+		for _, f := range frames {
+			switch f.event {
+			case "tool_call":
+				hasCall = true
+			case "tool_result":
+				hasResult = true
+			}
+		}
+		if hasCall && hasResult {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
+	t.Fatalf("expected question tool_call and tool_result in summary stream, got %+v", parseFrames(t, w.Bytes()))
 }
 
 func TestTurnProjectionEmptyChangesSerializeAsArray(t *testing.T) {

@@ -2,7 +2,6 @@ package chat
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,11 +9,11 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"devplatform/internal/app/secrets"
+	"devplatform/internal/core/llm"
 )
 
 // Upstream failures are classified so the service can persist a stable code
@@ -374,22 +373,13 @@ func buildRequest(req CompletionRequest, stream bool, maxTokens int) ([]byte, er
 }
 
 func (c *OpenAICompleter) do(ctx context.Context, req CompletionRequest, body []byte, stream bool) (*http.Response, error) {
-	base := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
-	parsed, err := url.Parse(base)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return nil, fmt.Errorf("%w: invalid base url", ErrUpstreamUnreachable)
-	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUpstreamUnreachable, redact(err.Error(), req.APIKey))
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
+	accept := "application/json"
 	if stream {
-		httpReq.Header.Set("Accept", "text/event-stream")
+		accept = "text/event-stream"
 	}
-	if req.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+req.APIKey)
+	httpReq, err := llm.NewPostRequest(ctx, req.BaseURL, req.APIKey, "/chat/completions", body, accept)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid base url", ErrUpstreamUnreachable)
 	}
 	response, err := c.client.Do(httpReq)
 	if err != nil {

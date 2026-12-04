@@ -49,8 +49,9 @@ func (b *ClientBus) DroppedCount() uint64 {
 	return b.droppedCount.Load()
 }
 
-// close tears down subscriptions and channel of the bus.
-func (b *ClientBus) close() {
+// close tears down subscriptions and returns a snapshot of channel -> targetIDs
+// that were active on the bus before cleanup.
+func (b *ClientBus) close() map[string][]string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -62,7 +63,22 @@ func (b *ClientBus) close() {
 		b.connCancel()
 		b.connCancel = nil
 	}
+	var subs map[string][]string
+	if len(b.subs) > 0 {
+		subs = make(map[string][]string, len(b.subs))
+		for ch, targets := range b.subs {
+			if len(targets) == 0 {
+				continue
+			}
+			ids := make([]string, 0, len(targets))
+			for tid := range targets {
+				ids = append(ids, tid)
+			}
+			subs[ch] = ids
+		}
+	}
 	b.subs = make(map[string]map[string]struct{})
+	return subs
 }
 
 // onConnect is invoked when an SSE connection is established.
@@ -137,7 +153,7 @@ func (b *ClientBus) onDisconnect(connID uint64) {
 	mgr := b.mgr
 	ttl := mgr.gcTTL
 	b.gcTimer = time.AfterFunc(ttl, func() {
-		mgr.RemoveBus(uuid)
+		mgr.removeBusIfInactive(uuid, connID)
 	})
 }
 
@@ -216,7 +232,8 @@ func (m *Manager) GetOrCreate(uuid string) *ClientBus {
 	return bus
 }
 
-// RemoveBus closes and removes an event bus by UUID.
+// RemoveBus closes and removes an event bus by UUID, notifying channel handlers
+// of all remaining active subscriptions.
 func (m *Manager) RemoveBus(uuid string) {
 	m.mu.Lock()
 	bus, ok := m.buses[uuid]
@@ -224,7 +241,53 @@ func (m *Manager) RemoveBus(uuid string) {
 	m.mu.Unlock()
 
 	if ok {
-		bus.close()
+		m.cleanupBus(uuid, bus)
+	}
+}
+
+func (m *Manager) removeBusIfInactive(uuid string, connID uint64) {
+	m.mu.Lock()
+	bus, ok := m.buses[uuid]
+	if !ok {
+		m.mu.Unlock()
+		return
+	}
+	bus.mu.Lock()
+	if bus.active || bus.connID != connID {
+		bus.mu.Unlock()
+		m.mu.Unlock()
+		return
+	}
+	delete(m.buses, uuid)
+	bus.mu.Unlock()
+	m.mu.Unlock()
+
+	m.cleanupBus(uuid, bus)
+}
+
+func (m *Manager) cleanupBus(uuid string, bus *ClientBus) {
+	subs := bus.close()
+	if len(subs) == 0 {
+		return
+	}
+
+	m.mu.RLock()
+	handlers := make(map[string]ChannelHandler, len(subs))
+	for ch := range subs {
+		if h, ok := m.handlers[ch]; ok && h != nil {
+			handlers[ch] = h
+		}
+	}
+	m.mu.RUnlock()
+
+	for ch, targets := range subs {
+		h := handlers[ch]
+		if h == nil {
+			continue
+		}
+		for _, targetID := range targets {
+			_ = h.OnUnsubscribe(context.Background(), uuid, ch, targetID)
+		}
 	}
 }
 

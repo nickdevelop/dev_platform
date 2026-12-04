@@ -3,11 +3,15 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"devplatform/internal/app/database"
 	"devplatform/internal/app/secrets"
@@ -378,5 +382,83 @@ func TestToolConfigEnableDisableAliasAndDescription(t *testing.T) {
 	}
 	if restored.Tools[0].Name != "postgres__query" || !restored.Tools[0].Enabled {
 		t.Fatalf("expected restored default tool, got %+v", restored.Tools[0])
+	}
+}
+
+func TestEnsureExternalClientConcurrentSingleConnect(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "data")
+	db, err := database.Open(dataDir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	if err := database.Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	var initCount atomic.Int32
+	remoteSrv := coremcp.NewServer(coremcp.ServerOptions{
+		Name:     "pg",
+		Provider: &fakeRemoteProvider{},
+	})
+	baseHandler := remoteSrv.HTTPHandler(coremcp.HTTPOptions{})
+	slowInitHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), `"method":"initialize"`) {
+			initCount.Add(1)
+			time.Sleep(30 * time.Millisecond)
+		}
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		baseHandler.ServeHTTP(w, r)
+	}))
+	defer slowInitHTTP.Close()
+
+	svc := NewService(db, nil)
+	defer svc.Close()
+
+	if _, err := svc.CreateServer(context.Background(), ServerInput{
+		Slug:      "pg",
+		Name:      "PG",
+		Transport: coremcp.TransportHTTP,
+		URL:       slowInitHTTP.URL,
+	}); err != nil {
+		t.Fatalf("CreateServer: %v", err)
+	}
+
+	// Disconnect client so ensureExternalClient must reconnect concurrently.
+	svc.mu.Lock()
+	for id, mc := range svc.clients {
+		if mc != nil && mc.client != nil {
+			_ = mc.client.Close()
+		}
+		delete(svc.clients, id)
+	}
+	svc.mu.Unlock()
+
+	row, found, err := svc.repo.GetServerBySlug("pg")
+	if err != nil || !found {
+		t.Fatalf("GetServerBySlug: found=%v err=%v", found, err)
+	}
+
+	initCount.Store(0)
+	const workers = 6
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			defer wg.Done()
+			if _, _, _, err := svc.ensureExternalClient(context.Background(), row); err != nil {
+				t.Errorf("ensureExternalClient: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if got := initCount.Load(); got != 1 {
+		t.Fatalf("expected concurrent ensureExternalClient calls to initialize once, got %d", got)
 	}
 }

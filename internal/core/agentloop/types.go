@@ -59,13 +59,22 @@ type Tool interface {
 	Execute(ctx context.Context, call ToolCall) (ToolResult, error)
 }
 
+// ImageAttachment represents a base64-encoded image attached to a message.
+type ImageAttachment struct {
+	ID        string `json:"id,omitempty"`
+	Name      string `json:"name,omitempty"`
+	MediaType string `json:"media_type"`
+	Data      string `json:"data"`
+	Size      int    `json:"size,omitempty"`
+}
+
 // CompletionMessage represents a message in the conversation transcript.
 type CompletionMessage struct {
-	Role       string     `json:"role"`
-	Text       string     `json:"text,omitempty"`
-	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string     `json:"tool_call_id,omitempty"`
-	Images     []string   `json:"images,omitempty"`
+	Role       string            `json:"role"`
+	Text       string            `json:"text,omitempty"`
+	ToolCalls  []ToolCall        `json:"tool_calls,omitempty"`
+	ToolCallID string            `json:"tool_call_id,omitempty"`
+	Images     []ImageAttachment `json:"images,omitempty"`
 }
 
 // CompletionDelta carries incremental chunks during model streaming.

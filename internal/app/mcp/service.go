@@ -57,6 +57,8 @@ type Service struct {
 	builtins map[string]BuiltinRegistration
 	order    []string
 	clients  map[uint]*managedClient
+	connLock sync.Mutex
+	connMus  map[uint]*sync.Mutex
 	tokenMu       sync.Mutex
 	fallbackToken string
 }
@@ -85,6 +87,7 @@ func NewService(db *gorm.DB, secretStore SecretStore, opts ...Option) *Service {
 		secrets:  secretStore,
 		builtins: make(map[string]BuiltinRegistration),
 		clients:  make(map[uint]*managedClient),
+		connMus:  make(map[uint]*sync.Mutex),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -998,12 +1001,37 @@ func (s *Service) ensureExternalTools(ctx context.Context, row database.MCPServe
 	return nil
 }
 
+func (s *Service) connectLockFor(serverID uint) *sync.Mutex {
+	s.connLock.Lock()
+	defer s.connLock.Unlock()
+	if s.connMus == nil {
+		s.connMus = make(map[uint]*sync.Mutex)
+	}
+	m, ok := s.connMus[serverID]
+	if !ok {
+		m = &sync.Mutex{}
+		s.connMus[serverID] = m
+	}
+	return m
+}
+
 func (s *Service) ensureExternalClient(ctx context.Context, row database.MCPServer) (*coremcp.Client, map[string]string, map[string]string, error) {
 	envMap := s.repo.loadSecretMap(ctx, row.EnvSecretRef)
 	headersMap := s.repo.loadSecretMap(ctx, row.HeadersSecretRef)
 
 	s.mu.RLock()
 	mc := s.clients[row.ID]
+	s.mu.RUnlock()
+	if mc != nil && mc.client != nil && mc.status == StatusConnected {
+		return mc.client, envMap, headersMap, nil
+	}
+
+	srvMu := s.connectLockFor(row.ID)
+	srvMu.Lock()
+	defer srvMu.Unlock()
+
+	s.mu.RLock()
+	mc = s.clients[row.ID]
 	s.mu.RUnlock()
 	if mc != nil && mc.client != nil && mc.status == StatusConnected {
 		return mc.client, envMap, headersMap, nil

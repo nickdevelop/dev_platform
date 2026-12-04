@@ -2,7 +2,6 @@ package opencode
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +9,7 @@ import (
 	"strings"
 
 	"devplatform/internal/core/agents"
+	coremcp "devplatform/internal/core/mcp"
 	"devplatform/internal/core/platform"
 )
 
@@ -33,7 +33,7 @@ func (a *Adapter) SyncMCPConfig(ctx context.Context, cfg agents.MCPGatewayConfig
 	if err != nil {
 		return agents.MCPSyncStatus{Supported: true, Error: err.Error()}, err
 	}
-	root, perm, err := readJSONObject(path)
+	root, perm, err := coremcp.ReadJSONObject(path)
 	if err != nil {
 		return agents.MCPSyncStatus{Supported: true, ConfigPath: path, Error: err.Error()}, err
 	}
@@ -54,7 +54,7 @@ func (a *Adapter) SyncMCPConfig(ctx context.Context, cfg agents.MCPGatewayConfig
 	mcpMap[cfg.ServerName] = entry
 	root["mcp"] = mcpMap
 
-	if err := writeJSONObject(path, root, perm); err != nil {
+	if err := coremcp.WriteJSONObject(path, root, perm); err != nil {
 		return agents.MCPSyncStatus{Supported: true, ConfigPath: path, Error: err.Error()}, err
 	}
 	return agents.MCPSyncStatus{
@@ -75,14 +75,14 @@ func (a *Adapter) RemoveMCPConfig(ctx context.Context, serverName string) (agent
 	if _, statErr := os.Stat(path); errors.Is(statErr, os.ErrNotExist) {
 		return agents.MCPSyncStatus{Supported: true, ConfigPath: path}, nil
 	}
-	root, perm, err := readJSONObject(path)
+	root, perm, err := coremcp.ReadJSONObject(path)
 	if err != nil {
 		return agents.MCPSyncStatus{Supported: true, ConfigPath: path, Error: err.Error()}, err
 	}
 	if mcpMap, ok := root["mcp"].(map[string]any); ok && mcpMap != nil {
 		delete(mcpMap, serverName)
 		root["mcp"] = mcpMap
-		if err := writeJSONObject(path, root, perm); err != nil {
+		if err := coremcp.WriteJSONObject(path, root, perm); err != nil {
 			return agents.MCPSyncStatus{Supported: true, ConfigPath: path, Error: err.Error()}, err
 		}
 	}
@@ -99,7 +99,7 @@ func (a *Adapter) MCPConfigStatus(ctx context.Context, serverName, expectedURL s
 	if _, statErr := os.Stat(path); errors.Is(statErr, os.ErrNotExist) {
 		return st, nil
 	}
-	root, _, err := readJSONObject(path)
+	root, _, err := coremcp.ReadJSONObject(path)
 	if err != nil {
 		st.Error = err.Error()
 		return st, err
@@ -114,48 +114,4 @@ func (a *Adapter) MCPConfigStatus(ctx context.Context, serverName, expectedURL s
 	st.URL = urlVal
 	st.Synced = expectedURL != "" && strings.TrimSpace(urlVal) == strings.TrimSpace(expectedURL)
 	return st, nil
-}
-
-func readJSONObject(path string) (map[string]any, os.FileMode, error) {
-	info, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return map[string]any{}, 0o600, nil
-	}
-	if err != nil {
-		return nil, 0, err
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, 0, err
-	}
-	if len(strings.TrimSpace(string(raw))) == 0 {
-		return map[string]any{}, info.Mode().Perm(), nil
-	}
-	var root map[string]any
-	if err := json.Unmarshal(raw, &root); err != nil {
-		return nil, 0, fmt.Errorf("parse %s: %w", path, err)
-	}
-	if root == nil {
-		root = map[string]any{}
-	}
-	return root, info.Mode().Perm(), nil
-}
-
-func writeJSONObject(path string, root map[string]any, perm os.FileMode) error {
-	if perm == 0 {
-		perm = 0o600
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	encoded, err := json.MarshalIndent(root, "", "  ")
-	if err != nil {
-		return err
-	}
-	encoded = append(encoded, '\n')
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, encoded, perm); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
 }

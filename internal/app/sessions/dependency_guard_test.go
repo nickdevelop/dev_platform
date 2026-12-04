@@ -20,6 +20,7 @@ func TestGenericLayersDoNotImportBackendPackages(t *testing.T) {
 		"devplatform/internal/providers/deepseek",
 		"devplatform/internal/providers/builtin",
 		"devplatform/internal/providers/agy",
+		"devplatform/internal/providers/channels/wechat",
 	}
 
 	roots := []string{"..", "../../transport"}
@@ -63,7 +64,7 @@ func TestGenericLayersDoNotImportBackendPackages(t *testing.T) {
 func TestGenericLayersNameNoBackend(t *testing.T) {
 	forbidden := []string{
 		"BackendOpenCodeV2", "BackendPi", "BackendDeepSeek", "BackendBuiltin", "BackendAgy",
-		`"opencode-v2"`, `"pi"`, `"deepseek"`, `"builtin"`, `"agy"`, `"group-flow"`,
+		`"opencode-v2"`, `"pi"`, `"deepseek"`, `"builtin"`, `"agy"`, `"group-flow"`, `"wechat"`,
 	}
 	roots := []string{"..", "../../transport"}
 

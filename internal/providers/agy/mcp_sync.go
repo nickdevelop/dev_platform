@@ -77,11 +77,12 @@ func (a *Adapter) MCPConfigStatus(ctx context.Context, serverName, expectedURL s
 			continue
 		}
 		st.Configured = true
-		if expectedURL != "" && strings.Contains(line, expectedURL) {
-			st.URL = expectedURL
+		trimmedExpected := strings.TrimSpace(expectedURL)
+		if trimmedExpected != "" && strings.Contains(line, trimmedExpected) {
+			st.URL = trimmedExpected
 			st.Synced = true
 		} else {
-			st.Synced = true
+			st.Synced = false
 		}
 		break
 	}

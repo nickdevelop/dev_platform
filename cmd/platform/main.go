@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -62,6 +63,27 @@ const setPasswordCommand = "set-password"
 
 // mcpStdioCommand runs the unified platform MCP gateway over stdin/stdout.
 const mcpStdioCommand = "mcp-stdio"
+
+// dynamicListenAddr tracks the active TCP listen address across startup so
+// ephemeral :0 binds update dependent URLs once net.Listen resolves the port.
+type dynamicListenAddr struct {
+	v atomic.Value
+}
+
+func newDynamicListenAddr(initial string) *dynamicListenAddr {
+	d := &dynamicListenAddr{}
+	d.v.Store(initial)
+	return d
+}
+
+func (d *dynamicListenAddr) Update(addr string) {
+	d.v.Store(addr)
+}
+
+func (d *dynamicListenAddr) Get() string {
+	v, _ := d.v.Load().(string)
+	return v
+}
 
 func main() {
 	args := os.Args[1:]
@@ -323,10 +345,11 @@ func runServer(args []string) error {
 	defer memoryService.Close()
 
 	listenAddr := resolveListenAddr(*listenFlag)
+	activeListenAddr := newDynamicListenAddr(listenAddr)
 	registry := agents.NewRegistry()
 	mcpService := mcp.NewService(db, secretStore,
 		mcp.WithCatalogAndRegistry(catalog, registry),
-		mcp.WithListenAddrResolver(func() string { return listenAddr }),
+		mcp.WithListenAddrResolver(activeListenAddr.Get),
 	)
 	defer mcpService.Close()
 	mcpService.RegisterBuiltin(mcp.BuiltinRegistration{
@@ -626,6 +649,7 @@ func runServer(args []string) error {
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
+	activeListenAddr.Update(listener.Addr().String())
 
 	server := &http.Server{
 		Handler:           handler,

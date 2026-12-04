@@ -214,11 +214,13 @@ func (s *Service) StreamRawEvents(ctx context.Context, projectID uint, sessionID
 	return copyRawSSE(ctx, body, w, flush)
 }
 
+const rawSSEHeartbeatInterval = 15 * time.Second
+
 // copyRawSSE relays SSE bytes line by line so each event is flushed
 // promptly, with a comment heartbeat keeping idle streams alive.
 func copyRawSSE(ctx context.Context, src io.Reader, dst io.Writer, flush func()) error {
 	reader := bufio.NewReader(src)
-	heartbeat := time.NewTicker(heartbeatInterval)
+	heartbeat := time.NewTicker(rawSSEHeartbeatInterval)
 	defer heartbeat.Stop()
 	type lineResult struct {
 		line []byte

@@ -927,10 +927,24 @@ func (s *Service) runGeneration(ctx context.Context, run *runState, chat Chat, m
 	// Convert base messages for agentloop
 	loopMessages := make([]agentloop.CompletionMessage, 0, len(request.Messages))
 	for _, m := range request.Messages {
+		var loopImages []agentloop.ImageAttachment
+		if len(m.Images) > 0 {
+			loopImages = make([]agentloop.ImageAttachment, 0, len(m.Images))
+			for _, img := range m.Images {
+				loopImages = append(loopImages, agentloop.ImageAttachment{
+					ID:        img.ID,
+					Name:      img.Name,
+					MediaType: img.MediaType,
+					Data:      img.Data,
+					Size:      img.Size,
+				})
+			}
+		}
 		loopMessages = append(loopMessages, agentloop.CompletionMessage{
 			Role:       m.Role,
 			Text:       m.Text,
 			ToolCallID: m.ToolCallID,
+			Images:     loopImages,
 		})
 	}
 
