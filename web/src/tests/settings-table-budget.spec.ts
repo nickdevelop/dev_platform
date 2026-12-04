@@ -7,10 +7,12 @@
 // browser, invisible to every unit test, because the markup was all *there*.
 //
 // The budget is the table's measured client width at the reference viewport
-// (1365×720, project rail open): the 1080px canvas minus the page padding, the
-// panel padding and the scrollbar gutter leaves 866px. Widening the canvas is a
-// design decision; adding a column to a settings table is not, so the check
-// lives here.
+// (1365×720, project rail open) on the v3 full-bleed canvas: 1365 minus the
+// 48px category rail and the 272px sidebar leaves a 1045px slot; the L0
+// `.page-scroll-body` takes `--page-pad-x` (24px) per side and the L1
+// `.surface-card` takes 18px per side, and the scrollbar gutter costs ~15px,
+// which leaves 947px. Widening the canvas is a design decision; adding a
+// column to a settings table is not, so the check lives here.
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,7 +20,7 @@ import { describe, expect, it } from 'vitest'
 
 const srcDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-const CANVAS_TABLE_BUDGET = 866
+const CANVAS_TABLE_BUDGET = 947
 
 const TABLES: Array<{ file: string; label: string }> = [
   { file: 'features/settings/ProxySettings.vue', label: '服务代理' },

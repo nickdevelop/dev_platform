@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // ChannelListView: message channels under the organization center.
 //
-// Conforms to UI Spec v2 3-pane list layout (`.list-page-header` +
-// `.list-page-panel` with `ListToolbar`, `el-table`, `ListEmptyState` and
+// Conforms to the v3 Type 01 list skeleton (`.page-header` +
+// `.page-list-body` / `.surface-card--flush` with `el-table`, `ListEmptyState` and
 // `el-pagination`). Each channel operates in single-channel context mode and
 // binds either an AI Assistant (`assistant`) or a Project + Role + Builtin
 // Agent (`agent`).

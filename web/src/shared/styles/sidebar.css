@@ -3,7 +3,7 @@
    - Data over Chrome: flat surfaces, 1px rules, no resting shadows
    - The Move: active state is strictly a 2px accent line placed on the left edge (border-l-2 border-l-[var(--color-accent)])
    - Tabular Alignment: font-variant-numeric: tabular-nums for counters and timestamps
-   - Compact 26px Toolbar & Search with 1.5px fine-line vector glyphs
+   - Compact 24px toolbar (el-button size="small") and search (el-input)
 */
 
 .sidebar-panel {
@@ -23,38 +23,9 @@
   flex-shrink: 0;
 }
 
-.sidebar-action-btn,
 .sidebar-actions .action-btn {
   flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 26px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-text);
-  border-radius: var(--radius, 4px);
-  padding: 0 8px;
-  font: inherit;
-  font-size: var(--text-size-12);
-  font-weight: 500;
-  cursor: pointer;
-  transition: color 0.12s ease-out, border-color 0.12s ease-out, background-color 0.12s ease-out, transform 0.12s ease-out;
-  white-space: nowrap;
-}
-
-.sidebar-action-btn:hover,
-.sidebar-actions .action-btn:hover {
-  background: var(--color-surface-muted);
-  border-color: var(--color-border-strong);
-  color: var(--color-text);
-}
-
-.sidebar-action-btn:active,
-.sidebar-actions .action-btn:active {
-  background: var(--color-surface-muted);
-  transform: scale(0.98);
+  min-width: 0;
 }
 
 /* Zone B: the bar positions the field; el-input owns the box, the magnifier

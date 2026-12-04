@@ -5,7 +5,7 @@
 //   Zone B: Compact search bar with inset 1.5px magnifier icon and task-session filter toggle
 //   Zone C: Tree of projects with their respective agent session items
 import { ref } from 'vue'
-import { Search } from '@element-plus/icons-vue'
+import { Plus, Search, Setting } from '@element-plus/icons-vue'
 import ProjectTree from './ProjectTree.vue'
 import { useOpenTabsStore } from '../../stores/openTabs'
 
@@ -55,33 +55,27 @@ function onShowTaskSessionsChange() {
   <div class="project-sidebar sidebar-panel" data-test="project-sidebar">
     <!-- Zone A: Dedicated actions row -->
     <div class="sidebar-actions">
-      <button
-        type="button"
-        class="action-btn create flex-1"
+      <el-button
+        size="small"
+        class="action-btn create"
+        :icon="Plus"
         title="新建并初始化项目"
         data-test="btn-create-project"
         @click="emit('manage', 'create')"
       >
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <line x1="8" y1="3" x2="8" y2="13" />
-          <line x1="3" y1="8" x2="13" y2="8" />
-        </svg>
-        <span>新建项目</span>
-      </button>
-      <button
-        type="button"
+        新建项目
+      </el-button>
+      <el-button
+        size="small"
         class="action-btn project-settings-btn"
+        :icon="Setting"
         title="项目列表与显示设置"
         aria-label="项目列表与显示设置"
         data-test="btn-projects-management"
         @click="openProjectsSettings"
       >
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-          <circle cx="8" cy="8" r="2.5" />
-          <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" />
-        </svg>
-        <span>管理</span>
-      </button>
+        管理
+      </el-button>
     </div>
 
     <!-- Zone B: el-input owns the field, its prefix owns the magnifier (§3.4) -->

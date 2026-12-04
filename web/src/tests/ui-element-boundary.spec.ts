@@ -39,11 +39,15 @@ const srcRoot = join(webRoot, 'src')
 // directory picker; plus the three unrouted leftovers the settings menu had
 // orphaned — SettingsRolesView, SettingsPromptsView, ProxiesView — deleted
 // outright), 164 after removing unreachable pure-chat/groups/project views and
-// 11 zero-reference Ui* primitives, and 159 after the composer's four dropdowns
+// 11 zero-reference Ui* primitives, 159 after the composer's four dropdowns
 // (关联项目 / 工作树 / 协同团队 / 提示词) moved to `el-select` with search + hit
-// highlighting. Lower it as pages move; see the
-// header note.
-const UI_PRIMITIVE_BASELINE = 159
+// highlighting, and 113 after the v3 sweep: the seven page types (list pages,
+// the four settings/engine shells, the login and empty focused cards, the task
+// centre and its sidebar) left `UiButton` / `UiInput` / `UiSelect` /
+// `UiTextarea` / `UiAlert` / `UiBadge` / `UiSelectMenu` behind for
+// `el-button` / `el-input` / `el-select` / `el-table` / `el-tag` / `ElMessage`
+// / `ElMessageBox`. Lower it as pages move; see the header note.
+const UI_PRIMITIVE_BASELINE = 113
 
 // The primitives themselves are obviously allowed to mention their own names.
 const EXCLUDED_DIRS = new Set(['ui', 'tests', 'fonts', 'node_modules'])

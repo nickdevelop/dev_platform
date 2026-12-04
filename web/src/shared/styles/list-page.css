@@ -9,8 +9,6 @@
  * 间距用 rem 而不是 Tailwind 类名：rem 跟着外观层的根字号走，且与模板里的
  * p-6 / px-6 同值，页头与表格的左右边缘因此必然对齐（等边契约）。
  *
- * 文末 `.list-page-*` / `.list-panel-*` 与 settings-page.css 的 `.settings-*` 为 v2
- * 过渡别名，页面逐页换装到 v3 类名后随之删除（规范附录待办 1）。
  */
 
 .list-page-header {
@@ -361,47 +359,4 @@
   .option-card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-
-/* ============================================================ v2 过渡别名 ==
- * 规范附录待办 1：以下 `.list-page-*` / `.list-panel-*` 与 settings-page.css 的
- * `.settings-*` 一同在页面全部换装后删除；新页面一律使用上面的 v3 类名。
- *
- * 主体三段：工具条固定顶 / 表格铺满中间 / 分页固定底。
- *
- * 高度链不能断：`el-table` 只有拿到确定高度才会钉住表头并自己滚正文，所以三段
- * 容器必须是 flex column + `min-height: 0`，表格用 `height="100%"` 接管中间段。
- * 两端条带因此永远在视野里——工具条不会跟着表格滚走，分页也不会被顶出屏幕。
- */
-.list-page-panel {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  padding: 0 4px 4px;
-}
-
-.list-panel-toolbar {
-  flex-shrink: 0;
-  padding: 0.5rem 0;
-  /* 工具条是操作区、表格是数据区，两个区必须有一条线分开（旧结构里这条线
-     由页头的 border-bottom 顺带承担）。 */
-  border-bottom: 1px solid var(--color-border);
-}
-
-.list-panel-table {
-  flex: 1 1 auto;
-  /* 不是可选的收紧：删掉它 flex 子项按 min-height:auto 撑到内容的固有高度
-     （实测 387px），面板溢出 45~145px，视口矮一点分页就被整条顶出屏幕。 */
-  min-height: 0;
-}
-
-/* 分页是基座，不是浮动控件：一条发丝上边把它与正文分开，页码贴右边缘。 */
-.list-panel-footer {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: flex-end;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--color-border);
 }
