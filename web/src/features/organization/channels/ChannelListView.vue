@@ -384,7 +384,7 @@ async function confirmDeleteChannel(channel: BotChannel) {
 
 <template>
   <div
-    class="h-full flex flex-col min-h-0 bg-[var(--color-bg)] overflow-hidden"
+    class="channel-list"
     data-test="channel-list"
   >
     <header class="page-header">
@@ -654,6 +654,19 @@ async function confirmDeleteChannel(channel: BotChannel) {
 </template>
 
 <style scoped>
+/* The shell hands this slot over; the page owns the full-bleed header and the
+   L0 canvas underneath it. */
+.channel-list {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
 .channel-name-cell,
 .channel-binding-cell {
   display: flex;

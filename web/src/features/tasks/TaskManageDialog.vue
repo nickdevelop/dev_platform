@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import { listAgentBackendModels, type BackendId, type ModelInfo } from '../../api/agents'
 import { describeApiError } from '../../api/client'
 import type { ScheduleType, Task } from '../../api/tasks'
 import { useAgentsStore } from '../../stores/agents'
 import { useProjectsStore } from '../../stores/projects'
 import { useTasksStore } from '../../stores/tasks'
-import { UiFormDialog, UiInput, UiSelect, UiSelectMenu, UiTextarea, type SelectMenuItem } from '../../shared/ui'
+import EntityFormDialog from '../../shared/components/EntityFormDialog.vue'
 import CronBuilder from '../../shared/components/CronBuilder.vue'
 import BackendIcon from '../../shared/components/BackendIcon.vue'
 
@@ -38,7 +39,6 @@ const cronExpr = ref(props.task?.cronExpr ?? '0 9 * * *')
 const models = ref<ModelInfo[]>([])
 const loadingModels = ref(false)
 const saving = ref(false)
-const errorMessage = ref('')
 
 const isEditing = computed(() => !!props.task)
 
@@ -46,7 +46,11 @@ const selectableBackends = computed(() =>
   agentsStore.backends.filter((b) => b.enabled !== false),
 )
 
-const backendOptions = computed<SelectMenuItem<BackendId | ''>[]>(() =>
+function backendLabel(value: BackendId | ''): string {
+  return backendOptions.value.find((opt) => opt.value === value)?.label ?? String(value)
+}
+
+const backendOptions = computed<Array<{ value: BackendId | ''; label: string }>>(() =>
   selectableBackends.value.map((b) => ({ value: b.backend, label: b.label || b.backend })),
 )
 
@@ -94,23 +98,23 @@ watch(selectedBackend, () => {
 
 async function submit() {
   if (!title.value.trim()) {
-    errorMessage.value = '请输入任务名称'
+    ElMessage.warning('请输入任务名称')
     return
   }
   if (!selectedProjectId.value) {
-    errorMessage.value = '请选择关联项目'
+    ElMessage.warning('请选择关联项目')
     return
   }
   if (!selectedBackend.value) {
-    errorMessage.value = '请选择 Agent 类型'
+    ElMessage.warning('请选择 Agent 类型')
     return
   }
   if (!selectedModel.value.trim()) {
-    errorMessage.value = '请选择或输入模型'
+    ElMessage.warning('请选择或输入模型')
     return
   }
   if (!promptTemplate.value.trim()) {
-    errorMessage.value = '请填写执行提示词模板'
+    ElMessage.warning('请填写执行提示词模板')
     return
   }
 
@@ -120,7 +124,7 @@ async function submit() {
 
   if (scheduleType.value === 'once') {
     if (!scheduledAtDate.value) {
-      errorMessage.value = '请设置定时执行时间'
+      ElMessage.warning('请设置定时执行时间')
       return
     }
     const targetDate = new Date(scheduledAtDate.value)
@@ -128,7 +132,7 @@ async function submit() {
     scheduleEnabled = true
   } else if (scheduleType.value === 'cron') {
     if (!cronExpr.value.trim()) {
-      errorMessage.value = '请输入有效的 Cron 表达式'
+      ElMessage.warning('请输入有效的 Cron 表达式')
       return
     }
     cron = cronExpr.value.trim()
@@ -136,7 +140,6 @@ async function submit() {
   }
 
   saving.value = true
-  errorMessage.value = ''
 
   try {
     let savedTask: Task
@@ -170,7 +173,7 @@ async function submit() {
     }
     emit('saved', savedTask)
   } catch (err: any) {
-    errorMessage.value = describeApiError(err) || '保存失败'
+    ElMessage.error(describeApiError(err) || '保存失败')
   } finally {
     saving.value = false
   }
@@ -178,156 +181,159 @@ async function submit() {
 </script>
 
 <template>
-  <UiFormDialog
+  <EntityFormDialog
     :title="isEditing ? '编辑任务模板' : '新建任务模板'"
-    width-class="w-full max-w-xl"
-    :confirm-label="saving ? '保存中…' : '保存修改'"
-    :confirm-loading="saving"
-    :error="errorMessage"
-    @close="emit('close')"
-    @submit="submit"
+    :identifier="task?.id ?? null"
+    :width="640"
+    :save-label="saving ? '保存中…' : '保存修改'"
+    :saving="saving"
+    @save="submit"
+    @cancel="emit('close')"
   >
-    <div class="field flex flex-col gap-1.5">
-      <label for="dlg-task-title" class="text-xs font-medium text-[var(--color-text)]">
-        任务名称 <span class="text-red-500">*</span>
-      </label>
-      <UiInput
-        id="dlg-task-title"
-        v-model="title"
-        placeholder="例如：每日生产服务健康巡检"
-        required
-        block
-      />
+    <div class="field">
+      <label for="dlg-task-title">任务名称 <span class="required-mark">*</span></label>
+      <el-input id="dlg-task-title" v-model="title" required placeholder="例如：每日生产服务健康巡检" />
     </div>
 
-    <div class="field flex flex-col gap-1.5">
-      <label for="dlg-task-desc" class="text-xs font-medium text-[var(--color-text)]">
-        任务描述 (可选)
-      </label>
-      <UiInput
-        id="dlg-task-desc"
-        v-model="description"
-        placeholder="任务目标与简要说明"
-        block
-      />
+    <div class="field">
+      <label for="dlg-task-desc">任务描述 (可选)</label>
+      <el-input id="dlg-task-desc" v-model="description" placeholder="任务目标与简要说明" />
     </div>
 
-    <div class="field-row grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <div class="field flex flex-col gap-1.5">
-        <label for="dlg-task-project" class="text-xs font-medium text-[var(--color-text)]">
-          关联项目 <span class="text-red-500">*</span>
-        </label>
-        <UiSelect id="dlg-task-project" v-model="selectedProjectId" block required>
-          <option :value="0" disabled>选择项目…</option>
-          <option v-for="p in projectsStore.projects" :key="p.id" :value="p.id">
-            {{ p.name }}
-          </option>
-        </UiSelect>
+    <div class="field-row">
+      <div class="field">
+        <label for="dlg-task-project">关联项目 <span class="required-mark">*</span></label>
+        <el-select id="dlg-task-project" v-model="selectedProjectId" placeholder="选择项目…">
+          <el-option v-for="p in projectsStore.projects" :key="p.id" :value="p.id" :label="p.name" />
+        </el-select>
       </div>
 
-      <div class="field flex flex-col gap-1.5">
-        <label for="dlg-task-backend" class="text-xs font-medium text-[var(--color-text)]">
-          Agent 后端 <span class="text-red-500">*</span>
-        </label>
-        <UiSelectMenu
-          id="dlg-task-backend"
-          v-model="selectedBackend"
-          :options="backendOptions"
-          placeholder="选择 Agent…"
-          block
-        >
-          <template #trigger="{ selected }">
-            <span v-if="selected" class="backend-choice inline-flex items-center gap-1.5">
-              <BackendIcon :backend="selected.value" size="sm" />
-              {{ selected.label }}
-            </span>
-            <span v-else class="text-[var(--color-text-muted)]">选择 Agent…</span>
-          </template>
-          <template #option="{ option }">
-            <span class="backend-choice inline-flex items-center gap-1.5">
-              <BackendIcon :backend="option.value" size="sm" />
-              {{ option.label }}
+      <div class="field">
+        <label for="dlg-task-backend">Agent 后端 <span class="required-mark">*</span></label>
+        <el-select id="dlg-task-backend" v-model="selectedBackend" placeholder="选择 Agent…">
+          <template #label="{ value }">
+            <span class="backend-choice">
+              <BackendIcon :backend="value" size="sm" />
+              {{ backendLabel(value) }}
             </span>
           </template>
-        </UiSelectMenu>
+          <el-option
+            v-for="opt in backendOptions"
+            :key="opt.value"
+            :value="opt.value"
+            :label="opt.label"
+          >
+            <span class="backend-choice">
+              <BackendIcon :backend="opt.value" size="sm" />
+              {{ opt.label }}
+            </span>
+          </el-option>
+        </el-select>
       </div>
     </div>
 
-    <div class="field flex flex-col gap-1.5">
-      <label for="dlg-task-model" class="text-xs font-medium text-[var(--color-text)]">
-        运行模型 <span class="text-red-500">*</span>
-      </label>
-      <div class="model-row space-y-1">
-        <UiSelect
+    <div class="field">
+      <label for="dlg-task-model">运行模型 <span class="required-mark">*</span></label>
+      <div class="model-row">
+        <el-select
           v-if="models.length > 0"
           id="dlg-task-model"
           v-model="selectedModel"
-          :disabled="loadingModels"
-          block
+          :loading="loadingModels"
+          placeholder="选择模型…"
         >
-          <option v-for="m in models" :key="m.id" :value="m.id">
-            {{ m.name || m.id }}
-          </option>
-        </UiSelect>
-        <UiInput
+          <el-option v-for="m in models" :key="m.id" :value="m.id" :label="m.name || m.id" />
+        </el-select>
+        <el-input
           v-else
           id="dlg-task-model"
           v-model="selectedModel"
           placeholder="输入模型标识符，如 claude-3-5-sonnet"
           :disabled="loadingModels"
-          required
-          block
         />
-        <span v-if="loadingModels" class="text-2xs text-[var(--color-text-muted)]">加载模型列表中…</span>
+        <span v-if="loadingModels" class="field-hint">加载模型列表中…</span>
       </div>
     </div>
 
-    <div class="field flex flex-col gap-1.5">
-      <label for="dlg-task-prompt" class="text-xs font-medium text-[var(--color-text)]">
-        执行提示词模板 <span class="text-red-500">*</span>
-      </label>
-      <UiTextarea
+    <div class="field">
+      <label for="dlg-task-prompt">执行提示词模板 <span class="required-mark">*</span></label>
+      <el-input
         id="dlg-task-prompt"
         v-model="promptTemplate"
+        type="textarea"
         :rows="4"
+        resize="vertical"
         placeholder="每次启动执行会话时发送给 Agent 的任务提示词模板…"
-        required
       />
     </div>
 
-    <div class="field flex flex-col gap-2">
-      <label class="text-xs font-medium text-[var(--color-text)]">执行方式选项</label>
-      <div class="schedule-radios flex items-center gap-4 text-xs text-[var(--color-text)]">
-        <label class="inline-flex items-center gap-1.5 cursor-pointer">
-          <input v-model="scheduleType" type="radio" value="manual" class="accent-accent" />
-          <span>手动执行</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer">
-          <input v-model="scheduleType" type="radio" value="once" class="accent-accent" />
-          <span>定时执行</span>
-        </label>
-        <label class="inline-flex items-center gap-1.5 cursor-pointer">
-          <input v-model="scheduleType" type="radio" value="cron" class="accent-accent" />
-          <span>周期执行 (Cron)</span>
-        </label>
-      </div>
+    <div class="field">
+      <span class="field-label">执行方式选项</span>
+      <el-radio-group v-model="scheduleType" class="schedule-radios">
+        <el-radio value="manual">手动执行</el-radio>
+        <el-radio value="once">定时执行</el-radio>
+        <el-radio value="cron">周期执行 (Cron)</el-radio>
+      </el-radio-group>
     </div>
 
-    <div v-if="scheduleType === 'once'" class="schedule-subfield flex flex-col gap-1.5 p-3 rounded-[var(--radius,6px)] bg-[var(--color-surface-muted)] border border-[var(--color-border)]">
-      <label for="dlg-task-time" class="text-xs font-medium text-[var(--color-text)]">
-        触发时间点 <span class="text-red-500">*</span>
-      </label>
-      <UiInput
-        id="dlg-task-time"
-        v-model="scheduledAtDate"
-        type="datetime-local"
-        required
-        block
-      />
+    <div v-if="scheduleType === 'once'" class="field schedule-subfield">
+      <label for="dlg-task-time">触发时间点 <span class="required-mark">*</span></label>
+      <el-input id="dlg-task-time" v-model="scheduledAtDate" type="datetime-local" required />
     </div>
 
-    <div v-if="scheduleType === 'cron'" class="schedule-subfield">
+    <div v-if="scheduleType === 'cron'" class="field schedule-subfield">
       <CronBuilder id="dlg-task-cron" v-model="cronExpr" />
     </div>
-  </UiFormDialog>
+  </EntityFormDialog>
 </template>
+
+<style scoped>
+/* entity-editor.css owns the field/label rhythm; this only lays out the pair
+   rows and the L2 schedule inset. */
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field-label {
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.required-mark {
+  color: var(--color-danger);
+}
+
+.model-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.backend-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.schedule-radios {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.schedule-subfield {
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+
+@media (max-width: 640px) {
+  .field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

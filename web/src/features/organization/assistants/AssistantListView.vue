@@ -238,7 +238,7 @@ const emptyHint = computed(() =>
 </script>
 
 <template>
-  <div class="h-full flex flex-col min-h-0 bg-[var(--color-bg)] overflow-hidden" data-test="assistant-list">
+  <div class="assistant-list" data-test="assistant-list">
     <header class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
@@ -419,6 +419,19 @@ const emptyHint = computed(() =>
 </template>
 
 <style scoped>
+/* The shell hands this slot over; the page owns the full-bleed header and the
+   L0 canvas underneath it. */
+.assistant-list {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
 /* Row chrome the library has no token for: the 24px avatar chip, the id chip and
    the persona summary line. All of it uses platform tokens. The page frame
    itself (header, filter width, table wrapper) comes from list-page.css. */

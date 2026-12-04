@@ -176,7 +176,7 @@ const emptyHint = computed(() =>
 </script>
 
 <template>
-  <div class="h-full flex flex-col min-h-0 bg-[var(--color-bg)] overflow-hidden" data-test="team-list">
+  <div class="team-list" data-test="team-list">
     <header class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
@@ -334,6 +334,19 @@ const emptyHint = computed(() =>
 </template>
 
 <style scoped>
+/* The shell hands this slot over; the page owns the full-bleed header and the
+   L0 canvas underneath it. */
+.team-list {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
 /* Row chrome only: the page frame (header, table wrapper) comes from
    list-page.css. */
 .loading-hint {

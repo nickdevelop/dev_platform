@@ -213,7 +213,7 @@ const emptyHint = computed(() => {
 
 <template>
   <div
-    class="org-prompts-view h-full flex flex-col min-h-0 bg-[var(--color-bg)] overflow-hidden"
+    class="org-prompts-view"
     data-test="org-prompts-view"
     aria-label="AI 提示词"
   >

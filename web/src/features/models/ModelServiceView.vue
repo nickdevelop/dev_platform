@@ -461,7 +461,7 @@ const emptyHint = computed(() => {
 
 <template>
   <div
-    class="models-service-view h-full flex flex-col min-h-0 bg-[var(--color-bg)] overflow-hidden"
+    class="models-service-view"
     data-test="models-service-view"
     aria-label="模型管理"
   >
@@ -949,6 +949,19 @@ const emptyHint = computed(() => {
 </template>
 
 <style scoped>
+/* The shell hands this slot over; the page owns the full-bleed header and the
+   L0 canvas underneath it. */
+.models-service-view {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
 .path-code {
   padding: 1px 5px;
   border: 1px solid var(--color-border);

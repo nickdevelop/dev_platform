@@ -125,7 +125,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="proxy-settings flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--color-bg)]" aria-label="服务代理设置">
+  <section class="proxy-settings" aria-label="服务代理设置">
     <header class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
@@ -295,6 +295,19 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* The shell hands this slot over; the page owns the full-bleed header and the
+   L0 canvas underneath it. */
+.proxy-settings {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
 /* 表格里两处等宽小片：访问路径与映射目标。字号跟随数据单元格的 12px（v2 §三
    字号阶梯——数据单元格不另写更小的档）。 */
 .path-code {

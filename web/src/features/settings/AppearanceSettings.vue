@@ -7,7 +7,7 @@
 // options carry a live swatch, the font tier is a three-way radio pair, and the
 // quick-assistant float is an `el-switch` (the `sr-only peer` hand-rolled toggle
 // it replaces had no focus ring and no aria role). Failures go through
-// `ElMessage` once instead of stacking a `UiAlert` banner under the form.
+// `ElMessage` once instead of stacking an inline error banner under the form.
 import { computed, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
@@ -81,7 +81,7 @@ async function onQuickAssistantChange(checked: boolean) {
 </script>
 
 <template>
-  <section class="appearance-settings flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--color-bg)]" aria-label="外观设置">
+  <section class="appearance-settings" aria-label="外观设置">
     <header class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
@@ -248,6 +248,19 @@ async function onQuickAssistantChange(checked: boolean) {
 </template>
 
 <style scoped>
+/* The shell hands this slot over; the page owns the full-bleed header and the
+   L0 canvas underneath it. */
+.appearance-settings {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
 /* Only the theme cards' own content lives here: the radio's border, radius,
    checked edge and the card's own box are the library's (plus the `.option-card`
    bridge in the token layer). */

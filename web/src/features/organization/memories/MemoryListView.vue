@@ -198,7 +198,7 @@ const defaultCreateScope = computed<MemoryScope>(() =>
 
 <template>
   <div
-    class="org-memories-view h-full flex flex-col min-h-0 bg-[var(--color-bg)] overflow-hidden"
+    class="org-memories-view"
     data-test="org-memories-view"
     aria-label="记忆库"
   >
@@ -437,6 +437,19 @@ const defaultCreateScope = computed<MemoryScope>(() =>
 </template>
 
 <style scoped>
+/* The shell hands this slot over; the page owns the full-bleed header and the
+   L0 canvas underneath it. */
+.org-memories-view {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
 .mem-title-cell {
   display: flex;
   flex-direction: column;

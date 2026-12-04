@@ -46,8 +46,9 @@ const srcRoot = join(webRoot, 'src')
 // centre and its sidebar) left `UiButton` / `UiInput` / `UiSelect` /
 // `UiTextarea` / `UiAlert` / `UiBadge` / `UiSelectMenu` behind for
 // `el-button` / `el-input` / `el-select` / `el-table` / `el-tag` / `ElMessage`
-// / `ElMessageBox`. Lower it as pages move; see the header note.
-const UI_PRIMITIVE_BASELINE = 113
+// / `ElMessageBox`, and 94 after the task edit dialog left `UiFormDialog` for
+// `EntityFormDialog`. Lower it as pages move; see the header note.
+const UI_PRIMITIVE_BASELINE = 94
 
 // The primitives themselves are obviously allowed to mention their own names.
 const EXCLUDED_DIRS = new Set(['ui', 'tests', 'fonts', 'node_modules'])

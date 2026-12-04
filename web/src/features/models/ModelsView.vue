@@ -36,7 +36,7 @@ watch(
 </script>
 
 <template>
-  <main class="flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[var(--color-bg)]" data-test="models-workbench">
+  <main class="models-workbench" data-test="models-workbench">
     <RouterView />
   </main>
 </template>
