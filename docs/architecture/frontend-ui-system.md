@@ -129,10 +129,10 @@
 
 | 文件 | 承载骨架类 | 备注与过渡约束 |
 |---|---|---|
-| `shared/styles/list-page.css` | 页面骨架：`.page-header` / `.page-list-body` / `.page-scroll-body` / `.surface-card(--flush)` / `.surface-card-head(-split)` / `-title` / `-desc` / `.list-band-toolbar` / `.list-band-table` / `.list-band-footer` / `.form-measure` / `.page-tabs-bar` / `.focused-*` / `.list-page-filter` / `.inset-switch-row(-title/-desc)` / `.field-hint` | 现存 `.list-page-panel` / `.list-panel-*` / `.settings-page-*` / `.settings-panel*` / `.settings-switch-row` 为**过渡别名**，迁移完成后删除 `settings-page.css` |
+| `shared/styles/list-page.css` | 页面骨架：`.page-header(-left/-title-row/-title/-subtitle/-actions)` / `.page-list-body` / `.page-scroll-body` / `.surface-card(--flush/-head/-head-split/-title/-desc)` / `.list-band-toolbar` / `.list-band-table` / `.list-band-footer` / `.form-measure`（880px）/ `.page-tabs-bar` / `.focused-stage` / `.focused-card(--wide/-head/-body)` / `.list-page-filter` / `.inset-switch-row(-title/-desc)` / `.field-hint` / `.meta-grid-4` + `.meta-label` / `.meta-val` / `.option-card-grid` / `.option-card-item(.is-selected)` / `.status-dot-sm` / `.step-gauge-track/-fill` / `.code-pre` | v2 过渡别名 `.list-page-panel` / `.list-panel-*` 与 `settings-page.css` 的 `.settings-*` **已删除**；新增骨架类只允许加在本文件，数值一律走 `--text-size-*` / `--radius` / `--page-pad-x` token |
 | `shared/styles/entity-editor.css` | 弹窗表单骨架：`.entity-dialog-head/-title/-subtitle` / `.entity-id-chip` / `.entity-dialog-foot/-actions` / `.entity-form-section` / `.entity-section-head(-split)/-title/-num/-desc` / `.entity-grid-2/3` / `.entity-col-span-2` / `.entity-switch-row/-list/-item` / `.entity-swatches/-swatch` / `.entity-mono-input` / `.path-affix` / `.entity-prompt-preview*`；浮层 `Teleport` 选项类 `.entity-option-main/-title/-sub/-tag/-hit` | 因 `el-select` 浮层 `Teleport` 到 `body`，scoped 够不到，`.entity-option-*` 必须置于此全局表 |
 | `shared/styles/entity-chip.css` | 分类 chip 档位映射 `.entity-chip--<值>` → `--cat-hue-N` | 唯一声明点；新增枚举值只在此加一行 |
-| `shared/styles/sidebar.css` | 业务侧栏三段式：`.sidebar-panel` / `.sidebar-actions` / `.sidebar-search-bar` / `.sidebar-filter-bar` / `.sidebar-list-container` / `.sidebar-card(+row-top/row-bottom/title/badge/meta/actions)` / `.sidebar-icon-btn` / `.sidebar-empty` | 目标控件档为 24px（`size="small"`），现存 26px 为过渡存量 |
+| `shared/styles/sidebar.css` | 业务侧栏三段式：`.sidebar-panel` / `.sidebar-actions` / `.sidebar-search-bar` / `.sidebar-filter-bar` / `.sidebar-list-container` / `.sidebar-card(+row-top/row-bottom/title/badge/meta/actions)` / `.sidebar-icon-btn` / `.sidebar-empty` | Zone A 按钮与 Zone B 搜索均由 `el-button / el-input size="small"`（24px）承担，本文件**不再自绘控件盒模型** |
 | `shared/styles/workbench-tabs.css` | 工作区多 Tab 卡条（顶部 2px accent 指示条、悬浮滚轮条） | 供 `SessionTabs` 与 `WorkspaceDockPanel` 共用 |
 | `theme/element-tokens.css` | 全站唯一的 Element Plus 覆盖与密度桥接层 | 承载全部 `--el-*` 与 `.el-*` 规则 |
 
@@ -141,19 +141,19 @@
 ```bash
 cd web && npm run typecheck   # vue-tsc，校验全部 <el-*> 模板与组件类型
 cd web && npx vitest run      # 单测 + 全部源码级边界守卫
-cd web && npm run build       # 产物体积基线（JS ~463 kB / CSS ~130 kB gzip）
+cd web && npm run build       # 产物体积基线（入口 JS ~614 kB / CSS ~129 kB gzip）
 ```
 
 | 守卫测试 | 拦截与保障范围 |
 |---|---|
 | `theme-tokens.spec.ts` | 消费的 `var(--x)` 必有定义；禁止组件内硬编码 px 字号与 Tailwind `text-[Npx]`；冻结 `--space-unit: 4px / --control-height: 28px / --radius: 3px` |
-| `ui-element-boundary.spec.ts` | 严禁 `features/**` 与 `shared/**` 出现 `--el-*` / `.el-*`；`Ui*` 存量引用计数棘轮只准降不准升（当前基线 `159`） |
-| `settings-table-budget.spec.ts` | 设置页内嵌表格列宽预算（待设置中心迁至 `.page-scroll-body` 全宽后同步改写或退役） |
+| `ui-element-boundary.spec.ts` | 严禁 `features/**` 与 `shared/**` 出现 `--el-*` / `.el-*`；`Ui*` 存量引用计数棘轮只准降不准升（当前基线 `94`） |
+| `settings-table-budget.spec.ts` | 设置页内嵌表格列宽预算：按 v3 满幅画布计算 1365 − 48（窄轨）− 272（侧栏）− 2×24（`--page-pad-x`）− 2×18（`.surface-card`）− 15（滚动条）= **947px** |
 | `native-dialog-guard.spec.ts` | 严禁生产代码调用原生 `window.confirm` / `window.alert` / `window.prompt` |
 | `template-attribute-guard.spec.ts` | 校验模板属性名与字符集合法性 |
 | `csrf-coverage.spec.ts` | 强制前端请求仅经 `api/client.ts` 的 `get()` / `mutate()` |
 
-**浏览器目视验收**：每模块改动后必须在真实浏览器中验证 **浅色（light）/ 暖阳（warm）/ 极光（midnight）** 三档主题显示正常，并在 Type 01 与 Type 02/04 页面间来回切换实测 `.page-header` **0px 抖动**。
+**浏览器目视验收**：每模块改动后必须在真实浏览器中验证 **浅色（light）/ 暖阳（warm）/ 极光（midnight）** 三档主题显示正常，并在 Type 01 与 Type 02/04 页面间来回切换实测 `.page-header` **0px 抖动**。该走查已沉淀为可执行守卫：`web/e2e/ui-v3-theme.spec.ts`（`npm run test:e2e -- e2e/ui-v3-theme.spec.ts`）在真实 Chromium 中逐主题断言 `.surface-card` 静止态 `box-shadow: none`、`.inset-switch-row` 圆角 `3px` + `1px` 发丝线、`document` 不在外壳背后滚动，并跨 Type 01 / 02 / 04 三类页面实测 `.page-header` 落在同一 x/y。
 
 ---
 
@@ -288,7 +288,7 @@ cd web && npm run build       # 产物体积基线（JS ~463 kB / CSS ~130 kB gz
 ```
 
 **页面规范说明**：
-1. **彻底废止居中画布例外**：配置页直接铺满工作区主区，与 Type 01 共用同一个 `.page-header` 与 `24px` 左对齐基准线（现存 `SettingsView.vue` 的 `1080px` 居中画布与 `settings-page.css` 属过渡实现，按 §1.7 待办迁入 `.page-scroll-body`）。
+1. **彻底废止居中画布例外**：配置页直接铺满工作区主区，与 Type 01 共用同一个 `.page-header` 与 `24px` 左对齐基准线（`SettingsView.vue` / `EnginesView.vue` / `AgentsView.vue` / `McpView.vue` 四张壳层已由 `1080px` 居中画布改为 100% 铺满 flex 槽，路由页自持 `.page-header` + `.page-scroll-body`，`settings-page.css` 已退役）。
 2. **表单限宽、表格铺满**：表单/开关/选项卡区域在 `.surface-card` 内包裹 `.form-measure`（`max-width: 880px`，左对齐）；内嵌 `el-table` 分区**不套 `.form-measure`**，也不分页、不写 `height="100%"`，以自然高度铺满卡片宽度，确保长路径与地址完整展示。
 3. **L1/L2 嵌套规范**：分区卡固定为 L1 纯白 `.surface-card`，内部开关行（`.inset-switch-row`）、互斥选项卡片（`.option-card-item`）、诊断代码框（`.code-pre`）退为 L2 浅灰（`--color-surface-muted`），绝不反转为灰卡包白行。
 4. **多标签、提示与诊断**：多标签统一用贴边 `.page-tabs-bar`（可配 6px `.status-dot-sm`）；全局保存动作放在 `.page-header-actions`；仅持久阅读的前置环境提示可用 `el-alert`，操作错误仍走 `ElMessage`；配额展示使用 `.step-gauge-track / .step-gauge-fill`，诊断输出使用等宽 `<pre>` 块（`BackendDiagnostics`）。
@@ -538,10 +538,12 @@ cd web && npm run build       # 产物体积基线（JS ~463 kB / CSS ~130 kB gz
 
 ## 附：当前存量迁移待办（按序推进，每项独立 PR 并同步本文与模板）
 
-1. **过渡类名换装**：`list-page.css` 落地全套 v3 契约类后，逐页替换 `.list-page-*` / `.settings-*` 过渡别名并删除过渡映射表；`EntityFormDialog :width` 增加 `480 | 640 | 720` 类型/运行时校验与 L2 底栏衬底。
-2. **设置中心画布废止（Type 02）**：`SettingsView.vue` 从 `.settings-canvas`（1080px）迁至 `.page-scroll-body` 全宽 + `.form-measure`（880px），退役 `settings-page.css`，同步更新或退役 `settings-table-budget.spec.ts`。
-3. **业务侧栏密度归队（铁律 4）**：`sidebar.css` Zone A/B 自绘 26px 控件统一换为 `el-button / el-input size="small"`（24px）；评估 5 处侧栏迁入 `el-menu`；同步收紧 `theme-tokens.spec.ts` 冻结检查。
-4. **Type 04 对齐**：`TaskDetailView` / `TaskCreatePanel` 标题与徽章迁入通栏 `.page-header`；`TasksSidebar` 存量 3 处 `UiSelectMenu` 替换为 `SearchableSelect`。
+> 1~4 已随 v3 全量换装 PR 落地并同步本文与模板中心；剩余为未开工项。
+
+1. ~~**过渡类名换装**~~ ✅ 已完成：`list-page.css` 的 `.list-page-*` / `.list-panel-*` 别名与 `settings-page.css` 的 `.settings-*` 一并删除，映射表随之退役；`EntityFormDialog :width` 类型已收窄为 `480 | 640 | 720` 字面量联合（越界值在 `vue-tsc` 阶段即报错），全部调用点改为绑定值。
+2. ~~**设置中心画布废止（Type 02）**~~ ✅ 已完成：`SettingsView.vue` / `EnginesView.vue` / `AgentsView.vue` / `McpView.vue` 四张壳层从 `max-width: 1080px` 居中画布改为 100% 铺满 flex 槽，由路由页自持 `.page-header` + `.page-scroll-body` + `.surface-card` + `.form-measure`（880px，内嵌表格不套）；`settings-page.css` 已退役，`settings-table-budget.spec.ts` 的列宽预算按满幅画布重算为 **947px**（1365 − 48 − 272 − 2×24 − 2×18 − 15）。
+3. ~~**业务侧栏密度归队（铁律 4）**~~ ✅ 已完成：`sidebar.css` Zone A 的自绘 26px `.action-btn` 与 Zone B 的自绘 `<input>` + 自绘清空按钮全部删除，改由 `el-button size="small"` / `el-input size="small" :prefix-icon` + `clearable` 承担（24px）；`sidebar-consistency.spec.ts` 改为断言 Zone B 的 `el-input` 契约。
+4. ~~**Type 04 对齐**~~ ✅ 已完成：`TasksView` / `TaskDetailView` / `TaskCreatePanel` 标题、状态 `el-tag` 与操作钮迁入通栏 `.page-header`，元数据走 `.meta-grid-4`、执行历史走 `.surface-card--flush` + `el-table`、提示词预览走 `.code-pre`；`TasksSidebar` 的 `UiSelectMenu` 换为 `el-select`，手写 `badge-*` / `type-pill` 全面换为 `el-tag` 状态轨，`formatDateTime` 委托 `shared/format.ts` 的 `formatListTime()`。
 5. **排除面补模板**：为 Type 06（对话工作台）与 Type 07（终端/Monaco 渲染器）补充交互模板 Tab 至 `frontend_style_guide_template.html`。
 6. **模板中心局部勘误**（改 HTML 对齐契约）：Type 03 工具弹窗演示宽度 `560px` 归入 `480/640/720` 三档；空态演示字符 `✎` 替换为细线 SVG；顶部拷贝的 `sidebar.css` `26px` 与本文 `24px` 对齐。
-7. **存量治理收尾**：`Ui*` 存量引用计数（`159`）按「整页迁移、只降不升」继续清零退役；助手头像预设 emoji 换矢量 SVG；`ProxySettings.vue` 跨特性导入下沉 `shared/`；`ProxyEditDialog` 接入 `SearchableSelect`；清理 `ProjectSettingsDialog` 残留裸 `<select>`。
+7. **存量治理收尾**：`Ui*` 存量引用计数已由 `159` 下调至 **`94`**（七类页面换装 + 任务编辑弹窗迁 `EntityFormDialog`），剩余集中在 `chat` / `groups` 排除面与 `CronBuilder` / `ProjectManageDialog` / `ProjectTree` / `FileSidebar` 四处未排期组件，按「整页迁移、只降不升」继续清零退役；助手头像预设 emoji 换矢量 SVG；`ProxySettings.vue` 跨特性导入下沉 `shared/`；`ProxyEditDialog` 接入 `SearchableSelect`；清理 `ProjectSettingsDialog` 残留裸 `<select>`。

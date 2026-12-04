@@ -210,26 +210,6 @@ async function copyPromptTemplate() {
           </el-tag>
         </div>
         <p v-if="task.description" class="page-subtitle">{{ task.description }}</p>
-
-        <!-- 关联项目 / Agent / 运行模型 / 调度类型 on one 4-column grid (§2.4) -->
-        <dl class="meta-grid-4 task-meta-grid">
-          <div class="task-meta-cell">
-            <dt class="meta-label">关联项目</dt>
-            <dd class="meta-val truncate">{{ projectName }}</dd>
-          </div>
-          <div class="task-meta-cell">
-            <dt class="meta-label">Agent</dt>
-            <dd class="meta-val"><BackendTag :backend="task.backend" /></dd>
-          </div>
-          <div class="task-meta-cell">
-            <dt class="meta-label">运行模型</dt>
-            <dd class="meta-val model-val font-mono truncate">{{ task.model }}</dd>
-          </div>
-          <div class="task-meta-cell">
-            <dt class="meta-label">调度类型</dt>
-            <dd class="meta-val">{{ getScheduleTypeLabel(task.scheduleType) }}</dd>
-          </div>
-        </dl>
       </div>
 
       <div class="page-header-actions">
@@ -250,6 +230,26 @@ async function copyPromptTemplate() {
 
     <!-- 2. L0 scrolling canvas -->
     <div class="page-scroll-body">
+      <!-- 关联项目 / Agent / 运行模型 / 调度类型: four L1 cards on one grid (§2.5) -->
+      <div class="meta-grid-4">
+        <div class="surface-card meta-card">
+          <span class="meta-label">关联项目</span>
+          <span class="meta-val truncate">{{ projectName }}</span>
+        </div>
+        <div class="surface-card meta-card">
+          <span class="meta-label">Agent</span>
+          <span class="meta-val"><BackendTag :backend="task.backend" /></span>
+        </div>
+        <div class="surface-card meta-card">
+          <span class="meta-label">运行模型</span>
+          <span class="meta-val model-val font-mono truncate">{{ task.model }}</span>
+        </div>
+        <div class="surface-card meta-card">
+          <span class="meta-label">调度类型</span>
+          <span class="meta-val">{{ getScheduleTypeLabel(task.scheduleType) }}</span>
+        </div>
+      </div>
+
       <!-- KPI strip: the 4-part divided bar with a single accent focus -->
       <section class="task-kpi-strip" aria-label="执行概览指标">
         <div class="kpi-cell">
@@ -422,18 +422,14 @@ async function copyPromptTemplate() {
   background: var(--color-bg);
 }
 
-/* The detail header's 4-column metadata shares .meta-grid-4; the label/value
-   pair sits on the 12px rhythm the grid already defines. */
-.task-meta-grid {
-  margin: 8px 0 0;
-  max-width: 720px;
-}
-
-.task-meta-cell {
+/* The four metadata cards take the L1 recipe with the template's tight 12/14
+   padding; .meta-label / .meta-val carry the 11px + 13px/500 pair. */
+.meta-card {
+  padding: 12px 14px;
   min-width: 0;
 }
 
-.task-meta-cell .meta-val {
+.meta-card .meta-val {
   display: flex;
   align-items: center;
 }
