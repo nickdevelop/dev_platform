@@ -69,32 +69,30 @@ async function submit() {
       </header>
 
       <div class="focused-card-body">
-        <form class="login-form" @submit.prevent="submit">
-          <el-form label-position="top" size="large">
-            <el-form-item :label="auth.needsSetup ? '设置平台密码' : '平台密码'">
-              <el-input
-                id="login-password"
-                v-model="password"
-                type="password"
-                show-password
-                :autocomplete="auth.needsSetup ? 'new-password' : 'current-password'"
-                :disabled="submitting"
-                :placeholder="auth.needsSetup ? '请输入新的平台密码' : '请输入平台密码'"
-              />
-            </el-form-item>
+        <el-form class="login-form" label-position="top" size="large" @submit.prevent="submit">
+          <el-form-item :label="auth.needsSetup ? '设置平台密码' : '平台密码'">
+            <el-input
+              id="login-password"
+              v-model="password"
+              type="password"
+              show-password
+              :autocomplete="auth.needsSetup ? 'new-password' : 'current-password'"
+              :disabled="submitting"
+              :placeholder="auth.needsSetup ? '请输入新的平台密码' : '请输入平台密码'"
+            />
+          </el-form-item>
 
-            <el-form-item v-if="auth.needsSetup" label="确认密码">
-              <el-input
-                id="login-confirm-password"
-                v-model="confirmPassword"
-                type="password"
-                show-password
-                autocomplete="new-password"
-                :disabled="submitting"
-                placeholder="请再次输入平台密码"
-              />
-            </el-form-item>
-          </el-form>
+          <el-form-item v-if="auth.needsSetup" label="确认密码">
+            <el-input
+              id="login-confirm-password"
+              v-model="confirmPassword"
+              type="password"
+              show-password
+              autocomplete="new-password"
+              :disabled="submitting"
+              placeholder="请再次输入平台密码"
+            />
+          </el-form-item>
 
           <el-button
             type="primary"
@@ -108,7 +106,7 @@ async function submit() {
           </el-button>
 
           <p v-if="errorMessage" class="login-error form-error-msg" role="alert">{{ errorMessage }}</p>
-        </form>
+        </el-form>
       </div>
 
       <footer class="login-foot">

@@ -125,6 +125,12 @@ describe('login and session flows', () => {
     expect(passwordInput.exists()).toBe(true)
     // The password field is labeled for screen readers.
     expect(wrapper.find('label[for="login-password"]').exists()).toBe(true)
+    // Single non-nested form ensures pressing Enter in the input submits
+    // through @submit.prevent rather than triggering a native GET reload.
+    expect(wrapper.findAll('form')).toHaveLength(1)
+    expect((passwordInput.element as HTMLInputElement).form).toBe(
+      wrapper.find('form.login-form').element,
+    )
   })
 
   it('logs in with the shared password and shows the projects list', async () => {
