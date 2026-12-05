@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
+import { Folder } from '@element-plus/icons-vue'
 import {
   useWorkspaceDockStore,
   FILE_TREE_TAB_KEY,
@@ -13,6 +14,7 @@ import { FileSidebar, FileViewer } from '../files'
 import type { CodeCommentCard } from '../files/types'
 import QuickFileSearchDialog from '../../shared/components/quick-search/QuickFileSearchDialog.vue'
 import WorkbenchTabStrip from '../../shared/components/WorkbenchTabStrip.vue'
+import ListEmptyState from '../../shared/components/ListEmptyState.vue'
 
 const emit = defineEmits<{
   'add-comment': [card: CodeCommentCard]
@@ -223,37 +225,40 @@ const currentDirectory = computed(() => {
             <span class="wb-tab-label file-tab-name">{{ fileTab.name }}</span>
 
             <!-- External Badge for agent files living outside the workspace -->
-            <span
+            <el-tag
               v-if="fileTab.external"
-              class="external-badge"
+              type="info"
+              disable-transitions
               title="工作区之外的文件（服务器绝对路径），仅供查看"
               data-test="tab-external-badge"
             >
               外部
-            </span>
+            </el-tag>
 
             <!-- Foreign Badge for cross-workspace files -->
-            <span
+            <el-tag
               v-if="dockStore.isTabForeign(fileTab)"
-              class="foreign-badge"
+              type="warning"
+              disable-transitions
               :title="getScopeBadge(fileTab.projectId, fileTab.worktreeId)"
             >
               {{ getProjectName(fileTab.projectId) }}
-            </span>
+            </el-tag>
 
             <span
               v-if="dirtyMap[fileTab.key] || fileTab.isDirty"
-              class="dirty-dot"
+              class="status-dot-sm status-dot-sm--warning"
               title="有未保存修改"
               data-test="tab-dirty-dot"
             ></span>
 
-            <span
+            <el-tag
               v-if="fileTab.mode === 'diff'"
-              class="diff-badge"
+              type="warning"
+              disable-transitions
             >
               Diff
-            </span>
+            </el-tag>
           </button>
 
           <button
@@ -343,8 +348,13 @@ const currentDirectory = computed(() => {
               ...options
             })"
           />
-          <div v-else class="dock-empty-hint">
-            <span>暂无选中的项目或工作区</span>
+          <div v-else class="dock-empty-hint" data-test="dock-empty">
+            <ListEmptyState
+              state="empty"
+              :icon="Folder"
+              title="暂无选中的项目或工作区"
+              hint="在左侧项目树中选择一个项目即可浏览文件。"
+            />
           </div>
         </div>
 
@@ -417,7 +427,7 @@ const currentDirectory = computed(() => {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 5px;
+  width: 4px;
   cursor: col-resize;
   z-index: 25;
   display: flex;
@@ -428,9 +438,11 @@ const currentDirectory = computed(() => {
 
 .dock-resizer:hover,
 .workspace-dock-pane.is-resizing .dock-resizer {
-  background: var(--color-primary-soft);
+  background: var(--color-accent-soft);
 }
 
+/* The grab line is a hairline mark (same 2px rhythm as the tab's active
+   indicator), not a layout box: width and radius stay sub-grid on purpose. */
 .dock-resizer-line {
   width: 2px;
   height: 24px;
@@ -456,53 +468,10 @@ const currentDirectory = computed(() => {
   color: var(--color-accent);
 }
 
-/* Foreign Tab: Highlight for cross-workspace files */
-.foreign-badge {
-  font-size: var(--text-size-10);
-  line-height: 1;
-  padding: 1px 4px;
-  border-radius: 2px;
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
-  max-width: 60px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* External Tab: files an agent produced outside the project/worktree */
-.external-badge {
-  font-size: var(--text-size-10);
-  line-height: 1;
-  padding: 1px 4px;
-  border-radius: 2px;
-  background: var(--color-info-soft);
-  color: var(--color-info);
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.dirty-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-warning);
-  flex-shrink: 0;
-}
-
-.diff-badge {
-  font-size: var(--text-size-10);
-  padding: 1px 4px;
-  border-radius: 2px;
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
-  font-family: var(--font-mono);
-}
-
 .lock-btn.is-locked {
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary-soft);
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  border-color: var(--color-border);
 }
 
 .dock-body {
@@ -533,11 +502,11 @@ const currentDirectory = computed(() => {
 }
 
 .dock-empty-hint {
+  flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100%;
-  color: var(--color-text-muted);
-  font-size: var(--text-size-12);
+  padding: 16px;
 }
 </style>

@@ -248,6 +248,19 @@
   display: inline-block;
 }
 
+/* Same 6px dot, semantic colour variant for "pending / unsaved" states. */
+.status-dot-sm--warning {
+  background: var(--color-warning);
+}
+
+.status-dot-sm--danger {
+  background: var(--color-danger);
+}
+
+.status-dot-sm--muted {
+  background: var(--color-text-muted);
+}
+
 /* -------------------------------------------------- 元数据卡行与选项卡片 -- */
 .meta-grid-4 {
   display: grid;

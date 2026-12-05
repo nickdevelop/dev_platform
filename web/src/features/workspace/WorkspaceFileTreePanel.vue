@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { Folder } from '@element-plus/icons-vue'
 import {
   useWorkspaceDockStore,
   MIN_FILE_TREE_WIDTH,
@@ -9,6 +10,7 @@ import {
 import { useProjectsStore } from '../../stores/projects'
 import { useWorktreesStore } from '../../stores/worktrees'
 import { FileSidebar } from '../files'
+import ListEmptyState from '../../shared/components/ListEmptyState.vue'
 
 const dockStore = useWorkspaceDockStore()
 const projectsStore = useProjectsStore()
@@ -145,8 +147,13 @@ function onResizerMouseDown(e: MouseEvent) {
             ...options
           })"
         />
-        <div v-else class="filetree-empty-hint">
-          <span>暂无选中的项目或工作区</span>
+        <div v-else class="filetree-empty-hint" data-test="filetree-empty">
+          <ListEmptyState
+            state="empty"
+            :icon="Folder"
+            title="暂无选中的项目或工作区"
+            hint="在左侧项目树中选择一个项目即可浏览文件。"
+          />
         </div>
       </div>
     </div>
@@ -176,7 +183,7 @@ function onResizerMouseDown(e: MouseEvent) {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 5px;
+  width: 4px;
   cursor: col-resize;
   z-index: 25;
   display: flex;
@@ -187,9 +194,11 @@ function onResizerMouseDown(e: MouseEvent) {
 
 .filetree-resizer:hover,
 .filetree-dock-pane.is-resizing .filetree-resizer {
-  background: var(--color-primary-soft);
+  background: var(--color-accent-soft);
 }
 
+/* The grab line is a hairline mark (same 2px rhythm as the tab's active
+   indicator), not a layout box: width and radius stay sub-grid on purpose. */
 .filetree-resizer-line {
   width: 2px;
   height: 24px;
@@ -207,13 +216,13 @@ function onResizerMouseDown(e: MouseEvent) {
 }
 
 .filetree-panel-header {
-  height: 35px;
-  min-height: 35px;
+  height: 36px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 0 8px 0 10px;
+  gap: 8px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
   flex-shrink: 0;
@@ -223,7 +232,7 @@ function onResizerMouseDown(e: MouseEvent) {
 .filetree-panel-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   font-size: var(--text-size-12);
   font-weight: 600;
   color: var(--color-text);
@@ -233,7 +242,7 @@ function onResizerMouseDown(e: MouseEvent) {
 .filetree-panel-actions {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
@@ -259,9 +268,9 @@ function onResizerMouseDown(e: MouseEvent) {
 }
 
 .panel-action-btn.is-locked {
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary-soft);
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  border-color: var(--color-border);
 }
 
 .filetree-panel-body {
@@ -273,11 +282,11 @@ function onResizerMouseDown(e: MouseEvent) {
 }
 
 .filetree-empty-hint {
+  flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100%;
-  color: var(--color-text-muted);
-  font-size: var(--text-size-12);
+  padding: 16px;
 }
 </style>
