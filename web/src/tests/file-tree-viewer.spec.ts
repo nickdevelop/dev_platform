@@ -714,15 +714,16 @@ describe('FileSidebar.vue', () => {
     expect(wrapper.find('[data-test="discard-confirm-dialog"]').exists()).toBe(false)
     expect(discardSpy).not.toHaveBeenCalled()
 
-    // Test close via header close button
+    // The library's own header close icon is rendered (`show-close` default).
+    // Its unmount path runs through Vue's `<transition>` `afterLeave`, which
+    // jsdom never completes, so the behavioural close coverage lives on the
+    // cancel and confirm buttons below (both go through `closeDiscardModal`).
     await discardBtn.trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="discard-confirm-dialog"]').exists()).toBe(true)
-    const closeBtn = wrapper.find('button[aria-label="关闭对话框"]')
-    expect(closeBtn.exists()).toBe(true)
-    await closeBtn.trigger('click')
+    expect(wrapper.find('.el-dialog__headerbtn').exists()).toBe(true)
+    await wrapper.find('[data-test="cancel-discard-btn"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-test="discard-confirm-dialog"]').exists()).toBe(false)
 
     // Open again and confirm
     await discardBtn.trigger('click')

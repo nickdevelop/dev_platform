@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Folder } from '@element-plus/icons-vue'
 import {
   commitGitChanges,
   deleteFile,
@@ -25,7 +26,7 @@ import ContextMenu from '../../shared/components/ContextMenu.vue'
 import type { ContextMenuItem } from '../../shared/components/contextMenu'
 import SearchableSelect from '../../shared/components/SearchableSelect.vue'
 import type { SelectOption } from '../../shared/composables/useSearchableOptions'
-import { UiButton, UiDialog, UiProgress } from '../../shared/ui'
+import ListEmptyState from '../../shared/components/ListEmptyState.vue'
 import ChangeGroupList from './ChangeGroupList.vue'
 import ChangeTree from './ChangeTree.vue'
 import { buildChangeGroups, buildChangeTree, formatCommitDate } from './changeTreeUtil'
@@ -429,6 +430,12 @@ function closeDiscardModal() {
   discardConfirmPath.value = ''
 }
 
+// The library's header close button emits `update:model-value(false)`; route it
+// through the same guarded close path as the cancel button.
+function onDiscardDialogVisible(visible: boolean) {
+  if (!visible) closeDiscardModal()
+}
+
 async function confirmDiscard() {
   if (!discardConfirmPath.value || discarding.value) return
   discarding.value = true
@@ -666,6 +673,11 @@ function closeDeleteModal() {
   deleteConfirmIsDir.value = false
 }
 
+// Same guarded close as the cancel button, for the library's header close icon.
+function onDeleteDialogVisible(visible: boolean) {
+  if (!visible) closeDeleteModal()
+}
+
 async function confirmDelete() {
   if (!props.projectId || !deleteConfirmPath.value) return
   deleting.value = true
@@ -786,28 +798,30 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
         <template v-if="props.viewMode === 'full'">
           <button
             type="button"
-            class="sidebar-tab inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors cursor-pointer shrink-0"
+            class="sidebar-tab inline-flex items-center gap-1 px-2 h-6 rounded text-xs font-medium transition-colors cursor-pointer shrink-0"
             :class="[
               activeTab === 'changes'
-                ? 'is-active text-platform-primary bg-platform-surface font-semibold shadow-xs'
+                ? 'is-active text-platform-accent bg-platform-surface font-semibold'
                 : 'text-platform-text-muted hover:text-platform-text hover:bg-platform-surface-muted',
             ]"
             @click="activeTab = 'changes'"
           >
             变更
-            <span
+            <el-tag
               v-if="changesCount > 0"
-              class="badge-count px-1.5 bg-platform-primary-soft text-platform-primary"
+              type="primary"
+              disable-transitions
+              class="badge-count"
             >
               {{ changesCount }}
-            </span>
+            </el-tag>
           </button>
           <button
             type="button"
-            class="sidebar-tab inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors cursor-pointer shrink-0"
+            class="sidebar-tab inline-flex items-center gap-1 px-2 h-6 rounded text-xs font-medium transition-colors cursor-pointer shrink-0"
             :class="[
               activeTab === 'all'
-                ? 'is-active text-platform-primary bg-platform-surface font-semibold shadow-xs'
+                ? 'is-active text-platform-accent bg-platform-surface font-semibold'
                 : 'text-platform-text-muted hover:text-platform-text hover:bg-platform-surface-muted',
             ]"
             @click="activeTab = 'all'"
@@ -830,7 +844,7 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
         <button
           v-if="workspaceDir && props.viewMode !== 'files-only'"
           type="button"
-          class="open-terminal-btn inline-flex items-center justify-center w-5 h-5 rounded text-platform-text-muted hover:text-platform-text hover:bg-platform-surface-muted transition-colors cursor-pointer shrink-0"
+          class="open-terminal-btn inline-flex items-center justify-center w-6 h-6 rounded text-platform-text-muted hover:text-platform-text hover:bg-platform-surface-muted transition-colors cursor-pointer shrink-0"
           title="打开服务器终端并定位到该目录"
           aria-label="打开服务器终端并定位到该目录"
           data-test="open-terminal-btn"
@@ -851,12 +865,12 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
         <!-- 当前分支：在所有文件选项右侧显示，纯只读 label 标识当前分支，不允许选择切换 -->
         <span
           v-if="effectiveBranch"
-          class="branch-chip inline-flex items-center gap-1 h-[22px] px-2 rounded text-xs font-mono font-medium text-slate-700 dark:text-slate-300 bg-platform-surface border border-platform-border shrink-0 max-w-[200px] select-none"
+          class="branch-chip inline-flex items-center gap-1 h-6 px-2 rounded text-xs font-mono font-medium text-platform-text bg-platform-surface border border-platform-border shrink-0 max-w-[12.5rem] select-none"
           :title="branchTooltip"
           data-test="git-branch"
         >
           <svg
-            class="shrink-0 text-slate-500"
+            class="shrink-0 text-platform-text-muted"
             viewBox="0 0 16 16"
             width="11"
             height="11"
@@ -877,14 +891,14 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
           >
             <span
               v-if="localAhead > 0"
-              class="text-sky-600 dark:text-sky-400"
+              class="text-platform-info"
               title="有本地提交未推送"
             >
               ↑{{ localAhead }}
             </span>
             <span
               v-if="localBehind > 0"
-              class="text-amber-600 dark:text-amber-400"
+              class="text-platform-warning"
               title="有远程提交未拉取"
             >
               ↓{{ localBehind }}
@@ -942,10 +956,15 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
     <!-- Non-Git project in changes-only mode: keep header path visible, show empty state in body -->
     <div
       v-if="props.viewMode === 'changes-only' && isNonGitRepo"
-      class="non-git-empty flex-1 flex items-center justify-center text-xs text-platform-text-muted px-4 text-center"
+      class="non-git-empty flex-1 min-h-0 flex items-center justify-center p-4 text-center"
       data-test="non-git-empty"
     >
-      当前目录非 Git 仓库
+      <ListEmptyState
+        state="empty"
+        :icon="Folder"
+        title="当前目录非 Git 仓库"
+        hint="只有 Git 仓库才会产生工作区变更列表。"
+      />
     </div>
 
     <template v-else>
@@ -1008,7 +1027,7 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
     <!-- Upload Progress / Error Card with scrollable list and progress bar -->
     <div
       v-if="uploading || uploadError"
-      class="upload-progress-card m-2 p-2.5 rounded-lg border border-platform-border bg-platform-surface-muted/60 shadow-xs flex flex-col gap-2 shrink-0 transition-all"
+      class="upload-progress-card m-2 p-2 rounded border border-platform-border bg-platform-surface-muted flex flex-col gap-2 shrink-0 transition-all"
       data-test="upload-progress-card"
     >
       <div class="flex items-center justify-between gap-1 text-xs font-medium">
@@ -1067,17 +1086,15 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
           class="flex items-center justify-between gap-2 py-0.5"
         >
           <span class="truncate" :title="f.name">{{ f.name }}</span>
-          <span class="shrink-0 text-slate-400">{{ formatBytes(f.size) }}</span>
+          <span class="shrink-0 text-platform-text-muted">{{ formatBytes(f.size) }}</span>
         </div>
       </div>
 
       <!-- Progress bar ("进度条") -->
       <div v-if="uploading" class="flex flex-col gap-1" data-test="upload-progress-bar">
-        <UiProgress
-          :value="uploadPercent"
-          :max="100"
-          size="sm"
-          variant="primary"
+        <el-progress
+          :percentage="uploadPercent"
+          :stroke-width="4"
           :show-text="false"
         />
         <div class="flex items-center justify-between text-2xs font-mono text-platform-text-muted">
@@ -1335,11 +1352,13 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
     <ContextMenu :anchor="treeMenu" :items="treeMenuItems" @close="treeMenu = null" />
 
     <!-- Discard Confirmation Dialog -->
-    <UiDialog
+    <el-dialog
       v-if="discardModalOpen"
+      :model-value="discardModalOpen"
       title="放弃文件更改"
-      width-class="w-full max-w-md"
+      width="480px"
       data-test="discard-confirm-dialog"
+      @update:model-value="onDiscardDialogVisible"
       @close="closeDiscardModal"
     >
       <div class="text-xs text-platform-text flex flex-col gap-2">
@@ -1351,36 +1370,33 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
       </div>
 
       <template #footer>
-        <UiButton
-          type="button"
-          variant="secondary"
-          size="sm"
+        <el-button
           :disabled="discarding"
           data-test="cancel-discard-btn"
           @click="closeDiscardModal"
         >
           取消
-        </UiButton>
-        <UiButton
-          type="button"
-          variant="danger"
-          size="sm"
+        </el-button>
+        <el-button
+          type="danger"
           :disabled="discarding"
           :loading="discarding"
           data-test="confirm-discard-btn"
           @click="confirmDiscard"
         >
           {{ discarding ? '放弃中…' : '确认放弃' }}
-        </UiButton>
+        </el-button>
       </template>
-    </UiDialog>
+    </el-dialog>
 
     <!-- Delete Confirmation Dialog -->
-    <UiDialog
+    <el-dialog
       v-if="deleteModalOpen"
+      :model-value="deleteModalOpen"
       :title="deleteConfirmIsDir ? '删除目录' : '删除文件'"
-      width-class="w-full max-w-md"
+      width="480px"
       data-test="delete-confirm-dialog"
+      @update:model-value="onDeleteDialogVisible"
       @close="closeDeleteModal"
     >
       <div class="text-xs text-platform-text flex flex-col gap-2">
@@ -1392,28 +1408,23 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
       </div>
 
       <template #footer>
-        <UiButton
-          type="button"
-          variant="secondary"
-          size="sm"
+        <el-button
           :disabled="deleting"
           data-test="cancel-delete-btn"
           @click="closeDeleteModal"
         >
           取消
-        </UiButton>
-        <UiButton
-          type="button"
-          variant="danger"
-          size="sm"
+        </el-button>
+        <el-button
+          type="danger"
           :disabled="deleting"
           :loading="deleting"
           data-test="confirm-delete-btn"
           @click="confirmDelete"
         >
           {{ deleting ? '删除中…' : '确认删除' }}
-        </UiButton>
+        </el-button>
       </template>
-    </UiDialog>
+    </el-dialog>
   </div>
 </template>

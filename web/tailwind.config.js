@@ -41,6 +41,8 @@ export default {
           primary: 'var(--color-primary)',
           'primary-hover': 'var(--color-primary-hover)',
           'primary-soft': 'var(--color-primary-soft)',
+          accent: 'var(--color-accent)',
+          'accent-soft': 'var(--color-accent-soft)',
           danger: 'var(--color-danger)',
           'danger-soft': 'var(--color-danger-soft)',
           success: 'var(--color-success)',
