@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, ArrowUp, FolderOpened } from '@element-plus/icons-vue'
 import { useProjectsStore } from '../../stores/projects'
 import { unregisterProject, type Project } from '../../api/projects'
 import { describeApiError } from '../../api/client'
+import ListEmptyState from '../../shared/components/ListEmptyState.vue'
 
 const props = defineProps<{
   visible: boolean
@@ -23,6 +25,12 @@ const visibleCount = computed(() => projectsStore.orderedVisibleProjects.length)
 
 function isHidden(id: number): boolean {
   return projectsStore.isHidden(id)
+}
+
+// A hidden row stays in the table (it must remain reachable to un-hide) but
+// reads as inactive.
+function rowClassName({ row }: { row: Project }): string {
+  return isHidden(row.id) ? 'is-hidden-row' : ''
 }
 
 function toggleVisibility(id: number) {
@@ -74,97 +82,109 @@ async function handleUnregister(project: Project) {
   <el-dialog
     :model-value="props.visible"
     title="项目列表与显示设置"
-    width="820px"
+    width="720px"
     destroy-on-close
     data-test="projects-management-dialog"
     @update:model-value="emit('update:visible', $event)"
   >
+    <!--
+      The dialog body owns the only scroller (`flex: 1` + `overflow-y: auto` in
+      the token layer, capped at `calc(100vh - 48px)`). This block is a plain
+      flow container: giving it `display: flex` + `max-height` while the table
+      card carried `overflow: hidden` made the card's automatic minimum size
+      resolve to 0, so it shrank to the cap and silently clipped every row past
+      the twelfth with no scrollbar to reach them.
+    -->
     <div class="projects-dialog-body">
       <div class="dialog-desc-bar">
         <span class="dialog-desc-text">
           自定义项目在左侧栏中的显示与排列顺序；被隐藏的项目仍保留在平台中。
         </span>
-        <span class="count-chip">{{ visibleCount }} / {{ totalCount }} 已显示</span>
+        <el-tag type="info" data-test="projects-visible-count">
+          {{ visibleCount }} / {{ totalCount }} 已显示
+        </el-tag>
       </div>
 
-      <div v-if="projects.length === 0" class="empty-state">
-        <p>当前暂未登记任何项目，请在侧边栏新建项目。</p>
-      </div>
+      <ListEmptyState
+        v-if="projects.length === 0"
+        state="empty"
+        :icon="FolderOpened"
+        title="当前暂未登记任何项目"
+        hint="请在侧边栏新建项目。"
+      />
 
-      <div v-else class="project-table-card">
-        <div class="table-head-row">
-          <span class="col-order">顺序</span>
-          <span class="col-name">项目名称</span>
-          <span class="col-path">工作区路径</span>
-          <span class="col-visible">侧边栏显示</span>
-          <span class="col-actions">操作</span>
-        </div>
-
-        <ul class="project-list" aria-label="项目列表">
-          <li
-            v-for="(project, index) in projects"
-            :key="project.id"
-            class="project-item"
-            :class="{ 'is-hidden-project': isHidden(project.id) }"
-            data-test="project-manage-row"
-            :data-project-id="project.id"
-          >
-            <div class="col-order order-group">
-              <button
-                type="button"
-                class="order-btn"
-                :disabled="index === 0"
+      <el-table
+        v-else
+        :data="projects"
+        row-key="id"
+        :row-class-name="rowClassName"
+        class="project-table"
+        data-test="project-table"
+      >
+        <el-table-column label="顺序" width="108">
+          <template #default="{ $index }">
+            <div class="order-cell">
+              <el-button
+                link
+                size="small"
+                :icon="ArrowUp"
+                :disabled="$index === 0"
                 title="上移此项目"
                 aria-label="上移此项目"
                 data-test="btn-move-up"
-                @click="moveUp(project.id)"
-              >
-                <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="4 10 8 6 12 10" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                class="order-btn"
-                :disabled="index === projects.length - 1"
+                @click="moveUp(projects[$index].id)"
+              />
+              <el-button
+                link
+                size="small"
+                :icon="ArrowDown"
+                :disabled="$index === projects.length - 1"
                 title="下移此项目"
                 aria-label="下移此项目"
                 data-test="btn-move-down"
-                @click="moveDown(project.id)"
-              >
-                <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="4 6 8 10 12 6" />
-                </svg>
-              </button>
-              <span class="order-num">{{ index + 1 }}</span>
+                @click="moveDown(projects[$index].id)"
+              />
+              <span class="order-num">{{ $index + 1 }}</span>
             </div>
+          </template>
+        </el-table-column>
 
-            <div class="col-name">
-              <span class="name-text" :title="project.name">{{ project.name }}</span>
-            </div>
+        <el-table-column label="项目名称" min-width="132" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="name-text" data-test="project-manage-row" :data-project-id="(row as Project).id">{{ row.name }}</span>
+          </template>
+        </el-table-column>
 
-            <div class="col-path">
-              <code class="path-code" :title="project.path">{{ project.path }}</code>
-            </div>
+        <el-table-column label="工作区路径" min-width="160" show-overflow-tooltip>
+          <template #default="{ row }">
+            <code class="path-code">{{ row.path }}</code>
+          </template>
+        </el-table-column>
 
-            <div class="col-visible">
+        <el-table-column label="侧边栏显示" width="116">
+          <template #default="{ row }">
+            <div class="visible-cell">
               <el-switch
-                :model-value="!isHidden(project.id)"
+                :model-value="!isHidden((row as Project).id)"
                 size="small"
-                @update:model-value="toggleVisibility(project.id)"
+                @update:model-value="toggleVisibility((row as Project).id)"
               />
               <span class="switch-state-text">
-                {{ isHidden(project.id) ? '已隐藏' : '显示中' }}
+                {{ isHidden((row as Project).id) ? '已隐藏' : '显示中' }}
               </span>
             </div>
+          </template>
+        </el-table-column>
 
-            <div class="col-actions">
+        <el-table-column label="操作" width="100" align="right">
+          <template #default="{ row }">
+            <div class="actions-cell">
               <el-button
                 type="primary"
                 link
                 size="small"
                 data-test="open-project-settings"
-                @click="handleOpenSettings(project.id)"
+                @click="handleOpenSettings((row as Project).id)"
               >
                 设置
               </el-button>
@@ -173,31 +193,25 @@ async function handleUnregister(project: Project) {
                 link
                 size="small"
                 :disabled="submitting"
-                @click="handleUnregister(project)"
+                @click="handleUnregister(row as Project)"
               >
                 解除
               </el-button>
             </div>
-          </li>
-        </ul>
-      </div>
+          </template>
+        </el-table-column>
+      </el-table>
     </div>
 
     <template #footer>
-      <div class="dialog-footer">
-        <el-button @click="emit('update:visible', false)">关闭</el-button>
-      </div>
+      <el-button @click="emit('update:visible', false)">关闭</el-button>
     </template>
   </el-dialog>
 </template>
 
 <style scoped>
 .projects-dialog-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-height: 65vh;
-  overflow-y: auto;
+  display: block;
 }
 
 .dialog-desc-bar {
@@ -205,8 +219,7 @@ async function handleUnregister(project: Project) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--color-border);
+  margin-bottom: 12px;
 }
 
 .dialog-desc-text {
@@ -214,104 +227,10 @@ async function handleUnregister(project: Project) {
   color: var(--color-text-muted);
 }
 
-.count-chip {
-  font-size: var(--text-size-11);
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--color-surface-muted);
-  color: var(--color-text-muted);
-  border: 1px solid var(--color-border);
-  font-family: var(--font-mono);
-  white-space: nowrap;
-}
-
-.empty-state {
-  padding: 32px 16px;
-  text-align: center;
-  color: var(--color-text-muted);
-  border: 1px dashed var(--color-border);
-  border-radius: 4px;
-}
-
-.project-table-card {
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  background: var(--color-surface);
-  overflow: hidden;
-}
-
-.table-head-row {
-  display: flex;
-  align-items: center;
-  padding: 8px 12px;
-  background: var(--color-surface-muted);
-  border-bottom: 1px solid var(--color-border);
-  font-size: var(--text-size-11);
-  font-weight: 600;
-  color: var(--color-text-muted);
-}
-
-.project-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.project-item {
-  display: flex;
-  align-items: center;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--color-border);
-  font-size: var(--text-size-12);
-  transition: background 0.12s ease;
-}
-
-.project-item:last-child {
-  border-bottom: none;
-}
-
-.project-item:hover {
-  background: var(--color-surface-muted);
-}
-
-.project-item.is-hidden-project {
-  opacity: 0.6;
-}
-
-.col-order {
-  width: 72px;
-  flex-shrink: 0;
-}
-
-.order-group {
+.order-cell {
   display: flex;
   align-items: center;
   gap: 4px;
-}
-
-.order-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 2px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-  cursor: pointer;
-  padding: 0;
-}
-
-.order-btn:hover:not(:disabled) {
-  background: var(--color-surface-muted);
-  color: var(--color-text);
-  border-color: var(--color-border-strong);
-}
-
-.order-btn:disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
 }
 
 .order-num {
@@ -321,26 +240,8 @@ async function handleUnregister(project: Project) {
   margin-left: 4px;
 }
 
-.col-name {
-  width: 140px;
-  flex-shrink: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding-right: 8px;
-}
-
 .name-text {
   font-weight: 500;
-}
-
-.col-path {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding-right: 12px;
 }
 
 .path-code {
@@ -349,12 +250,10 @@ async function handleUnregister(project: Project) {
   color: var(--color-text-muted);
 }
 
-.col-visible {
-  width: 110px;
-  flex-shrink: 0;
+.visible-cell {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .switch-state-text {
@@ -362,17 +261,14 @@ async function handleUnregister(project: Project) {
   color: var(--color-text-muted);
 }
 
-.col-actions {
-  width: 100px;
-  flex-shrink: 0;
+.actions-cell {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
 }
 
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
+:deep(.is-hidden-row) {
+  opacity: 0.6;
 }
 </style>
