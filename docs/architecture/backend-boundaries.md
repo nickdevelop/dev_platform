@@ -14,7 +14,7 @@
 | 同构：纯 Chat | `internal/app/chat` | 全局、非 agent 的模型对话：对话/消息持久化、模型调用、SSE、标题 | 否，只依赖 `modelconfig` 的模型解析与 `core/textutil`；不得 import agent 契约、providers、projects、instances、sessions |
 | 契约（core） | `internal/core/agents`（`contracts.go`、`extensions.go`、`descriptor.go`、`registry.go`、`service.go`） | 能力声明、标准事件、扩展接口、后端描述符 | 仅在 `BackendID` 常量定义处 |
 | OS 抽象（core） | `internal/core/platform`（接口 + `unix/windows/fake/policy`） | OS 差异端口与平台无关策略 | 否 |
-| 异构：适配器（providers） | `internal/providers/opencode`、`internal/providers/pi`、`internal/providers/deepseek` | 与具体 CLI 或服务协议打交道，导出 `Descriptor` | 是（本包即为该后端） |
+| 异构：适配器（providers） | `internal/providers/opencode`、`internal/providers/pi`、`internal/providers/deepseek`、`internal/providers/builtin`、`internal/providers/agy`（及共享底座 `internal/providers/acp`） | 与具体 CLI 或服务协议打交道，导出 `Descriptor`；`providers/acp` 提供无特定后端标识的通用 ACP Stdio 底座供各 ACP 后端组合复用 | 是（具体适配器包即为该后端；`providers/acp` 保持后端中立，不得硬编码后端 ID） |
 | 组合根 | `cmd/platform/main.go` | 注册适配器、构建 catalog、校验两者一致 | 是 |
 | 异构：前端展示 | `web/src/stores/agents.ts` 与各组件 | 从后端列表读取标签、排序、能力 | 否（组件内不写后端 ID） |
 

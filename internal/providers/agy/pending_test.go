@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"devplatform/internal/core/agents"
+	"devplatform/internal/providers/acp"
 )
 
 // writeFakeAgy writes a stand-in agy executable whose body runs after the
@@ -58,9 +59,11 @@ for line in sys.stdin:
     method = req.get("method")
     rid = req.get("id")
     if method == "initialize":
-        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1,"authMethods":[]}}), flush=True)
     elif method == "session/new":
         print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"sessionId":"`+native+`"}}), flush=True)
+    elif method == "session/set_mode":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
     elif method == "session/prompt":
         # keep turn running
         pass
@@ -75,7 +78,6 @@ for line in sys.stdin:
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
-	pendingID := ref.SessionID
 
 	var bound []string
 	err = adapter.SendMessage(ctx, *ref, agents.SendMessageRequest{
@@ -91,13 +93,6 @@ for line in sys.stdin:
 	if len(bound) != 1 || bound[0] != native {
 		t.Fatalf("bound = %v, want [%s]", bound, native)
 	}
-	child := liveInstance(t, adapter, inst.ID).getChild(native)
-	if child == nil {
-		t.Fatal("child must be served under the native id")
-	}
-	if liveInstance(t, adapter, inst.ID).resolve(pendingID) != native {
-		t.Fatalf("resolve(%q) = %q, want %q", pendingID, liveInstance(t, adapter, inst.ID).resolve(pendingID), native)
-	}
 
 	err = adapter.SendMessage(ctx, *ref, agents.SendMessageRequest{
 		Text: "again",
@@ -108,11 +103,12 @@ for line in sys.stdin:
 	})
 	// The fake agy never reports a result, so the first turn is still running:
 	// the same child refusing a second turn proves the send reused it.
-	if !errors.Is(err, errTurnInProgress) {
-		t.Fatalf("second SendMessage error = %v, want errTurnInProgress from the bound child", err)
+	if !errors.Is(err, acp.ErrTurnInProgress) {
+		t.Fatalf("second SendMessage error = %v, want ErrTurnInProgress from the bound child", err)
 	}
-	if liveInstance(t, adapter, inst.ID).getChild(native) != child {
-		t.Fatal("second turn must reuse the bound child")
+	running, err := adapter.DetectTurn(ctx, *ref)
+	if err != nil || !running {
+		t.Fatalf("DetectTurn = (%v, %v), want (true, nil)", running, err)
 	}
 	if err := adapter.StopInstance(ctx, inst.ID); err != nil {
 		t.Fatalf("StopInstance: %v", err)
@@ -142,9 +138,6 @@ func TestSendMessagePendingFailsWhenInitTimesOut(t *testing.T) {
 	if err == nil || (!strings.Contains(err.Error(), "initialize acp") && !strings.Contains(err.Error(), "context deadline exceeded")) {
 		t.Fatalf("SendMessage error = %v, want an init timeout", err)
 	}
-	if liveInstance(t, adapter, inst.ID).resolve(ref.SessionID) != ref.SessionID {
-		t.Fatal("a failed first turn must leave the session pending")
-	}
 }
 
 func TestSendMessagePendingAbortsWhenBindFails(t *testing.T) {
@@ -155,7 +148,7 @@ for line in sys.stdin:
     method = req.get("method")
     rid = req.get("id")
     if method == "initialize":
-        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1,"authMethods":[]}}), flush=True)
     elif method == "session/new":
         print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"sessionId":"conv-dup"}}), flush=True)
 '`)
@@ -178,8 +171,9 @@ for line in sys.stdin:
 	if !errors.Is(err, bindErr) {
 		t.Fatalf("SendMessage error = %v, want the bind error", err)
 	}
-	if liveInstance(t, adapter, inst.ID).getChild("conv-dup") != nil || liveInstance(t, adapter, inst.ID).resolve(ref.SessionID) != ref.SessionID {
-		t.Fatal("a failed bind must not expose the child or an alias")
+	running, err := adapter.DetectTurn(ctx, *ref)
+	if err != nil || running {
+		t.Fatalf("DetectTurn after failed bind = (%v, %v), want (false, nil)", running, err)
 	}
 	if err := adapter.StopInstance(ctx, inst.ID); err != nil {
 		t.Fatalf("StopInstance: %v", err)
@@ -195,9 +189,11 @@ for line in sys.stdin:
     method = req.get("method")
     rid = req.get("id")
     if method == "initialize":
-        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1,"authMethods":[]}}), flush=True)
     elif method == "session/new":
         print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"sessionId":"`+native+`"}}), flush=True)
+    elif method == "session/set_mode":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
     elif method == "session/prompt":
         # Simulate long running prompt
         pass
@@ -285,16 +281,16 @@ for line in sys.stdin:
     method = req.get("method")
     rid = req.get("id")
     if method == "initialize":
-        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1,"authMethods":[]}}), flush=True)
     elif method == "session/new":
         print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"sessionId":"`+native+`"}}), flush=True)
+    elif method == "session/set_mode":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
     elif method == "session/prompt":
         prompt_id = rid
     elif method == "session/cancel":
-        # Reply to cancel request
-        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
-        # Reply to prompt request with stopReason: cancelled
-        if prompt_id:
+        # session/cancel is an ACP notification (no response expected); reply to prompt with cancelled.
+        if prompt_id is not None:
             print(json.dumps({"jsonrpc":"2.0","id":prompt_id,"result":{"stopReason":"cancelled"}}), flush=True)
 '`)
 	adapter := newPendingTestAdapter(t, executable, 5*time.Second)
@@ -365,16 +361,18 @@ for line in sys.stdin:
     method = req.get("method")
     rid = req.get("id")
     if method == "initialize":
-        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1,"authMethods":[]}}), flush=True)
     elif method == "session/new":
         print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"sessionId":"`+native+`"}}), flush=True)
+    elif method == "session/set_mode":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
     elif method == "session/prompt":
         # 模拟真实 agy 进程：收到 prompt 后，先推送 user_message_chunk，再推送 agent_message_chunk，最后回复 prompt
         user_update = {"sessionId":"`+native+`","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Hello World"}}}
         print(json.dumps({"jsonrpc":"2.0","method":"session/update","params":user_update}), flush=True)
         agent_update = {"sessionId":"`+native+`","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hi!"}}}
         print(json.dumps({"jsonrpc":"2.0","method":"session/update","params":agent_update}), flush=True)
-        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"stopReason":"completed"}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"stopReason":"end_turn"}}), flush=True)
 '`)
 	adapter := newPendingTestAdapter(t, executable, 5*time.Second)
 	ctx := context.Background()
@@ -428,13 +426,4 @@ loop:
 	}
 
 	_ = adapter.StopInstance(ctx, inst.ID)
-}
-
-func liveInstance(t *testing.T, a *Adapter, id string) *instance {
-	t.Helper()
-	inst, err := a.getInstance(id)
-	if err != nil {
-		t.Fatalf("getInstance: %v", err)
-	}
-	return inst
 }

@@ -1,4 +1,4 @@
-package agy
+package acp
 
 import (
 	"context"
@@ -44,6 +44,7 @@ func (s *subscriber) watch(ctx context.Context, inst *instance) {
 }
 
 type instance struct {
+	backend   agents.BackendID
 	id        string
 	directory string
 	now       func() time.Time
@@ -56,20 +57,21 @@ type instance struct {
 	closed   bool
 	seq      uint64
 	subs     map[*subscriber]struct{}
-	children map[string]*agyChild
-	// aliases maps a pending session id to the native id agy assigned to it.
+	sessions map[string]*acpSession
+	// aliases maps a pending session id to the native id the ACP agent assigned to it.
 	aliases map[string]string
 	// bindMu serializes child starts so two first turns of one pending session
 	// cannot start two conversations.
 	bindMu sync.Mutex
 }
 
-func newInstance(id, directory string, now func() time.Time) *instance {
+func newInstance(backend agents.BackendID, id, directory string, now func() time.Time) *instance {
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &instance{
+		backend:   backend,
 		id:        id,
 		directory: directory,
 		now:       now,
@@ -78,7 +80,7 @@ func newInstance(id, directory string, now func() time.Time) *instance {
 		status:    agents.InstanceRunning,
 		done:      make(chan struct{}),
 		subs:      make(map[*subscriber]struct{}),
-		children:  make(map[string]*agyChild),
+		sessions:  make(map[string]*acpSession),
 		aliases:   make(map[string]string),
 	}
 }
@@ -87,7 +89,7 @@ func (inst *instance) ensureRunning() error {
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
 	if inst.closed || inst.status != agents.InstanceRunning {
-		return fmt.Errorf("agy: instance %q is not running", inst.id)
+		return fmt.Errorf("%s: instance %q is not running", inst.backend, inst.id)
 	}
 	return nil
 }
@@ -96,7 +98,7 @@ func (inst *instance) addSubscriber(sub *subscriber) error {
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
 	if inst.closed {
-		return fmt.Errorf("agy: instance %q is closed", inst.id)
+		return fmt.Errorf("%s: instance %q is closed", inst.backend, inst.id)
 	}
 	inst.subs[sub] = struct{}{}
 	return nil
@@ -126,22 +128,22 @@ func (inst *instance) broadcast(ev agents.NormalizedEvent) {
 		ev.InstanceID = inst.id
 	}
 	if ev.Backend == "" {
-		ev.Backend = agents.BackendAgy
+		ev.Backend = inst.backend
 	}
 
 	for sub := range inst.subs {
 		select {
 		case sub.in <- ev:
 		default:
-			// Dropped frame if subscriber is completely stalled
+			// Drop frame if subscriber is completely stalled.
 		}
 	}
 }
 
-func (inst *instance) getChild(sessionID string) *agyChild {
+func (inst *instance) getSession(sessionID string) *acpSession {
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
-	return inst.children[sessionID]
+	return inst.sessions[sessionID]
 }
 
 // resolve returns the native id behind a session id, following a pending
@@ -161,16 +163,16 @@ func (inst *instance) setAlias(pendingID, nativeID string) {
 	inst.aliases[pendingID] = nativeID
 }
 
-func (inst *instance) setChild(sessionID string, c *agyChild) {
+func (inst *instance) setSession(sessionID string, s *acpSession) {
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
-	inst.children[sessionID] = c
+	inst.sessions[sessionID] = s
 }
 
-func (inst *instance) removeChild(sessionID string) {
+func (inst *instance) removeSession(sessionID string) {
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
-	delete(inst.children, sessionID)
+	delete(inst.sessions, sessionID)
 }
 
 func (inst *instance) stop() {
@@ -184,23 +186,22 @@ func (inst *instance) stop() {
 	inst.cancel()
 	close(inst.done)
 
-	// Copy children to close outside mutex
-	children := make([]*agyChild, 0, len(inst.children))
-	for _, c := range inst.children {
-		children = append(children, c)
+	sessions := make([]*acpSession, 0, len(inst.sessions))
+	for _, s := range inst.sessions {
+		sessions = append(sessions, s)
 	}
 	subs := make([]*subscriber, 0, len(inst.subs))
 	for s := range inst.subs {
 		subs = append(subs, s)
 	}
-	inst.children = make(map[string]*agyChild)
+	inst.sessions = make(map[string]*acpSession)
 	inst.subs = make(map[*subscriber]struct{})
 	inst.mu.Unlock()
 
-	for _, c := range children {
-		_ = c.close()
+	for _, s := range sessions {
+		_ = s.close()
 	}
-	for _, s := range subs {
-		close(s.in)
+	for _, sub := range subs {
+		close(sub.in)
 	}
 }

@@ -2,12 +2,10 @@ package agy
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 
 	"devplatform/internal/core/agents"
-	"devplatform/internal/providers/agy/acp"
 )
 
 func TestAdapterCapabilitiesDeclared(t *testing.T) {
@@ -58,7 +56,7 @@ func TestAdapterLifecycle(t *testing.T) {
 
 	// Start instance
 	inst, err := adapter.StartInstance(ctx, agents.StartInstanceRequest{
-		Directory: "/mock/workspace",
+		Directory: t.TempDir(),
 	})
 	if err != nil {
 		t.Fatalf("StartInstance: %v", err)
@@ -109,41 +107,58 @@ func TestAdapterLifecycle(t *testing.T) {
 	}
 }
 
-func TestAgyChildProcessManagement(t *testing.T) {
-	inst := newInstance("inst-test", t.TempDir(), time.Now)
-	child := newAgyChild(inst, "sess-test", "model-test", PermissionModeConfirm, time.Minute, nil)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	// Launch a child process using "cat" which waits for stdin
-	err := child.start(ctx, "cat", nil, nil)
-	if err == nil {
-		if child.cmd == nil || child.cmd.Process == nil {
-			t.Fatal("expected non-nil cmd.Process")
-		}
-		if err := child.close(); err != nil {
-			t.Errorf("close child failed: %v", err)
-		}
-	}
-}
-
 func TestAgyPermissionReplier(t *testing.T) {
-	inst := newInstance("inst-perm", t.TempDir(), time.Now)
-	child := newAgyChild(inst, "sess-perm", "model-test", PermissionModeConfirm, time.Minute, time.Now)
-	inst.setChild("sess-perm", child)
+	executable := writeFakeAgy(t, `python3 -c '
+import sys, json
+for line in sys.stdin:
+    req = json.loads(line)
+    method = req.get("method")
+    rid = req.get("id")
+    if method == "initialize":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1,"authMethods":[]}}), flush=True)
+    elif method == "session/new":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"sessionId":"sess-perm"}}), flush=True)
+    elif method == "session/prompt":
+        print(json.dumps({
+            "jsonrpc":"2.0",
+            "id":42,
+            "method":"session/request_permission",
+            "params":{
+                "sessionId":"sess-perm",
+                "toolCall":{"toolCallId":"tc-1","title":"Run Command"},
+                "options":[
+                    {"optionId":"opt-allow","name":"Allow","kind":"allow_once"},
+                    {"optionId":"opt-reject","name":"Reject","kind":"reject_once"}
+                ]
+            }
+        }), flush=True)
+        _ = sys.stdin.readline()
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"stopReason":"end_turn"}}), flush=True)
+'`)
+	ctx := context.Background()
+	t.Setenv("HOME", t.TempDir())
+	adapter := New(Options{
+		Executable:     executable,
+		PermissionMode: func() string { return PermissionModeConfirm },
+		StartTimeout:   5 * time.Second,
+	})
+	inst, err := adapter.StartInstance(ctx, agents.StartInstanceRequest{Directory: t.TempDir()})
+	if err != nil {
+		t.Fatalf("StartInstance: %v", err)
+	}
+	defer adapter.StopInstance(ctx, inst.ID)
 
-	adapter := New(Options{})
-	adapter.instances["inst-perm"] = inst
-
-	ref := agents.SessionRef{
-		InstanceID: "inst-perm",
-		SessionID:  "sess-perm",
-		Backend:    agents.BackendAgy,
+	sub, err := adapter.Subscribe(ctx, inst.ID)
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
 	}
 
-	// Check initially empty permissions
-	perms, err := adapter.ListPermissions(context.Background(), ref)
+	ref, err := adapter.CreateSession(ctx, inst.ID, agents.CreateSessionOptions{PermissionMode: PermissionModeConfirm})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+
+	perms, err := adapter.ListPermissions(ctx, *ref)
 	if err != nil {
 		t.Fatalf("ListPermissions: %v", err)
 	}
@@ -151,42 +166,36 @@ func TestAgyPermissionReplier(t *testing.T) {
 		t.Fatalf("expected 0 permissions, got %d", len(perms))
 	}
 
-	// Simulate incoming server request
-	go func() {
-		params := acp.RequestPermissionParams{
-			SessionID: "sess-perm",
-			ToolCall: acp.ToolCallUpdate{
-				ToolCallID: "tc-1",
-				Title:      "Run Command",
-			},
-			Options: []acp.PermissionOption{
-				{OptionID: "opt-allow", Name: "Allow", Kind: "allow_once"},
-				{OptionID: "opt-reject", Name: "Reject", Kind: "reject_once"},
-			},
+	if err := adapter.SendMessage(ctx, *ref, agents.SendMessageRequest{Text: "run"}); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+
+	var permID string
+	timeout := time.After(2 * time.Second)
+	for permID == "" {
+		select {
+		case ev := <-sub:
+			if ev.Type == agents.EventInteraction && ev.Interaction.Phase == agents.InteractionRequested {
+				permID = ev.Interaction.ID
+			}
+		case <-timeout:
+			t.Fatal("timed out waiting for permission request")
 		}
-		b, _ := json.Marshal(params)
-		_, _ = child.handleRequest(context.Background(), "req-42", acp.MethodRequestPermission, b)
-	}()
+	}
 
-	// Wait for pending permission
-	time.Sleep(50 * time.Millisecond)
-
-	perms, err = adapter.ListPermissions(context.Background(), ref)
+	perms, err = adapter.ListPermissions(ctx, *ref)
 	if err != nil {
 		t.Fatalf("ListPermissions: %v", err)
 	}
-	if len(perms) != 1 || perms[0].ID != "req-42" {
-		t.Fatalf("expected 1 pending permission for req-42, got %+v", perms)
+	if len(perms) != 1 || perms[0].ID != permID {
+		t.Fatalf("expected 1 pending permission for %q, got %+v", permID, perms)
 	}
 
-	// Reply permission
-	err = adapter.ReplyPermission(context.Background(), ref, "req-42", "once", "")
-	if err != nil {
+	if err := adapter.ReplyPermission(ctx, *ref, permID, "once", ""); err != nil {
 		t.Fatalf("ReplyPermission: %v", err)
 	}
 
-	// Verify it resolved
-	perms, err = adapter.ListPermissions(context.Background(), ref)
+	perms, err = adapter.ListPermissions(ctx, *ref)
 	if err != nil {
 		t.Fatalf("ListPermissions: %v", err)
 	}
@@ -196,10 +205,29 @@ func TestAgyPermissionReplier(t *testing.T) {
 }
 
 func TestAdapterDetectTurn(t *testing.T) {
+	executable := writeFakeAgy(t, `python3 -c '
+import sys, json
+prompt_id = None
+for line in sys.stdin:
+    req = json.loads(line)
+    method = req.get("method")
+    rid = req.get("id")
+    if method == "initialize":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1,"authMethods":[]}}), flush=True)
+    elif method == "session/new":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"sessionId":"sess-detect-1"}}), flush=True)
+    elif method == "session/set_mode":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
+    elif method == "session/prompt":
+        prompt_id = rid
+        # Emit a chunk so the test knows the prompt is actively running on the server.
+        print(json.dumps({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-detect-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"working"}}}}), flush=True)
+    elif method == "session/cancel":
+        if prompt_id is not None:
+            print(json.dumps({"jsonrpc":"2.0","id":prompt_id,"result":{"stopReason":"cancelled"}}), flush=True)
+'`)
 	ctx := context.Background()
-	adapter := New(Options{
-		NewID: func() (string, error) { return "inst-detect", nil },
-	})
+	adapter := newPendingTestAdapter(t, executable, 5*time.Second)
 
 	inst, err := adapter.StartInstance(ctx, agents.StartInstanceRequest{
 		Directory: t.TempDir(),
@@ -207,15 +235,20 @@ func TestAdapterDetectTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartInstance: %v", err)
 	}
+	defer adapter.StopInstance(ctx, inst.ID)
 
-	ref := agents.SessionRef{
-		InstanceID: inst.ID,
-		Backend:    agents.BackendAgy,
-		SessionID:  "sess-detect-1",
+	sub, err := adapter.Subscribe(ctx, inst.ID)
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+
+	ref, err := adapter.CreateSession(ctx, inst.ID, agents.CreateSessionOptions{})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	// 1. Before child exists -> false
-	running, err := adapter.DetectTurn(ctx, ref)
+	running, err := adapter.DetectTurn(ctx, *ref)
 	if err != nil {
 		t.Fatalf("DetectTurn without child: %v", err)
 	}
@@ -223,24 +256,25 @@ func TestAdapterDetectTurn(t *testing.T) {
 		t.Errorf("DetectTurn without child = true, want false")
 	}
 
-	// 2. Add an idle child
-	child := newAgyChild(adapter.instances[inst.ID], "sess-detect-1", "gemini-3.8-flash", PermissionModeAuto, time.Minute, nil)
-	adapter.instances[inst.ID].setChild("sess-detect-1", child)
-
-	running, err = adapter.DetectTurn(ctx, ref)
-	if err != nil {
-		t.Fatalf("DetectTurn with idle child: %v", err)
+	// 2. While prompt is running -> true
+	if err := adapter.SendMessage(ctx, *ref, agents.SendMessageRequest{Text: "work"}); err != nil {
+		t.Fatalf("SendMessage: %v", err)
 	}
-	if running {
-		t.Errorf("DetectTurn with idle child = true, want false")
+	// Wait until the fake agy confirms receipt of session/prompt.
+	timeout := time.After(2 * time.Second)
+	for {
+		select {
+		case ev := <-sub:
+			if ev.Type == agents.EventMessage && ev.Message.Text == "working" {
+				goto checkRunning
+			}
+		case <-timeout:
+			t.Fatal("timed out waiting for prompt processing chunk")
+		}
 	}
 
-	// 3. Mark child turn running
-	child.mu.Lock()
-	child.turnRunning = true
-	child.mu.Unlock()
-
-	running, err = adapter.DetectTurn(ctx, ref)
+checkRunning:
+	running, err = adapter.DetectTurn(ctx, *ref)
 	if err != nil {
 		t.Fatalf("DetectTurn with running child: %v", err)
 	}
@@ -248,8 +282,40 @@ func TestAdapterDetectTurn(t *testing.T) {
 		t.Errorf("DetectTurn with running child = false, want true")
 	}
 
+	// 3. Interrupt and wait for turn to finish -> false
+	if err := adapter.Interrupt(ctx, *ref); err != nil {
+		t.Fatalf("Interrupt: %v", err)
+	}
+	timeout = time.After(2 * time.Second)
+	for {
+		select {
+		case ev := <-sub:
+			if ev.Type == agents.EventTurn && ev.Turn.Phase == agents.TurnEnded {
+				goto checkIdle
+			}
+		case <-timeout:
+			t.Fatal("timed out waiting for TurnEnded")
+		}
+	}
+checkIdle:
+	// Yield briefly for defer in sendTurn goroutine to clear turnRunning.
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		running, err = adapter.DetectTurn(ctx, *ref)
+		if err == nil && !running {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatalf("DetectTurn with idle child: %v", err)
+	}
+	if running {
+		t.Errorf("DetectTurn with idle child = true, want false")
+	}
+
 	// 4. Validation errors
-	invalidRef := ref
+	invalidRef := *ref
 	invalidRef.Backend = "unknown"
 	if _, err := adapter.DetectTurn(ctx, invalidRef); err == nil {
 		t.Errorf("expected error for mismatched backend")

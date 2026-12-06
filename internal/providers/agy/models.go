@@ -15,8 +15,8 @@ var (
 	spinnerRegex    = regexp.MustCompile(`^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏\s]+Fetching available models\.{0,3}`)
 )
 
-// ListModels executes `agy models` and returns normalized ModelInfo records.
-func (a *Adapter) ListModels(ctx context.Context, directory string) ([]agents.ModelInfo, error) {
+// listModels executes `agy models` and returns normalized ModelInfo records.
+func (a *Adapter) listModels(ctx context.Context, directory string) ([]agents.ModelInfo, error) {
 	if a.listModelsOverride != nil {
 		return a.listModelsOverride(ctx, directory)
 	}
