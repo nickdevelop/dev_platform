@@ -228,6 +228,8 @@ type Service struct {
 	// projection maintains high-SNR turn progress, in-flight message buffers,
 	// and turn-level file change sets in memory.
 	projection       *TurnProjection
+	historyStore     HistoryMessageRepository
+	historyRecorder  *HistoryRecorder
 	workspaceChanges WorkspaceChangeInspector
 	onTurnExtract    func(projectID uint, sessionID, userText, assistantText string)
 
@@ -273,6 +275,10 @@ func NewServiceWithStore(st StoreRepository, registry *agents.Registry, instance
 		s.TouchInteraction(backend, nativeSessionID, timestamp)
 		s.notifyTurnExtract(backend, nativeSessionID)
 	})
+	if hs, ok := st.(HistoryMessageRepository); ok {
+		s.historyStore = hs
+	}
+	s.historyRecorder = newHistoryRecorder(s)
 	s.projection = newTurnProjection(s)
 	s.eventBus = NewEventBusManager(s)
 	for _, opt := range opts {

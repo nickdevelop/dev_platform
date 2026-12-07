@@ -371,6 +371,11 @@ func (h *sharedHost) handleInbound(ctx context.Context, method string, params js
 				h.mu.Unlock()
 			}
 		}
+		if sess != nil {
+			if collector := sess.activeReplayCollector(); collector != nil {
+				collector.Collect(notif.Update)
+			}
+		}
 		if sess == nil || sess.suppressUpdates.Load() {
 			return nil, nil
 		}

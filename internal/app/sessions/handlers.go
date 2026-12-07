@@ -32,6 +32,7 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	r.POST("/projects/:id/sessions/:sessionId/interrupt", s.handleInterrupt)
 	r.DELETE("/projects/:id/sessions/:sessionId", s.handleDelete)
 	r.GET("/projects/:id/sessions/:sessionId/history", s.handleHistory)
+	r.POST("/projects/:id/sessions/:sessionId/history/reload", s.handleReloadHistory)
 	r.GET("/projects/:id/sessions/:sessionId/history/images/:imageId", s.handleHistoryImage)
 	r.GET("/projects/:id/sessions/:sessionId/turns/activity", s.handleTurnActivity)
 	r.GET("/projects/:id/commands", s.handleProjectCommands)
@@ -354,6 +355,27 @@ func (s *Service) handleHistory(c *gin.Context) {
 		return
 	}
 	history, err := s.HistoryPage(c.Request.Context(), id, sessionID, options)
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, history)
+}
+
+// handleReloadHistory explicitly re-reads the backing agent's history,
+// incrementally reconciles it into the platform database, and returns the
+// refreshed latest page.
+func (s *Service) handleReloadHistory(c *gin.Context) {
+	id, ok := projectID(c)
+	if !ok {
+		return
+	}
+	sessionID := c.Param("sessionId")
+	if sessionID == "" {
+		respondError(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	history, err := s.ReloadHistory(c.Request.Context(), id, sessionID)
 	if err != nil {
 		respondServiceError(c, err)
 		return

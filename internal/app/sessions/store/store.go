@@ -183,11 +183,15 @@ func (r *Store) TouchCollabByNative(nativeSessionID, title, status string, at ti
 	})
 }
 
-// Delete removes one index row by id. Re-binding a session onto a new instance
-// uses it to merge away the duplicate row discovery may have created for the
-// same native session under that instance.
+// Delete removes one index row by id along with its persisted transcript
+// messages. Re-binding a session onto a new instance uses it to merge away the
+// duplicate row discovery may have created for the same native session under
+// that instance.
 func (r *Store) Delete(id string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("session_id = ?", id).Delete(&database.AgentSessionMessage{}).Error; err != nil {
+			return err
+		}
 		return tx.Delete(&database.AgentSession{}, "id = ?", id).Error
 	})
 }
@@ -202,7 +206,116 @@ func (r *Store) DeleteBackendNatives(backend string, nativeIDs []string) error {
 		return nil
 	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		var ids []string
+		if err := tx.Model(&database.AgentSession{}).
+			Where("backend = ? AND native_session_id IN ?", backend, nativeIDs).
+			Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		if len(ids) > 0 {
+			if err := tx.Where("session_id IN ?", ids).Delete(&database.AgentSessionMessage{}).Error; err != nil {
+				return err
+			}
+		}
 		return tx.Where("backend = ? AND native_session_id IN ?", backend, nativeIDs).
 			Delete(&database.AgentSession{}).Error
+	})
+}
+
+// CountMessages reports how many persisted transcript messages exist for a
+// platform session id.
+func (r *Store) CountMessages(sessionID string) (int64, error) {
+	if sessionID == "" {
+		return 0, nil
+	}
+	var count int64
+	if err := r.db.Model(&database.AgentSessionMessage{}).
+		Where("session_id = ?", sessionID).
+		Count(&count).Error; err != nil {
+		return 0, fmt.Errorf("sessions: count messages %s: %w", sessionID, err)
+	}
+	return count, nil
+}
+
+// ListMessages returns all persisted transcript messages for a platform session
+// ordered strictly by seq ASC.
+func (r *Store) ListMessages(sessionID string) ([]database.AgentSessionMessage, error) {
+	if sessionID == "" {
+		return nil, nil
+	}
+	var rows []database.AgentSessionMessage
+	if err := r.db.Where("session_id = ?", sessionID).
+		Order("seq ASC, id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("sessions: list messages %s: %w", sessionID, err)
+	}
+	return rows, nil
+}
+
+// AppendMessages appends settled transcript events to a session's persisted
+// history atomically, assigning monotonically increasing seq values inside a
+// transaction.
+func (r *Store) AppendMessages(sessionID string, rows []database.AgentSessionMessage) error {
+	if sessionID == "" || len(rows) == 0 {
+		return nil
+	}
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var maxSeq int
+		if err := tx.Model(&database.AgentSessionMessage{}).
+			Where("session_id = ?", sessionID).
+			Select("COALESCE(MAX(seq), 0)").
+			Scan(&maxSeq).Error; err != nil {
+			return fmt.Errorf("sessions: max message seq %s: %w", sessionID, err)
+		}
+		batch := make([]database.AgentSessionMessage, len(rows))
+		for i, row := range rows {
+			row.ID = 0
+			row.SessionID = sessionID
+			row.Seq = maxSeq + 1 + i
+			batch[i] = row
+		}
+		if err := tx.CreateInBatches(&batch, 100).Error; err != nil {
+			return fmt.Errorf("sessions: append messages %s: %w", sessionID, err)
+		}
+		return nil
+	})
+}
+
+// ReplaceMessages atomically replaces all persisted transcript messages for a
+// session with the provided chronological slice.
+func (r *Store) ReplaceMessages(sessionID string, rows []database.AgentSessionMessage) error {
+	if sessionID == "" {
+		return nil
+	}
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("session_id = ?", sessionID).
+			Delete(&database.AgentSessionMessage{}).Error; err != nil {
+			return fmt.Errorf("sessions: clear messages %s: %w", sessionID, err)
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		batch := make([]database.AgentSessionMessage, len(rows))
+		for i, row := range rows {
+			row.ID = 0
+			row.SessionID = sessionID
+			row.Seq = i + 1
+			batch[i] = row
+		}
+		if err := tx.CreateInBatches(&batch, 100).Error; err != nil {
+			return fmt.Errorf("sessions: replace messages %s: %w", sessionID, err)
+		}
+		return nil
+	})
+}
+
+// DeleteMessages removes all persisted transcript messages of one session.
+func (r *Store) DeleteMessages(sessionID string) error {
+	if sessionID == "" {
+		return nil
+	}
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		return tx.Where("session_id = ?", sessionID).
+			Delete(&database.AgentSessionMessage{}).Error
 	})
 }

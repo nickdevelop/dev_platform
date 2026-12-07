@@ -63,6 +63,10 @@ export interface AgentDto {
   // control; permissionModes lists the choices. Both are absent otherwise.
   permissionMode?: string
   permissionModes?: string[]
+  // historyMode selects how native history is read during DB init or reload
+  // for backends that support more than one strategy.
+  historyMode?: string
+  historyModes?: string[]
   // sessionDataOwner marks a backend whose transcript the platform persists,
   // so the settings center offers its session data management.
   sessionDataOwner?: boolean
@@ -108,6 +112,10 @@ export function setAgentMaxTurnSteps(backend: string, steps: number): Promise<Ag
 
 export function setAgentPermissionMode(backend: string, mode: string): Promise<AgentDto> {
   return mutate<AgentDto>('PUT', `/agents/${encodeURIComponent(backend)}/permission-mode`, { mode })
+}
+
+export function setAgentHistoryMode(backend: string, mode: string): Promise<AgentDto> {
+  return mutate<AgentDto>('PUT', `/agents/${encodeURIComponent(backend)}/history-mode`, { mode })
 }
 
 // Transcript data management of the backend that persists its session data in

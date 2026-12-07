@@ -762,6 +762,12 @@ var migrationSteps = []migrationStep{
 		}
 		return nil
 	}},
+	{version: 48, name: "create_agent_session_messages_table", run: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&AgentSessionMessage{}) {
+			return tx.Migrator().CreateTable(&AgentSessionMessage{})
+		}
+		return nil
+	}},
 }
 
 // Migrate brings the schema to the latest version: it creates the

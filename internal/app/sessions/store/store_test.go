@@ -143,3 +143,58 @@ func TestStoreListOrderingAndPreservedTimestamps(t *testing.T) {
 		t.Errorf("UpdatedAt = %v, want preserved %v", s1Reloaded2.UpdatedAt, t1)
 	}
 }
+
+func TestStoreSessionMessagesLifecycle(t *testing.T) {
+	s := openStore(t)
+	row := database.AgentSession{
+		ID: "p-msg", ProjectID: 1, Backend: "agy", InstanceID: "inst",
+		NativeSessionID: "nat-msg", Title: "msg", Status: "active",
+	}
+	if err := s.Create(row); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	cnt, err := s.CountMessages("p-msg")
+	if err != nil || cnt != 0 {
+		t.Fatalf("initial CountMessages = (%d, %v), want 0", cnt, err)
+	}
+
+	err = s.AppendMessages("p-msg", []database.AgentSessionMessage{
+		{EventType: "message", Role: "user", Payload: `{"text":"hi"}`},
+		{EventType: "message", Role: "assistant", Payload: `{"text":"hello"}`},
+	})
+	if err != nil {
+		t.Fatalf("AppendMessages batch 1: %v", err)
+	}
+	if err := s.AppendMessages("p-msg", []database.AgentSessionMessage{
+		{EventType: "tool_call", Payload: `{"name":"read"}`},
+	}); err != nil {
+		t.Fatalf("AppendMessages batch 2: %v", err)
+	}
+
+	list, err := s.ListMessages("p-msg")
+	if err != nil || len(list) != 3 {
+		t.Fatalf("ListMessages = (%d, %v), want 3", len(list), err)
+	}
+	if list[0].Seq != 1 || list[1].Seq != 2 || list[2].Seq != 3 {
+		t.Fatalf("seqs = [%d, %d, %d], want [1, 2, 3]", list[0].Seq, list[1].Seq, list[2].Seq)
+	}
+
+	if err := s.ReplaceMessages("p-msg", []database.AgentSessionMessage{
+		{EventType: "message", Role: "user", Payload: `{"text":"replaced"}`},
+	}); err != nil {
+		t.Fatalf("ReplaceMessages: %v", err)
+	}
+	replaced, err := s.ListMessages("p-msg")
+	if err != nil || len(replaced) != 1 || replaced[0].Seq != 1 || replaced[0].Payload != `{"text":"replaced"}` {
+		t.Fatalf("after ReplaceMessages = (%+v, %v)", replaced, err)
+	}
+
+	if err := s.Delete("p-msg"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	afterDelete, err := s.CountMessages("p-msg")
+	if err != nil || afterDelete != 0 {
+		t.Fatalf("CountMessages after Delete = (%d, %v), want 0", afterDelete, err)
+	}
+}

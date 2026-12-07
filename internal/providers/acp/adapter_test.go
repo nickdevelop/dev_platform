@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -1173,6 +1174,92 @@ for line in sys.stdin:
 	}
 	if strings.TrimSpace(mustReadFile(t, promptLog)) != "prewarm-2" {
 		t.Fatalf("expected prompt routed to prewarm-2")
+	}
+}
+
+func TestListHistoryViaSessionLoadAndOnDemandCommands(t *testing.T) {
+	loadCountPath := filepath.Join(t.TempDir(), "loads.txt")
+	exe := writeFakeACPBinary(t, fmt.Sprintf(`python3 -c '
+import sys, json
+load_log = %q
+count = 0
+for line in sys.stdin:
+    req = json.loads(line)
+    m = req.get("method")
+    rid = req.get("id")
+    if m == "initialize":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1,"authMethods":[],"agentCapabilities":{"loadSession":True,"sessionCapabilities":{"close":{}}}}}), flush=True)
+    elif m == "session/load":
+        count += 1
+        with open(load_log, "a") as f:
+            f.write(f"{count}\n")
+        sid = req["params"]["sessionId"]
+        print(json.dumps({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":sid,"update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Code review"},{"name":"compact","description":"Compact context"}]}}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":sid,"update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"历史问题"}}}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":sid,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":f"历史回答#{count}"}}}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
+    elif m == "session/close":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
+'`, loadCountPath))
+
+	adapter := newTestACPAdapter(t, exe, nil)
+	ctx := context.Background()
+	dir := t.TempDir()
+	inst, err := adapter.StartInstance(ctx, agents.StartInstanceRequest{Directory: dir})
+	if err != nil {
+		t.Fatalf("StartInstance: %v", err)
+	}
+	defer adapter.StopInstance(ctx, inst.ID)
+
+	ref, err := adapter.ContinueSession(ctx, agents.SessionRef{
+		InstanceID: inst.ID,
+		Backend:    agents.BackendAgy,
+		SessionID:  "hist-1",
+	})
+	if err != nil {
+		t.Fatalf("ContinueSession: %v", err)
+	}
+
+	// 1. On-demand slash command listing loads historical session via session/load.
+	cmds, err := adapter.ListSessionCommands(ctx, *ref)
+	if err != nil {
+		t.Fatalf("ListSessionCommands: %v", err)
+	}
+	if len(cmds) != 2 || cmds[0].Name != "review" {
+		t.Fatalf("cmds = %+v, want [review compact]", cmds)
+	}
+
+	// 2. First ListHistory consumes the captured replay without a redundant session/load.
+	hist1, err := adapter.ListHistory(ctx, agents.ListHistoryRequest{Directory: dir, SessionID: "hist-1"})
+	if err != nil {
+		t.Fatalf("ListHistory 1: %v", err)
+	}
+	if len(hist1.Events) != 2 || hist1.Events[0].Message.Text != "历史问题" || hist1.Events[1].Message.Text != "历史回答#1" {
+		t.Fatalf("hist1 = %+v", hist1.Events)
+	}
+	if loads := len(strings.Split(strings.TrimSpace(mustReadFile(t, loadCountPath)), "\n")); loads != 1 {
+		t.Fatalf("session/load count after cmds+hist1 = %d, want 1", loads)
+	}
+
+	// 3. Subsequent ListHistory triggers a fresh session/load (reload).
+	hist2, err := adapter.ListHistory(ctx, agents.ListHistoryRequest{Directory: dir, SessionID: "hist-1"})
+	if err != nil {
+		t.Fatalf("ListHistory 2: %v", err)
+	}
+	if len(hist2.Events) != 2 || hist2.Events[1].Message.Text != "历史回答#2" {
+		t.Fatalf("hist2 = %+v, want 历史回答#2", hist2.Events)
+	}
+
+	// 4. Standalone ListHistory works even after StopInstance.
+	if err := adapter.StopInstance(ctx, inst.ID); err != nil {
+		t.Fatalf("StopInstance: %v", err)
+	}
+	hist3, err := adapter.ListHistory(ctx, agents.ListHistoryRequest{Directory: dir, SessionID: "hist-1"})
+	if err != nil {
+		t.Fatalf("ListHistory standalone: %v", err)
+	}
+	if len(hist3.Events) != 2 || hist3.Events[1].Message.Text != "历史回答#3" {
+		t.Fatalf("hist3 = %+v, want 历史回答#3", hist3.Events)
 	}
 }
 

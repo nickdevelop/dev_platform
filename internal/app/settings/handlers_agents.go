@@ -33,6 +33,10 @@ type agentDTO struct {
 	// support the control; PermissionModes lists the choices.
 	PermissionMode  string   `json:"permissionMode,omitempty"`
 	PermissionModes []string `json:"permissionModes,omitempty"`
+	// HistoryMode is the configured history source strategy of backends that
+	// offer more than one in descriptor.HistoryModes.
+	HistoryMode  string   `json:"historyMode,omitempty"`
+	HistoryModes []string `json:"historyModes,omitempty"`
 	// MaxTurnSteps is the configured maximum tool steps per turn (-1 = unlimited).
 	MaxTurnSteps int `json:"maxTurnSteps,omitempty"`
 	// DefaultMaxTurnSteps is the backend descriptor's default step limit.
@@ -188,6 +192,26 @@ func (s *Service) handleSetAgentPermissionMode(c *gin.Context) {
 	c.JSON(http.StatusOK, s.agentDTO(backend, setting))
 }
 
+func (s *Service) handleSetAgentHistoryMode(c *gin.Context) {
+	backend, ok := s.backendParam(c)
+	if !ok {
+		return
+	}
+	var request struct {
+		Mode string `json:"mode"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	setting, err := s.SetAgentHistoryMode(backend, strings.TrimSpace(request.Mode))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid_history_mode")
+		return
+	}
+	c.JSON(http.StatusOK, s.agentDTO(backend, setting))
+}
+
 func (s *Service) handleSetAgentIdleTimeout(c *gin.Context) {
 	backend, ok := s.backendParam(c)
 	if !ok {
@@ -282,6 +306,8 @@ func (s *Service) agentDTO(backend agents.BackendID, setting AgentSetting) agent
 		IdleTimeoutMinutes:  setting.IdleTimeoutMinutes,
 		PermissionMode:      setting.PermissionMode,
 		PermissionModes:     descriptor.PermissionModes,
+		HistoryMode:         setting.HistoryMode,
+		HistoryModes:        descriptor.HistoryModes,
 		MaxTurnSteps:        setting.MaxTurnSteps,
 		DefaultMaxTurnSteps: descriptor.DefaultMaxTurnSteps,
 		Embedded:            descriptor.Embedded,

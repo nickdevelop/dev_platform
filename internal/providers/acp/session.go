@@ -70,6 +70,10 @@ type acpSession struct {
 	commandsReady        chan struct{}
 	commandsReadyOnce    sync.Once
 	lastConfigOptions    []acpsdk.SessionConfigOption
+	replayMu             sync.Mutex
+	replayCollector      *ReplayCollector
+	initialReplay        []agents.NormalizedEvent
+	hasInitialReplay     bool
 }
 
 func newACPSession(
@@ -142,6 +146,31 @@ func (s *acpSession) configOptionsSnapshot() []acpsdk.SessionConfigOption {
 	return out
 }
 
+func (s *acpSession) setReplayCollector(c *ReplayCollector) {
+	s.replayMu.Lock()
+	s.replayCollector = c
+	s.replayMu.Unlock()
+}
+
+func (s *acpSession) activeReplayCollector() *ReplayCollector {
+	s.replayMu.Lock()
+	c := s.replayCollector
+	s.replayMu.Unlock()
+	return c
+}
+
+func (s *acpSession) takeInitialReplay() ([]agents.NormalizedEvent, bool) {
+	s.replayMu.Lock()
+	defer s.replayMu.Unlock()
+	if !s.hasInitialReplay {
+		return nil, false
+	}
+	s.hasInitialReplay = false
+	out := s.initialReplay
+	s.initialReplay = nil
+	return out, true
+}
+
 func (s *acpSession) configureSelection(ctx context.Context, model, permMode string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -198,34 +227,9 @@ func (s *acpSession) openOnHost(ctx context.Context, onBound func(string) error)
 		AgentCapabilities: &initCaps,
 	}
 
-	mcpServers := []acpsdk.McpServer{}
-	if s.hooks.buildMCPServers != nil {
-		built, mcpErr := s.hooks.buildMCPServers(ctx, spec)
-		if mcpErr != nil {
-			return fmt.Errorf("%s: build mcp servers: %w", s.inst.backend, mcpErr)
-		}
-		if built != nil {
-			mcpServers = built
-		}
-	} else if s.hooks.resolveMCPGateway != nil {
-		cfg, enabled, mcpErr := s.hooks.resolveMCPGateway(ctx)
-		if mcpErr != nil {
-			return fmt.Errorf("%s: resolve mcp gateway: %w", s.inst.backend, mcpErr)
-		}
-		if enabled {
-			mcpServers = BuildAdaptiveMCPServers(initCaps.McpCapabilities, cfg, s.hooks.selfExecutable)
-		}
-	}
-
-	var sysPrompt *acpsdk.SystemPrompt
-	if s.hooks.buildSystemPrompt != nil && s.canSendSystemPrompt(initRes) {
-		builtPrompt, spErr := s.hooks.buildSystemPrompt(ctx, spec)
-		if spErr != nil {
-			return fmt.Errorf("%s: build system prompt: %w", s.inst.backend, spErr)
-		}
-		if builtPrompt != nil {
-			sysPrompt = builtPrompt.toSDK()
-		}
+	mcpServers, sysPrompt, err := s.prepareOpenInputs(ctx, initRes, spec)
+	if err != nil {
+		return err
 	}
 
 	var configOptions []acpsdk.SessionConfigOption
@@ -256,8 +260,11 @@ func (s *acpSession) openOnHost(ctx context.Context, onBound func(string) error)
 			}
 		}
 	} else {
-		// Suppress history replay notifications emitted during session/load so they
-		// do not duplicate messages into the live subscriber stream.
+		// Capture historical replay notifications during session/load while
+		// suppressing live subscriber emissions so history does not duplicate
+		// into the real-time stream.
+		collector := NewReplayCollector(s.inst.backend, s.inst.id, s.sessionID, s.now)
+		s.setReplayCollector(collector)
 		s.suppressUpdates.Store(true)
 		s.host.registerSession(s.sessionID, s)
 		loadRes, err := acpsdk.SendRequest[acpsdk.LoadSessionResponse](conn, ctx, acpsdk.AgentMethodSessionLoad, acpsdk.LoadSessionRequest{
@@ -267,10 +274,16 @@ func (s *acpSession) openOnHost(ctx context.Context, onBound func(string) error)
 			SystemPrompt: sysPrompt,
 		})
 		s.suppressUpdates.Store(false)
+		s.setReplayCollector(nil)
 		if err != nil {
 			s.host.unregisterSession(s.sessionID, s)
 			return fmt.Errorf("%s: load acp session: %w", s.inst.backend, err)
 		}
+		replayed := collector.Finish()
+		s.replayMu.Lock()
+		s.initialReplay = replayed
+		s.hasInitialReplay = true
+		s.replayMu.Unlock()
 		configOptions = loadRes.ConfigOptions
 		modes = loadRes.Modes
 	}
@@ -316,6 +329,95 @@ func (s *acpSession) openOnHost(ctx context.Context, onBound func(string) error)
 	})
 
 	return nil
+}
+
+func (s *acpSession) prepareOpenInputs(ctx context.Context, initRes acpsdk.InitializeResponse, spec SessionLaunchSpec) ([]acpsdk.McpServer, *acpsdk.SystemPrompt, error) {
+	initCaps := initRes.AgentCapabilities
+	mcpServers := []acpsdk.McpServer{}
+	if s.hooks.buildMCPServers != nil {
+		built, mcpErr := s.hooks.buildMCPServers(ctx, spec)
+		if mcpErr != nil {
+			return nil, nil, fmt.Errorf("%s: build mcp servers: %w", s.inst.backend, mcpErr)
+		}
+		if built != nil {
+			mcpServers = built
+		}
+	} else if s.hooks.resolveMCPGateway != nil {
+		cfg, enabled, mcpErr := s.hooks.resolveMCPGateway(ctx)
+		if mcpErr != nil {
+			return nil, nil, fmt.Errorf("%s: resolve mcp gateway: %w", s.inst.backend, mcpErr)
+		}
+		if enabled {
+			mcpServers = BuildAdaptiveMCPServers(initCaps.McpCapabilities, cfg, s.hooks.selfExecutable)
+		}
+	}
+
+	var sysPrompt *acpsdk.SystemPrompt
+	if s.hooks.buildSystemPrompt != nil && s.canSendSystemPrompt(initRes) {
+		builtPrompt, spErr := s.hooks.buildSystemPrompt(ctx, spec)
+		if spErr != nil {
+			return nil, nil, fmt.Errorf("%s: build system prompt: %w", s.inst.backend, spErr)
+		}
+		if builtPrompt != nil {
+			sysPrompt = builtPrompt.toSDK()
+		}
+	}
+	return mcpServers, sysPrompt, nil
+}
+
+func (s *acpSession) reloadHistory(ctx context.Context) ([]agents.NormalizedEvent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.host == nil || s.host.isClosed() {
+		return nil, ErrSessionClosed
+	}
+	if s.turnRunning {
+		return nil, ErrTurnInProgress
+	}
+	conn := s.host.connection()
+	if conn == nil {
+		return nil, ErrSessionClosed
+	}
+	initRes := s.host.initResponse()
+	if !initRes.AgentCapabilities.LoadSession {
+		return nil, fmt.Errorf("%s: acp agent does not support session/load", s.inst.backend)
+	}
+
+	s.host.beginOp()
+	defer s.host.endOp()
+
+	spec := SessionLaunchSpec{
+		Directory:         s.inst.directory,
+		Model:             s.model,
+		PermissionMode:    s.permissionMode,
+		NativeSessionID:   s.sessionID,
+		IsResume:          true,
+		AgentCapabilities: &initRes.AgentCapabilities,
+	}
+	mcpServers, sysPrompt, err := s.prepareOpenInputs(ctx, initRes, spec)
+	if err != nil {
+		return nil, err
+	}
+
+	collector := NewReplayCollector(s.inst.backend, s.inst.id, s.sessionID, s.now)
+	s.setReplayCollector(collector)
+	s.suppressUpdates.Store(true)
+	loadRes, err := acpsdk.SendRequest[acpsdk.LoadSessionResponse](conn, ctx, acpsdk.AgentMethodSessionLoad, acpsdk.LoadSessionRequest{
+		SessionId:    acpsdk.SessionId(s.sessionID),
+		Cwd:          s.inst.directory,
+		McpServers:   mcpServers,
+		SystemPrompt: sysPrompt,
+	})
+	s.suppressUpdates.Store(false)
+	s.setReplayCollector(nil)
+	if err != nil {
+		return nil, fmt.Errorf("%s: reload acp session: %w", s.inst.backend, err)
+	}
+
+	s.lastConfigOptions = loadRes.ConfigOptions
+	s.modelConfigID = findModelConfigID(loadRes.ConfigOptions)
+	s.thoughtLevelConfigID = findThoughtLevelConfigID(loadRes.ConfigOptions)
+	return collector.Finish(), nil
 }
 
 func (s *acpSession) sendCloseBestEffort(sessionID string) {

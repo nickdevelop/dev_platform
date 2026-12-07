@@ -18,6 +18,7 @@ import (
 // Compile-time proof of platform contracts implemented by the generic ACP adapter.
 var (
 	_ agents.AgentAdapter         = (*Adapter)(nil)
+	_ agents.HistoryReader        = (*Adapter)(nil)
 	_ agents.PermissionReplier    = (*Adapter)(nil)
 	_ agents.SessionTurnDetector  = (*Adapter)(nil)
 	_ agents.SessionCommandLister = (*Adapter)(nil)
@@ -256,6 +257,7 @@ func (a *Adapter) MCPAutoInjected() bool {
 func (a *Adapter) Capabilities() agents.Capabilities {
 	base := agents.Capabilities{
 		Streaming:        true,
+		SessionHistory:   true,
 		SessionDiscovery: false,
 		SessionContinue:  true,
 		Stop:             true,
@@ -545,7 +547,9 @@ func (a *Adapter) DiscardPrewarmSession(ctx context.Context, instanceID string, 
 }
 
 // ListSessionCommands returns the native ACP slash commands advertised via
-// available_commands_update for the session.
+// available_commands_update for the session. If a historical session has not
+// yet been loaded into the shared ACP host, it loads it on demand via
+// session/load so real commands become available.
 func (a *Adapter) ListSessionCommands(ctx context.Context, ref agents.SessionRef) ([]agents.PlatformCommand, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -557,11 +561,146 @@ func (a *Adapter) ListSessionCommands(ctx context.Context, ref agents.SessionRef
 	if err != nil {
 		return nil, err
 	}
-	sess := inst.getSession(inst.resolve(ref.SessionID))
-	if sess == nil || sess.isClosed() {
+	if err := inst.ensureRunning(); err != nil {
+		return nil, err
+	}
+	key := inst.resolve(ref.SessionID)
+	if IsPendingSession(key) {
 		return []agents.PlatformCommand{}, nil
 	}
-	return sess.getCommands(), nil
+	sess := inst.getSession(key)
+	if sess == nil || sess.isClosed() {
+		host, err := a.ensureHost(inst.ctx, inst.directory)
+		if err != nil {
+			return nil, err
+		}
+		if !host.initCaps().LoadSession {
+			return []agents.PlatformCommand{}, nil
+		}
+		a.mu.Lock()
+		state := a.sessions[sessionKey{instanceID: ref.InstanceID, sessionID: ref.SessionID}]
+		var model, sessMode string
+		if state != nil {
+			model = state.model
+			sessMode = state.permissionMode
+		}
+		a.mu.Unlock()
+		effectivePermMode := a.effectivePermissionMode("", sessMode)
+		sess, err = a.openSession(ctx, inst, ref.SessionID, model, effectivePermMode, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return sess.waitCommands(ctx, 250*time.Millisecond), nil
+}
+
+// ListHistory reads or reloads a session's transcript via ACP session/load
+// replay notifications, returning settled normalized events sliced by PageHistory.
+func (a *Adapter) ListHistory(ctx context.Context, request agents.ListHistoryRequest) (agents.HistoryResult, error) {
+	if err := ctx.Err(); err != nil {
+		return agents.HistoryResult{}, err
+	}
+	if strings.TrimSpace(request.SessionID) == "" {
+		return agents.HistoryResult{}, fmt.Errorf("%s: session id is required", a.options.Backend)
+	}
+	if IsPendingSession(request.SessionID) {
+		return agents.HistoryResult{Events: []agents.NormalizedEvent{}}, nil
+	}
+
+	var events []agents.NormalizedEvent
+	var err error
+	if inst := a.findInstanceByDir(request.Directory); inst != nil && inst.ensureRunning() == nil {
+		events, err = a.loadHistoryWithInstance(ctx, inst, request.SessionID)
+	} else {
+		events, err = a.replayHistoryStandalone(ctx, request.Directory, request.SessionID)
+	}
+	if err != nil {
+		return agents.HistoryResult{}, err
+	}
+	return agents.PageHistory(events, request.Limit, request.Before)
+}
+
+func (a *Adapter) findInstanceByDir(directory string) *instance {
+	cleanDir := strings.TrimSpace(directory)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, inst := range a.instances {
+		if inst.ensureRunning() == nil && (cleanDir == "" || inst.directory == cleanDir) {
+			return inst
+		}
+	}
+	return nil
+}
+
+func (a *Adapter) loadHistoryWithInstance(ctx context.Context, inst *instance, sessionID string) ([]agents.NormalizedEvent, error) {
+	key := inst.resolve(sessionID)
+	sess := inst.getSession(key)
+	if sess != nil && !sess.isClosed() {
+		if initial, ok := sess.takeInitialReplay(); ok {
+			return initial, nil
+		}
+		return sess.reloadHistory(ctx)
+	}
+
+	host, err := a.ensureHost(inst.ctx, inst.directory)
+	if err != nil {
+		return nil, err
+	}
+	if !host.initCaps().LoadSession {
+		return nil, fmt.Errorf("%s: acp agent does not support session/load", a.options.Backend)
+	}
+	a.mu.Lock()
+	state := a.sessions[sessionKey{instanceID: inst.id, sessionID: sessionID}]
+	var model, sessMode string
+	if state != nil {
+		model = state.model
+		sessMode = state.permissionMode
+	}
+	a.mu.Unlock()
+	effectivePermMode := a.effectivePermissionMode("", sessMode)
+	sess, err = a.openSession(ctx, inst, sessionID, model, effectivePermMode, nil)
+	if err != nil {
+		return nil, err
+	}
+	if initial, ok := sess.takeInitialReplay(); ok {
+		return initial, nil
+	}
+	return []agents.NormalizedEvent{}, nil
+}
+
+func (a *Adapter) replayHistoryStandalone(ctx context.Context, directory, sessionID string) ([]agents.NormalizedEvent, error) {
+	dir := a.probeWorkDir(directory)
+	if a.options.PrepareWorkspace != nil {
+		_ = a.options.PrepareWorkspace(ctx, dir)
+	}
+	host, err := a.ensureHost(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	if !host.initCaps().LoadSession {
+		return nil, fmt.Errorf("%s: acp agent does not support session/load", a.options.Backend)
+	}
+
+	tempInst := newInstance(a.options.Backend, "acp-history", dir, a.now)
+	defer tempInst.stop()
+
+	sess := newACPSession(tempInst, host, sessionID, "", "", a.now, sessionHooks{
+		buildMCPServers:      a.options.BuildMCPServers,
+		resolveMCPGateway:    a.options.ResolveMCPGateway,
+		selfExecutable:       a.options.SelfExecutable,
+		buildSystemPrompt:    a.options.BuildSystemPrompt,
+		supportsSystemPrompt: a.options.SupportsSystemPrompt,
+		normalizeHook:        a.options.NormalizeUpdateHook,
+	})
+	openCtx, cancel := context.WithTimeout(ctx, a.options.StartTimeout)
+	defer cancel()
+
+	if err := sess.openOnHost(openCtx, nil); err != nil {
+		return nil, err
+	}
+	events, _ := sess.takeInitialReplay()
+	_ = sess.close()
+	return events, nil
 }
 
 // CreateSession promotes a prewarmed draft when DraftID is provided and live,

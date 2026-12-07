@@ -41,6 +41,8 @@ type Options struct {
 	SelfExecutable string
 	// PermissionMode provides the current tool permission mode ("confirm" or "auto").
 	PermissionMode func() string
+	// HistoryMode provides the configured history source ("agy" or "acp").
+	HistoryMode func() string
 	// DataDir is the platform data directory where AGENTS.md lives.
 	DataDir string
 	// WorkDir sets the working directory for the shared global ACP process.
@@ -75,6 +77,7 @@ type Adapter struct {
 
 	executable        string
 	resolveExecutable func() string
+	historyMode       func() string
 	dataDir           string
 	sessionDir        string
 	env               []string
@@ -97,6 +100,7 @@ func New(options Options) *Adapter {
 	a := &Adapter{
 		executable:        exe,
 		resolveExecutable: options.ResolveExecutable,
+		historyMode:       options.HistoryMode,
 		dataDir:           options.DataDir,
 		sessionDir:        options.SessionDir,
 		env:               options.Env,

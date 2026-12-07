@@ -295,6 +295,217 @@ func extractContentBlockText(block acpsdk.ContentBlock) string {
 	}
 }
 
+func extractContentBlockImage(block acpsdk.ContentBlock) (agents.ImageAttachment, bool) {
+	if block.Image == nil {
+		return agents.ImageAttachment{}, false
+	}
+	uri := ""
+	if block.Image.Uri != nil {
+		uri = *block.Image.Uri
+	}
+	if block.Image.Data == "" && uri == "" {
+		return agents.ImageAttachment{}, false
+	}
+	return agents.ImageAttachment{
+		MediaType: block.Image.MimeType,
+		Data:      block.Image.Data,
+		URL:       uri,
+	}, true
+}
+
+// ReplayCollector reconstructs settled chronological NormalizedEvents from
+// ACP session/load replay SessionUpdate notifications.
+type ReplayCollector struct {
+	backend    agents.BackendID
+	instanceID string
+	sessionID  string
+	now        func() time.Time
+	baseTS     time.Time
+
+	userText      strings.Builder
+	userImages    []agents.ImageAttachment
+	thinkingText  strings.Builder
+	assistantText strings.Builder
+	assistantImgs []agents.ImageAttachment
+
+	events []agents.NormalizedEvent
+}
+
+// NewReplayCollector constructs a collector for one session/load RPC replay.
+func NewReplayCollector(backend agents.BackendID, instanceID, sessionID string, now func() time.Time) *ReplayCollector {
+	if now == nil {
+		now = func() time.Time { return time.Now().UTC() }
+	}
+	return &ReplayCollector{
+		backend:    backend,
+		instanceID: instanceID,
+		sessionID:  sessionID,
+		now:        now,
+		baseTS:     now(),
+	}
+}
+
+func (c *ReplayCollector) nextTS() time.Time {
+	return c.baseTS.Add(time.Duration(len(c.events)) * time.Millisecond)
+}
+
+func (c *ReplayCollector) flushUser() {
+	if c.userText.Len() == 0 && len(c.userImages) == 0 {
+		return
+	}
+	text := c.userText.String()
+	imgs := c.userImages
+	c.userText.Reset()
+	c.userImages = nil
+	c.events = append(c.events, agents.NormalizedEvent{
+		InstanceID: c.instanceID,
+		SessionID:  c.sessionID,
+		Backend:    c.backend,
+		Replayed:   true,
+		Timestamp:  c.nextTS(),
+		Type:       agents.EventMessage,
+		Message: &agents.MessagePayload{
+			Role:   "user",
+			Text:   text,
+			Images: imgs,
+			Final:  true,
+		},
+	})
+}
+
+func (c *ReplayCollector) flushThinking() {
+	if c.thinkingText.Len() == 0 {
+		return
+	}
+	text := c.thinkingText.String()
+	c.thinkingText.Reset()
+	c.events = append(c.events, agents.NormalizedEvent{
+		InstanceID: c.instanceID,
+		SessionID:  c.sessionID,
+		Backend:    c.backend,
+		Replayed:   true,
+		Timestamp:  c.nextTS(),
+		Type:       agents.EventThinking,
+		Thinking: &agents.ThinkingPayload{
+			Text:  text,
+			Final: true,
+		},
+	})
+}
+
+func (c *ReplayCollector) flushAssistant() {
+	if c.assistantText.Len() == 0 && len(c.assistantImgs) == 0 {
+		return
+	}
+	text := c.assistantText.String()
+	imgs := c.assistantImgs
+	c.assistantText.Reset()
+	c.assistantImgs = nil
+	c.events = append(c.events, agents.NormalizedEvent{
+		InstanceID: c.instanceID,
+		SessionID:  c.sessionID,
+		Backend:    c.backend,
+		Replayed:   true,
+		Timestamp:  c.nextTS(),
+		Type:       agents.EventMessage,
+		Message: &agents.MessagePayload{
+			Role:   "assistant",
+			Text:   text,
+			Images: imgs,
+			Final:  true,
+		},
+	})
+}
+
+// Collect ingests a single replayed ACP SessionUpdate notification.
+func (c *ReplayCollector) Collect(update acpsdk.SessionUpdate) {
+	switch {
+	case update.UserMessageChunk != nil:
+		c.flushThinking()
+		c.flushAssistant()
+		if txt := extractContentBlockText(update.UserMessageChunk.Content); txt != "" {
+			c.userText.WriteString(txt)
+		}
+		if img, ok := extractContentBlockImage(update.UserMessageChunk.Content); ok {
+			c.userImages = append(c.userImages, img)
+		}
+
+	case update.AgentThoughtChunk != nil:
+		c.flushUser()
+		c.flushAssistant()
+		if txt := extractContentBlockText(update.AgentThoughtChunk.Content); txt != "" {
+			c.thinkingText.WriteString(txt)
+		}
+
+	case update.AgentMessageChunk != nil:
+		c.flushUser()
+		c.flushThinking()
+		if txt := extractContentBlockText(update.AgentMessageChunk.Content); txt != "" {
+			c.assistantText.WriteString(txt)
+		}
+		if img, ok := extractContentBlockImage(update.AgentMessageChunk.Content); ok {
+			c.assistantImgs = append(c.assistantImgs, img)
+		}
+
+	case update.ToolCall != nil:
+		c.flushUser()
+		c.flushThinking()
+		c.flushAssistant()
+		tc := update.ToolCall
+		name := ""
+		if tc.Name != nil {
+			name = *tc.Name
+		}
+		if name == "" {
+			name = tc.Title
+		}
+		c.events = append(c.events, agents.NormalizedEvent{
+			InstanceID: c.instanceID,
+			SessionID:  c.sessionID,
+			Backend:    c.backend,
+			Replayed:   true,
+			Timestamp:  c.nextTS(),
+			Type:       agents.EventToolCall,
+			ToolCall: &agents.ToolCallPayload{
+				CallID: string(tc.ToolCallId),
+				Name:   name,
+				Input:  tc.RawInput,
+			},
+		})
+
+	case update.ToolCallUpdate != nil:
+		tc := update.ToolCallUpdate
+		status, ok := tc.Status.Value()
+		if !ok || (status != acpsdk.ToolCallStatusCompleted && status != acpsdk.ToolCallStatusFailed) {
+			return
+		}
+		c.flushUser()
+		c.flushThinking()
+		c.flushAssistant()
+		c.events = append(c.events, agents.NormalizedEvent{
+			InstanceID: c.instanceID,
+			SessionID:  c.sessionID,
+			Backend:    c.backend,
+			Replayed:   true,
+			Timestamp:  c.nextTS(),
+			Type:       agents.EventToolResult,
+			ToolResult: &agents.ToolResultPayload{
+				CallID:  string(tc.ToolCallId),
+				Output:  extractToolUpdateOutput(tc),
+				IsError: status == acpsdk.ToolCallStatusFailed,
+			},
+		})
+	}
+}
+
+// Finish flushes trailing open blocks and returns all settled replayed events.
+func (c *ReplayCollector) Finish() []agents.NormalizedEvent {
+	c.flushUser()
+	c.flushThinking()
+	c.flushAssistant()
+	return agents.NewDeliveryGate().AdmitAll(c.events)
+}
+
 func extractToolUpdateOutput(tc *acpsdk.SessionToolCallUpdate) string {
 	var output string
 	if rawOut, ok := tc.RawOutput.Value(); ok && len(rawOut) > 0 {

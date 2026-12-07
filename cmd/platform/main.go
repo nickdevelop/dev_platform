@@ -398,6 +398,7 @@ func runServer(args []string) error {
 	if err := registry.Register(agents.BackendAgy, agy.New(agy.Options{
 		ResolveExecutable:  func() string { return settingsService.Executable(agents.BackendAgy) },
 		PermissionMode:     func() string { return settingsService.AgentPermissionMode(agents.BackendAgy) },
+		HistoryMode:        func() string { return settingsService.AgentHistoryMode(agents.BackendAgy) },
 		ResolveIdleTimeout: func() time.Duration { return settingsService.AgentIdleTimeout(agents.BackendAgy) },
 		ResolveMCPGateway:  mcpService.GatewayConfig,
 		DataDir:            dataDir,

@@ -19,6 +19,7 @@ var Descriptor = agents.BackendDescriptor{
 	Color:            "#4285F4",
 	Tone:             "info",
 	PermissionModes:  []string{PermissionModeConfirm, PermissionModeAuto},
+	HistoryModes:     []string{HistoryModeAgy, HistoryModeACP},
 	SupportsUsage:    true,
 	SupportsMCP:      true,
 }
@@ -27,4 +28,10 @@ var Descriptor = agents.BackendDescriptor{
 const (
 	PermissionModeConfirm = "confirm"
 	PermissionModeAuto    = "auto"
+)
+
+// History reading modes for agy.
+const (
+	HistoryModeAgy = "agy"
+	HistoryModeACP = "acp"
 )

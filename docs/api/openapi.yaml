@@ -2711,10 +2711,12 @@ paths:
         Returns the session's agent-native prior turns, oldest first, as the
         same normalized event envelope the SSE stream carries, each with
         replayed=true. Tool call input and tool result output are the backend's
-        raw values: the platform does not summarize or prune them. A tool_result event may carry metadata.files (file, patch, additions, deletions, status) for file edits; the workbench renders the desktop-style +N/-N badge and diff body from it and falls back to plain output text when absent. History stays in the agent's own storage: the platform
-        reads it on demand and keeps no copy, so a session whose instance has
-        stopped can still be replayed. Requires the backend to declare
-        sessionHistory support. Without `limit`, at most 5000 of the most
+        raw values: the platform does not summarize or prune them. A tool_result event may carry metadata.files (file, patch, additions, deletions, status) for file edits; the workbench renders the desktop-style +N/-N badge and diff body from it and falls back to plain output text when absent. History is persisted per platform session in the platform database
+        (with one-time initialization from the agent when DB is empty and an
+        explicit reload endpoint when incremental re-sync is requested), so
+        historical sessions remain readable even when the backing agent is
+        unavailable. Requires the backend to declare sessionHistory only when DB
+        has no persisted events yet. Without `limit`, at most 5000 of the most
         recent events are returned and `truncated` reports that older events
         were left out. With `limit`, one page is returned; `hasMore` and
         `nextCursor` walk older pages. Pages are aligned to a user-turn
@@ -2797,6 +2799,61 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '502':
           description: The backend adapter failed to read the transcript.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /projects/{id}/sessions/{sessionId}/history/reload:
+    post:
+      summary: Reload a session's transcript from the backing agent
+      description: >-
+        Explicitly fetches the session's current transcript from its backing
+        agent, incrementally updates the persisted database history using ordered
+        semantic prefix matching (replacing only on divergent edits), and
+        returns the refreshed latest page.
+      operationId: reloadProjectSessionHistory
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identifier of the owning project.
+          schema:
+            type: integer
+            format: int64
+        - name: sessionId
+          in: path
+          required: true
+          description: Platform identifier of the session.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Reloaded latest session history page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentSessionHistory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '404':
+          description: No such session in this project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The backend does not declare session history support.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: The backend adapter failed to reload history; existing DB history stays untouched.
           content:
             application/json:
               schema:
@@ -3806,6 +3863,41 @@ paths:
         without support, or an unknown mode, is refused with 400. The change
         applies from the agent's next turn.
       operationId: setAgentPermissionMode
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AgentBackend'
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode:
+                  type: string
+      responses:
+        '200':
+          description: The updated backend.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Agent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /agents/{backend}/history-mode:
+    put:
+      summary: Set an agent history reading mode
+      description: >-
+        Selects the history source strategy used by a backend during one-time
+        DB initialization or explicit reload (e.g. local transcript vs ACP
+        session/load).
+      operationId: setAgentHistoryMode
       security:
         - cookieAuth: []
       parameters:
@@ -8142,6 +8234,14 @@ components:
         defaultMaxTurnSteps:
           type: integer
           description: Backend descriptor's default step limit.
+        historyMode:
+          type: string
+          description: Configured history source strategy for multi-mode backends.
+        historyModes:
+          type: array
+          items:
+            type: string
+          description: Supported history reading strategy choices declared by the backend.
       additionalProperties: false
     AgentList:
       type: object

@@ -249,6 +249,13 @@ const platformSlashSource = new PlatformSlashSource(
   () => props.projectId,
   () => props.sessionId,
   () => activeSession.value?.backend,
+  () => activeSession.value?.worktreeId,
+  undefined,
+  {
+    get: (sid) => sessions.getSessionCommandsCache(sid),
+    load: (pId, sid, force) => sessions.loadSessionCommandsCached(pId, sid, force),
+    clear: (sid) => sessions.clearSessionCommandsCache(sid),
+  },
 )
 const fileSource = new WorkspaceFileSource(
   () => props.projectId,
@@ -697,7 +704,6 @@ watch(
         isRestoringDraft = false
       })
     }
-    platformSlashSource.clearCache(newSessionId)
   },
 )
 const {

@@ -1549,12 +1549,12 @@ func TestHistoryTruncatedFlagPropagates(t *testing.T) {
 	env.fake.historyResult = agents.HistoryResult{Events: historyEvents(observed, "最后一条"), Truncated: true}
 	env.fake.mu.Unlock()
 
-	history, err = env.svc.History(context.Background(), env.projectID, session.ID)
+	reloaded, err := env.svc.ReloadHistory(context.Background(), env.projectID, session.ID)
 	if err != nil {
-		t.Fatalf("History: %v", err)
+		t.Fatalf("ReloadHistory: %v", err)
 	}
-	if !history.Truncated {
-		t.Error("Truncated = false, want the adapter's verdict to reach the response")
+	if !reloaded.Truncated {
+		t.Error("Truncated = false after ReloadHistory, want the adapter's verdict to reach the response")
 	}
 }
 
@@ -1643,20 +1643,30 @@ func TestHandlersServeSessionHistory(t *testing.T) {
 		t.Errorf("GET unknown history = %d %s, want 404", rec.Code, rec.Body.String())
 	}
 
-	// Capability missing → 409.
+	// Once persisted in DB, history remains readable even if the backend fails.
 	env.fake.mu.Lock()
+	env.fake.historyErr = errors.New("boom")
+	env.fake.mu.Unlock()
+	if rec = get(fmt.Sprintf("/projects/%d/sessions/%s/history", env.projectID, session.ID)); rec.Code != http.StatusOK {
+		t.Errorf("GET persisted history while backend down = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+
+	// Uninitialized session with capability missing → 409.
+	uninitSession := createNativeSession(t, env, "native-http-uninit")
+	env.fake.mu.Lock()
+	env.fake.historyErr = nil
 	env.fake.caps = agents.Capabilities{Streaming: true}
 	env.fake.mu.Unlock()
-	if rec = get(fmt.Sprintf("/projects/%d/sessions/%s/history", env.projectID, session.ID)); rec.Code != http.StatusConflict {
+	if rec = get(fmt.Sprintf("/projects/%d/sessions/%s/history", env.projectID, uninitSession.ID)); rec.Code != http.StatusConflict {
 		t.Errorf("GET unsupported history = %d %s, want 409", rec.Code, rec.Body.String())
 	}
 
-	// Backend failure → 502.
+	// Uninitialized session with backend failure → 502.
 	env.fake.mu.Lock()
 	env.fake.caps = agents.Capabilities{Streaming: true, SessionHistory: true}
 	env.fake.historyErr = errors.New("boom")
 	env.fake.mu.Unlock()
-	if rec = get(fmt.Sprintf("/projects/%d/sessions/%s/history", env.projectID, session.ID)); rec.Code != http.StatusBadGateway {
+	if rec = get(fmt.Sprintf("/projects/%d/sessions/%s/history", env.projectID, uninitSession.ID)); rec.Code != http.StatusBadGateway {
 		t.Errorf("GET failed history = %d %s, want 502", rec.Code, rec.Body.String())
 	}
 }

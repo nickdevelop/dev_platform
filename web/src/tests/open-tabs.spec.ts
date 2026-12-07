@@ -493,4 +493,27 @@ describe('open tabs store - session backend', () => {
     expect(plainTab.find('.agent-logo').exists()).toBe(false)
     expect(plainTab.find('.tab-dot').exists()).toBe(true)
   })
+
+  it('shows refresh and reload items only in context menu of session tabs', async () => {
+    const tabs: OpenTab[] = [
+      { kind: 'session', projectId: 1, sessionId: 'ses-1', title: 'S1', backend: 'agy' },
+      { kind: 'new-session' },
+    ]
+    const wrapper = mount(SessionTabs, { props: { tabs, activeKey: 'ses-1' } })
+    const tabEls = wrapper.findAll('[data-test="open-tab"]')
+
+    await tabEls[0].trigger('contextmenu', { clientX: 10, clientY: 20 })
+    expect(wrapper.find('[data-test="menu-refresh-session"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="menu-reload-session"]').exists()).toBe(true)
+    await wrapper.find('[data-test="menu-refresh-session"]').trigger('click')
+    expect(wrapper.emitted('refreshTab')?.[0]).toEqual([tabs[0]])
+
+    await tabEls[0].trigger('contextmenu', { clientX: 10, clientY: 20 })
+    await wrapper.find('[data-test="menu-reload-session"]').trigger('click')
+    expect(wrapper.emitted('reloadTab')?.[0]).toEqual([tabs[0]])
+
+    await tabEls[1].trigger('contextmenu', { clientX: 30, clientY: 20 })
+    expect(wrapper.find('[data-test="menu-refresh-session"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="menu-reload-session"]').exists()).toBe(false)
+  })
 })

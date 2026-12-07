@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -63,71 +62,57 @@ func (s *Service) HistoryPage(ctx context.Context, projectID uint, sessionID str
 		return History{Events: []agents.NormalizedEvent{}}, nil
 	}
 	backend := agents.BackendID(row.Backend)
-	if !s.capabilities(backend).SessionHistory {
-		return History{}, fmt.Errorf("%w: session history", ErrUnsupportedCapability)
-	}
-	adapter, err := s.adapter(backend)
-	if err != nil {
-		return History{}, err
-	}
-	reader, ok := adapter.(agents.HistoryReader)
-	if !ok {
-		// A backend that declares the capability but cannot serve it is a
-		// platform misconfiguration, not a client error; it still must not
-		// present as an empty history.
-		return History{}, fmt.Errorf("%w: session history", ErrUnsupportedCapability)
-	}
-	// Instance rows are never deleted, so a stopped or failed instance still
-	// carries the working directory the transcript is keyed under.
-	inst, err := s.instances.Get(row.InstanceID)
-	if err != nil {
-		return History{}, err
+	adapter, _ := s.adapter(backend)
+
+	// 1. DB-first: when persisted events exist, serve directly from platform DB
+	// so history stays readable even when the agent binary/process is offline.
+	if s.historyStore != nil {
+		count, err := s.historyStore.CountMessages(row.ID)
+		if err != nil {
+			return History{}, err
+		}
+		if count > 0 {
+			rows, err := s.historyStore.ListMessages(row.ID)
+			if err != nil {
+				return History{}, err
+			}
+			events, err := s.unmarshalHistoryRows(row, rows)
+			if err != nil {
+				return History{}, err
+			}
+			return s.buildHistoryPageResponse(projectID, row, events, options, adapter, false)
+		}
 	}
 
-	result, err := reader.ListHistory(ctx, agents.ListHistoryRequest{
-		Directory: inst.Directory,
+	// 2. DB has no messages yet -> one-time initialization from backend.
+	if strings.HasPrefix(row.NativeSessionID, "pending-") {
+		return History{Events: []agents.NormalizedEvent{}}, nil
+	}
+	result, err := s.fetchBackendHistory(ctx, projectID, &row, agents.ListHistoryRequest{
 		SessionID: row.NativeSessionID,
-		Limit:     options.Limit,
-		Before:    options.Before,
 	})
 	if err != nil {
-		// A stale cursor is a client/transcript problem, not an instance
-		// problem; rebinding would only repeat the same read.
-		if errors.Is(err, agents.ErrInvalidHistoryCursor) {
-			return History{}, err
-		}
-		if newInst, startErr := s.instanceForBackend(ctx, projectID, row.WorktreeID, backend); startErr == nil && newInst.ID != inst.ID {
-			inst = newInst
-			row.InstanceID = inst.ID
-			_ = s.store.UpdateInstanceID(row.ID, inst.ID)
-			result, err = reader.ListHistory(ctx, agents.ListHistoryRequest{
-				Directory: inst.Directory,
-				SessionID: row.NativeSessionID,
-				Limit:     options.Limit,
-				Before:    options.Before,
-			})
-		}
+		return History{}, err
 	}
+	events, err := s.normalizeBackendHistory(row, result.Events)
 	if err != nil {
-		if errors.Is(err, agents.ErrInvalidHistoryCursor) {
+		return History{}, err
+	}
+	if s.historyStore != nil && len(events) > 0 {
+		msgRows, err := s.marshalHistoryEvents(row.ID, events)
+		if err != nil {
 			return History{}, err
 		}
-		return History{}, fmt.Errorf("%w: read session history: %w", ErrBackendFailed, err)
-	}
-
-	events := make([]agents.NormalizedEvent, 0, len(result.Events))
-	for _, event := range result.Events {
-		event.InstanceID = row.InstanceID
-		event.SessionID = row.NativeSessionID
-		event.Backend = backend
-		if err := event.Validate(); err != nil {
-			return History{}, fmt.Errorf("%w: invalid replayed event: %w", ErrBackendFailed, err)
+		if len(msgRows) > 0 {
+			if err := s.historyStore.AppendMessages(row.ID, msgRows); err != nil {
+				return History{}, err
+			}
 		}
-		events = append(events, event)
-	}
-
-	if !options.IncludeImages {
-		s.lazyHistoryImages(projectID, sessionID, events, adapter)
+		if savedRows, err := s.historyStore.ListMessages(row.ID); err == nil && len(savedRows) > 0 {
+			if reloaded, err := s.unmarshalHistoryRows(row, savedRows); err == nil {
+				events = reloaded
+			}
+		}
 	}
 
 	// Reading history is viewing, not interacting: opening a session must not
@@ -137,11 +122,158 @@ func (s *Service) HistoryPage(ctx context.Context, projectID uint, sessionID str
 	// explicit turn-end callback. Without this rule a replayed transcript whose
 	// last event is stamped at read time (an adapter falling back to time.Now)
 	// would lift every visited session to the top of the list.
+	return s.buildHistoryPageResponse(projectID, row, events, options, adapter, result.Truncated)
+}
+
+// ReloadHistory explicitly queries the backing agent for the session's current
+// transcript, incrementally reconciles it into the platform database (via
+// ordered semantic prefix matching), and returns the refreshed latest page.
+// If the backend fails, existing database history is left untouched.
+func (s *Service) ReloadHistory(ctx context.Context, projectID uint, sessionID string) (History, error) {
+	row, err := s.loadScoped(projectID, sessionID)
+	if err != nil {
+		return History{}, err
+	}
+	if isCollabRow(row) {
+		return History{Events: []agents.NormalizedEvent{}}, nil
+	}
+	if strings.HasPrefix(row.NativeSessionID, "pending-") {
+		return History{Events: []agents.NormalizedEvent{}}, nil
+	}
+	result, err := s.fetchBackendHistory(ctx, projectID, &row, agents.ListHistoryRequest{
+		SessionID: row.NativeSessionID,
+	})
+	if err != nil {
+		return History{}, err
+	}
+	incoming, err := s.normalizeBackendHistory(row, result.Events)
+	if err != nil {
+		return History{}, err
+	}
+
+	if s.historyStore != nil {
+		existingRows, err := s.historyStore.ListMessages(row.ID)
+		if err != nil {
+			return History{}, err
+		}
+		existing, err := s.unmarshalHistoryRows(row, existingRows)
+		if err != nil {
+			return History{}, err
+		}
+		appendOnly, replaceAll, replace := computeReloadDelta(existing, incoming)
+		if replace {
+			rows, err := s.marshalHistoryEvents(row.ID, replaceAll)
+			if err != nil {
+				return History{}, err
+			}
+			if err := s.historyStore.ReplaceMessages(row.ID, rows); err != nil {
+				return History{}, err
+			}
+		} else if len(appendOnly) > 0 {
+			rows, err := s.marshalHistoryEvents(row.ID, appendOnly)
+			if err != nil {
+				return History{}, err
+			}
+			if err := s.historyStore.AppendMessages(row.ID, rows); err != nil {
+				return History{}, err
+			}
+		}
+		if updatedRows, err := s.historyStore.ListMessages(row.ID); err == nil {
+			if reloaded, err := s.unmarshalHistoryRows(row, updatedRows); err == nil {
+				incoming = reloaded
+			}
+		}
+	}
+
+	backend := agents.BackendID(row.Backend)
+	adapter, _ := s.adapter(backend)
+	return s.buildHistoryPageResponse(projectID, row, incoming, HistoryOptions{
+		Limit:         200,
+		IncludeImages: false,
+	}, adapter, result.Truncated)
+}
+
+func (s *Service) fetchBackendHistory(ctx context.Context, projectID uint, row *database.AgentSession, req agents.ListHistoryRequest) (agents.HistoryResult, error) {
+	backend := agents.BackendID(row.Backend)
+	if !s.capabilities(backend).SessionHistory {
+		return agents.HistoryResult{}, fmt.Errorf("%w: session history", ErrUnsupportedCapability)
+	}
+	adapter, err := s.adapter(backend)
+	if err != nil {
+		return agents.HistoryResult{}, err
+	}
+	reader, ok := adapter.(agents.HistoryReader)
+	if !ok {
+		// A backend that declares the capability but cannot serve it is a
+		// platform misconfiguration, not a client error; it still must not
+		// present as an empty history.
+		return agents.HistoryResult{}, fmt.Errorf("%w: session history", ErrUnsupportedCapability)
+	}
+	// Instance rows are never deleted, so a stopped or failed instance still
+	// carries the working directory the transcript is keyed under.
+	inst, err := s.instances.Get(row.InstanceID)
+	if err != nil {
+		return agents.HistoryResult{}, err
+	}
+	req.Directory = inst.Directory
+	if req.SessionID == "" {
+		req.SessionID = row.NativeSessionID
+	}
+
+	result, err := reader.ListHistory(ctx, req)
+	if err != nil {
+		// A stale cursor is a client/transcript problem, not an instance
+		// problem; rebinding would only repeat the same read.
+		if errors.Is(err, agents.ErrInvalidHistoryCursor) {
+			return agents.HistoryResult{}, err
+		}
+		if newInst, startErr := s.instanceForBackend(ctx, projectID, row.WorktreeID, backend); startErr == nil && newInst.ID != inst.ID {
+			inst = newInst
+			row.InstanceID = inst.ID
+			_ = s.store.UpdateInstanceID(row.ID, inst.ID)
+			req.Directory = inst.Directory
+			result, err = reader.ListHistory(ctx, req)
+		}
+	}
+	if err != nil {
+		if errors.Is(err, agents.ErrInvalidHistoryCursor) {
+			return agents.HistoryResult{}, err
+		}
+		return agents.HistoryResult{}, fmt.Errorf("%w: read session history: %w", ErrBackendFailed, err)
+	}
+	return result, nil
+}
+
+func (s *Service) normalizeBackendHistory(row database.AgentSession, rawEvents []agents.NormalizedEvent) ([]agents.NormalizedEvent, error) {
+	backend := agents.BackendID(row.Backend)
+	events := make([]agents.NormalizedEvent, 0, len(rawEvents))
+	for _, event := range rawEvents {
+		event.InstanceID = row.InstanceID
+		event.SessionID = row.NativeSessionID
+		event.Backend = backend
+		if err := event.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: invalid replayed event: %w", ErrBackendFailed, err)
+		}
+		events = append(events, event)
+	}
+	return events, nil
+}
+
+func (s *Service) buildHistoryPageResponse(projectID uint, row database.AgentSession, events []agents.NormalizedEvent, options HistoryOptions, adapter agents.AgentAdapter, backendTruncated bool) (History, error) {
+	paged, err := agents.PageHistory(events, options.Limit, options.Before)
+	if err != nil {
+		return History{}, err
+	}
+	if options.IncludeImages {
+		s.hydrateInlineHistoryImages(row.ID, paged.Events)
+	} else {
+		s.prepareLazyHistoryImages(projectID, row.ID, paged.Events, adapter)
+	}
 	return History{
-		Events:     events,
-		Truncated:  result.Truncated,
-		HasMore:    result.HasMore,
-		NextCursor: result.NextCursor,
+		Events:     paged.Events,
+		Truncated:  paged.Truncated || backendTruncated,
+		HasMore:    paged.HasMore,
+		NextCursor: paged.NextCursor,
 	}, nil
 }
 
@@ -149,39 +281,6 @@ func (s *Service) HistoryPage(ctx context.Context, projectID uint, sessionID str
 // composer accepts up to 5 MiB per image, so 10 MiB leaves room for a larger
 // attachment stored by the agent without letting one request exhaust memory.
 const maxHistoryImageBytes = 10 << 20
-
-// lazyHistoryImages replaces inline base64 bodies with URLs when the adapter
-// can serve the image later. Adapters without HistoryImageReader keep their
-// inline data: dropping it without a URL would silently lose the image.
-func (s *Service) lazyHistoryImages(projectID uint, sessionID string, events []agents.NormalizedEvent, adapter agents.AgentAdapter) {
-	if _, ok := adapter.(agents.HistoryImageReader); !ok {
-		return
-	}
-	for i := range events {
-		message := events[i].Message
-		if message == nil {
-			continue
-		}
-		for j := range message.Images {
-			image := &message.Images[j]
-			if image.ID == "" || image.Data == "" {
-				continue
-			}
-			// Keep unsupported formats inline: the image endpoint refuses
-			// them, so stripping the body would leave a broken <img>.
-			if !supportedHistoryImageType(image.MediaType) {
-				continue
-			}
-			image.URL = fmt.Sprintf(
-				"/api/projects/%d/sessions/%s/history/images/%s",
-				projectID,
-				url.PathEscape(sessionID),
-				url.PathEscape(image.ID),
-			)
-			image.Data = ""
-		}
-	}
-}
 
 // HistoryImage reads one image from a session's agent-native transcript, for
 // the lazy URL HistoryPage emits when includeImages=false. The image id is
@@ -197,6 +296,9 @@ func (s *Service) HistoryImage(ctx context.Context, projectID uint, sessionID, i
 	}
 	if isCollabRow(row) {
 		return agents.ImageAttachment{}, fmt.Errorf("%w: collaborative session", ErrUnsupportedCapability)
+	}
+	if img, ok := s.readLocalHistoryImage(row.ID, imageID); ok && img.Data != "" {
+		return img, nil
 	}
 	backend := agents.BackendID(row.Backend)
 	if !s.capabilities(backend).SessionHistory {
@@ -308,9 +410,12 @@ func (s *Service) Send(ctx context.Context, projectID uint, sessionID, text, mod
 	s.registerProjectionRow(row)
 	s.projection.Ensure(inst.ID)
 
+	sendToken := s.historyRecorder.BeginUserSend(row, text, attachedImages, s.now())
 	if err := adapter.SendMessage(ctx, ref, agents.SendMessageRequest{Text: text, Model: model, PermissionMode: row.PermissionMode, Images: attachedImages, OnNativeSessionBound: onBound}); err != nil {
+		s.historyRecorder.EndUserSend(row.ID, sendToken, false, row.NativeSessionID)
 		return Session{}, fmt.Errorf("%w: send message: %w", ErrBackendFailed, err)
 	}
+	s.historyRecorder.EndUserSend(row.ID, sendToken, true, row.NativeSessionID)
 	if model != "" {
 		row.Model = model
 	}
@@ -490,6 +595,9 @@ func (s *Service) Close() {
 		s.discardAllPrewarms()
 		if s.projection != nil {
 			s.projection.Close()
+		}
+		if s.historyRecorder != nil {
+			s.historyRecorder.Close()
 		}
 		if s.stopReconcile != nil {
 			close(s.stopReconcile)

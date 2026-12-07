@@ -7,6 +7,12 @@ export const DEFAULT_PLATFORM_COMMANDS: PlatformCommand[] = []
 
 export const DEFAULT_BACKEND_COMMANDS: Record<string, PlatformCommand[]> = {}
 
+export interface SessionCommandCacheAdapter {
+  get: (sessionId: string) => PlatformCommand[] | undefined
+  load: (projectId: number, sessionId: string, force?: boolean) => Promise<PlatformCommand[]>
+  clear?: (sessionId?: string) => void
+}
+
 export class ProviderSlashSource implements DropdownSource {
   readonly id = 'platform-slash'
   readonly trigger = '/' as const
@@ -19,6 +25,7 @@ export class ProviderSlashSource implements DropdownSource {
     private readonly getBackend?: () => string | undefined,
     private readonly getWorktreeId?: () => number | undefined,
     private readonly getPrewarmCommands?: () => PlatformCommand[] | undefined,
+    private readonly externalSessionCache?: SessionCommandCacheAdapter,
   ) {}
 
   match(text: string, cursor: number): TriggerMatch | null {
@@ -50,17 +57,32 @@ export class ProviderSlashSource implements DropdownSource {
     let commands: PlatformCommand[] | undefined
 
     if (projectId && sessionId) {
-      const cacheKey = `${projectId}:${sessionId}`
-      commands = this.cache.get(cacheKey)
+      if (this.externalSessionCache) {
+        commands = this.externalSessionCache.get(sessionId)
+        if (!commands || commands.length === 0) {
+          try {
+            const loaded = await this.externalSessionCache.load(projectId, sessionId)
+            if (signal.aborted) return []
+            commands = loaded || []
+          } catch {
+            commands = []
+          }
+        }
+      } else {
+        const cacheKey = `${projectId}:${sessionId}`
+        commands = this.cache.get(cacheKey)
 
-      if (!commands) {
-        try {
-          const resp = await listSessionCommands(projectId, sessionId)
-          if (signal.aborted) return []
-          commands = resp.commands || []
-          this.cache.set(cacheKey, commands)
-        } catch {
-          commands = []
+        if (!commands || commands.length === 0) {
+          try {
+            const resp = await listSessionCommands(projectId, sessionId)
+            if (signal.aborted) return []
+            commands = resp.commands || []
+            if (commands.length > 0) {
+              this.cache.set(cacheKey, commands)
+            }
+          } catch {
+            commands = []
+          }
         }
       }
     } else if (projectId) {
@@ -127,7 +149,7 @@ export class ProviderSlashSource implements DropdownSource {
 
     let list: PlatformCommand[] | undefined
     if (projectId && sessionId) {
-      list = this.cache.get(`${projectId}:${sessionId}`)
+      list = this.externalSessionCache?.get(sessionId) ?? this.cache.get(`${projectId}:${sessionId}`)
     } else if (projectId) {
       list = this.getPrewarmCommands?.() ?? this.cache.get(`project:${projectId}:${backend}:${worktreeId ?? 0}`)
     }
@@ -139,6 +161,7 @@ export class ProviderSlashSource implements DropdownSource {
   }
 
   clearCache(sessionId?: string): void {
+    this.externalSessionCache?.clear?.(sessionId)
     if (sessionId) {
       for (const key of this.cache.keys()) {
         if (key.endsWith(`:${sessionId}`)) {

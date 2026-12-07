@@ -168,3 +168,60 @@ func TestEventNormalizer_SessionInfoAndCustomHook(t *testing.T) {
 func acpTitlePatch(v string) acpsdk.Patch[string] {
 	return acpsdk.PatchSet(v)
 }
+
+func TestReplayCollectorReconstructsTurns(t *testing.T) {
+	base := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	collector := NewReplayCollector(agents.BackendAgy, "inst-1", "ses-replay", func() time.Time { return base })
+
+	collector.Collect(acpsdk.UpdateUserMessageText("请查 "))
+	collector.Collect(acpsdk.UpdateUserMessageText("go.mod"))
+	collector.Collect(acpsdk.UpdateAgentThoughtText("准备读"))
+	collector.Collect(acpsdk.UpdateAgentThoughtText("取文件"))
+	collector.Collect(acpsdk.UpdateAgentMessageText("我先看看"))
+	collector.Collect(acpsdk.SessionUpdate{
+		ToolCall: &acpsdk.SessionUpdateToolCall{
+			ToolCallId: "tc-1",
+			Title:      "read_file",
+			RawInput:   json.RawMessage(`{"path":"go.mod"}`),
+		},
+	})
+	collector.Collect(acpsdk.SessionUpdate{
+		ToolCallUpdate: &acpsdk.SessionToolCallUpdate{
+			ToolCallId: "tc-1",
+			Status:     acpsdk.PatchSet(acpsdk.ToolCallStatusCompleted),
+			RawOutput:  acpsdk.PatchSet(json.RawMessage(`"module devplatform"`)),
+		},
+	})
+	collector.Collect(acpsdk.UpdateAgentMessageText("模块名是 devplatform。"))
+
+	events := collector.Finish()
+	if len(events) != 6 {
+		t.Fatalf("Finish emitted %d events, want 6: %+v", len(events), events)
+	}
+	for i, ev := range events {
+		if !ev.Replayed {
+			t.Errorf("events[%d].Replayed = false, want true", i)
+		}
+		if i > 0 && !events[i].Timestamp.After(events[i-1].Timestamp) {
+			t.Errorf("events[%d].Timestamp = %v not after previous %v", i, events[i].Timestamp, events[i-1].Timestamp)
+		}
+	}
+	if events[0].Message.Role != "user" || events[0].Message.Text != "请查 go.mod" {
+		t.Errorf("events[0] = %+v", events[0].Message)
+	}
+	if events[1].Thinking == nil || events[1].Thinking.Text != "准备读取文件" {
+		t.Errorf("events[1] = %+v", events[1])
+	}
+	if events[2].Message.Role != "assistant" || events[2].Message.Text != "我先看看" {
+		t.Errorf("events[2] = %+v", events[2].Message)
+	}
+	if events[3].ToolCall == nil || events[3].ToolCall.Name != "read_file" {
+		t.Errorf("events[3] = %+v", events[3])
+	}
+	if events[4].ToolResult == nil || events[4].ToolResult.Output != `"module devplatform"` {
+		t.Errorf("events[4] = %+v", events[4])
+	}
+	if events[5].Message.Role != "assistant" || events[5].Message.Text != "模块名是 devplatform。" {
+		t.Errorf("events[5] = %+v", events[5].Message)
+	}
+}

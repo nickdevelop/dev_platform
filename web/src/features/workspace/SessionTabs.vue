@@ -57,6 +57,8 @@ const emit = defineEmits<{
   closeOthers: [tab: OpenTab]
   closeAll: []
   newTab: []
+  refreshTab: [tab: OpenTab]
+  reloadTab: [tab: OpenTab]
 }>()
 
 function label(tab: OpenTab): string {
@@ -149,6 +151,18 @@ function closeMenu() {
 function onMenuPin() {
   const tab = menuTab.value
   if (tab) emit('togglePin', tab)
+  closeMenu()
+}
+
+function onMenuRefresh() {
+  const tab = menuTab.value
+  if (tab && tab.kind === 'session') emit('refreshTab', tab)
+  closeMenu()
+}
+
+function onMenuReload() {
+  const tab = menuTab.value
+  if (tab && tab.kind === 'session') emit('reloadTab', tab)
   closeMenu()
 }
 
@@ -301,6 +315,15 @@ onBeforeUnmount(() => {
       role="menu"
       :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
     >
+      <template v-if="menuTab && menuTab.kind === 'session'">
+        <button type="button" role="menuitem" data-test="menu-refresh-session" @click="onMenuRefresh">
+          刷新会话
+        </button>
+        <button type="button" role="menuitem" data-test="menu-reload-session" @click="onMenuReload">
+          重新加载
+        </button>
+        <div class="tab-menu-divider" role="separator"></div>
+      </template>
       <button type="button" role="menuitem" data-test="menu-toggle-pin" @click="onMenuPin">
         {{ menuTab && isPinned(menuTab) ? '取消固定' : '固定标签页' }}
       </button>
@@ -405,5 +428,11 @@ onBeforeUnmount(() => {
   color: var(--color-text-muted);
   cursor: default;
   opacity: 0.5;
+}
+
+.tab-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--color-border);
 }
 </style>

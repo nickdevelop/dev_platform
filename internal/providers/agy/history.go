@@ -43,13 +43,18 @@ type TranscriptToolCall struct {
 	Args json.RawMessage `json:"args"`
 }
 
-// ListHistory reads and normalizes the prior events of an agy session.
+// ListHistory reads and normalizes the prior events of an agy session, routing
+// to ACP session/load replay when configured or agy's local transcript.jsonl by default.
 func (a *Adapter) ListHistory(ctx context.Context, request agents.ListHistoryRequest) (agents.HistoryResult, error) {
 	if err := ctx.Err(); err != nil {
 		return agents.HistoryResult{}, err
 	}
 	if err := request.Validate(); err != nil {
 		return agents.HistoryResult{}, err
+	}
+
+	if a.historyMode != nil && strings.EqualFold(strings.TrimSpace(a.historyMode()), HistoryModeACP) {
+		return a.Adapter.ListHistory(ctx, request)
 	}
 
 	transcriptPath := a.resolveTranscriptPath(request.SessionID)

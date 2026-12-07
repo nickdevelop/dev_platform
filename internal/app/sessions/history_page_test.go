@@ -22,34 +22,55 @@ func historyPageSession(t *testing.T) (*testEnv, Session) {
 	return env, createNativeSession(t, env, "native-page")
 }
 
-func TestHistoryPagePassesPagingOptions(t *testing.T) {
+func TestHistoryPageInitializesOnceAndPagesFromDB(t *testing.T) {
 	env, session := historyPageSession(t)
+	observed := time.Now().UTC()
 
 	env.fake.mu.Lock()
 	env.fake.historyResult = agents.HistoryResult{
-		Events:     historyEvents(time.Now().UTC(), "older"),
-		HasMore:    true,
-		NextCursor: "12",
+		Events: []agents.NormalizedEvent{
+			{Type: agents.EventMessage, Timestamp: observed, Replayed: true, Message: &agents.MessagePayload{Role: "user", Text: "q1", Final: true}},
+			{Type: agents.EventMessage, Timestamp: observed.Add(time.Second), Replayed: true, Message: &agents.MessagePayload{Role: "assistant", Text: "a1", Final: true}},
+			{Type: agents.EventMessage, Timestamp: observed.Add(2 * time.Second), Replayed: true, Message: &agents.MessagePayload{Role: "user", Text: "q2", Final: true}},
+			{Type: agents.EventMessage, Timestamp: observed.Add(3 * time.Second), Replayed: true, Message: &agents.MessagePayload{Role: "assistant", Text: "a2", Final: true}},
+		},
 	}
 	env.fake.mu.Unlock()
 
-	history, err := env.svc.HistoryPage(context.Background(), env.projectID, session.ID, HistoryOptions{
-		Limit:         200,
-		Before:        "34",
+	page1, err := env.svc.HistoryPage(context.Background(), env.projectID, session.ID, HistoryOptions{
+		Limit:         2,
 		IncludeImages: false,
 	})
 	if err != nil {
-		t.Fatalf("HistoryPage: %v", err)
+		t.Fatalf("HistoryPage page1: %v", err)
 	}
-	if !history.HasMore || history.NextCursor != "12" {
-		t.Fatalf("HasMore/NextCursor = %v/%q, want true/12", history.HasMore, history.NextCursor)
+	if len(page1.Events) != 2 || !page1.HasMore || page1.NextCursor == "" {
+		t.Fatalf("page1 = %+v, want 2 events with HasMore and NextCursor", page1)
+	}
+	if page1.Events[0].Message.Text != "q2" || page1.Events[1].Message.Text != "a2" {
+		t.Fatalf("page1 texts = [%s, %s], want [q2, a2]", page1.Events[0].Message.Text, page1.Events[1].Message.Text)
+	}
+
+	// Second page must come from DB without calling adapter.ListHistory again.
+	page2, err := env.svc.HistoryPage(context.Background(), env.projectID, session.ID, HistoryOptions{
+		Limit:         2,
+		Before:        page1.NextCursor,
+		IncludeImages: false,
+	})
+	if err != nil {
+		t.Fatalf("HistoryPage page2: %v", err)
+	}
+	if len(page2.Events) != 2 || page2.HasMore {
+		t.Fatalf("page2 = %+v, want 2 events and HasMore=false", page2)
+	}
+	if page2.Events[0].Message.Text != "q1" || page2.Events[1].Message.Text != "a1" {
+		t.Fatalf("page2 texts = [%s, %s], want [q1, a1]", page2.Events[0].Message.Text, page2.Events[1].Message.Text)
 	}
 
 	env.fake.mu.Lock()
 	defer env.fake.mu.Unlock()
-	request := env.fake.historyReqs[len(env.fake.historyReqs)-1]
-	if request.Limit != 200 || request.Before != "34" {
-		t.Errorf("adapter request = %+v, want limit=200 before=34", request)
+	if len(env.fake.historyReqs) != 1 {
+		t.Errorf("adapter saw %d ListHistory calls, want exactly 1 (DB-first after init)", len(env.fake.historyReqs))
 	}
 }
 
@@ -66,18 +87,22 @@ func TestHistoryHandlerParsesPagingQuery(t *testing.T) {
 	env, session := historyPageSession(t)
 	router := gin.New()
 	env.svc.RegisterRoutes(router)
+	observed := time.Now().UTC()
 
 	env.fake.mu.Lock()
 	env.fake.historyResult = agents.HistoryResult{
-		Events:     historyEvents(time.Now().UTC(), "page"),
-		HasMore:    true,
-		NextCursor: "40",
+		Events: []agents.NormalizedEvent{
+			{Type: agents.EventMessage, Timestamp: observed, Replayed: true, Message: &agents.MessagePayload{Role: "user", Text: "q1", Final: true}},
+			{Type: agents.EventMessage, Timestamp: observed.Add(time.Second), Replayed: true, Message: &agents.MessagePayload{Role: "assistant", Text: "a1", Final: true}},
+			{Type: agents.EventMessage, Timestamp: observed.Add(2 * time.Second), Replayed: true, Message: &agents.MessagePayload{Role: "user", Text: "q2", Final: true}},
+			{Type: agents.EventMessage, Timestamp: observed.Add(3 * time.Second), Replayed: true, Message: &agents.MessagePayload{Role: "assistant", Text: "a2", Final: true}},
+		},
 	}
 	env.fake.mu.Unlock()
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf(
-		"/projects/%d/sessions/%s/history?limit=200&before=60&includeImages=false",
+		"/projects/%d/sessions/%s/history?limit=2&includeImages=false",
 		env.projectID, session.ID,
 	), nil)
 	router.ServeHTTP(rec, req)
@@ -94,15 +119,28 @@ func TestHistoryHandlerParsesPagingQuery(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(payload.Events) != 1 || !payload.HasMore || payload.NextCursor != "40" {
-		t.Fatalf("payload = %+v, want one event with hasMore and cursor 40", payload)
+	if len(payload.Events) != 2 || !payload.HasMore || payload.NextCursor != "2" {
+		t.Fatalf("payload = %+v, want 2 events with hasMore and nextCursor=2", payload)
 	}
 
-	env.fake.mu.Lock()
-	defer env.fake.mu.Unlock()
-	request := env.fake.historyReqs[len(env.fake.historyReqs)-1]
-	if request.Limit != 200 || request.Before != "60" {
-		t.Errorf("adapter request = %+v, want limit=200 before=60", request)
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodGet, fmt.Sprintf(
+		"/projects/%d/sessions/%s/history?limit=2&before=%s&includeImages=false",
+		env.projectID, session.ID, payload.NextCursor,
+	), nil)
+	router.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("page2 status = %d, body = %s", rec2.Code, rec2.Body.String())
+	}
+	var payload2 struct {
+		Events  []agents.NormalizedEvent `json:"events"`
+		HasMore bool                     `json:"hasMore"`
+	}
+	if err := json.Unmarshal(rec2.Body.Bytes(), &payload2); err != nil {
+		t.Fatalf("decode page2: %v", err)
+	}
+	if len(payload2.Events) != 2 || payload2.HasMore {
+		t.Fatalf("payload2 = %+v, want 2 older events with hasMore=false", payload2)
 	}
 }
 

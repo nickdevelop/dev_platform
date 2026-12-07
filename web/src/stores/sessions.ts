@@ -15,6 +15,8 @@ import {
   getSessionHistory,
   interruptProjectSession,
   listProjectSessions,
+  listSessionCommands,
+  reloadProjectSessionHistory,
   sendProjectSessionMessage,
   stopProjectSession,
   type AgentSession,
@@ -27,6 +29,7 @@ import {
   type MessagePayload,
   type MessageUsage,
   type NormalizedEvent,
+  type PlatformCommand,
   type SendMessageBody,
   type SessionHistory,
   type ThinkingPayload,
@@ -188,6 +191,8 @@ export const useSessionsStore = defineStore('sessions', {
     // (opencode step finish). It overrides message anchors because it arrives
     // after the turn's messages. Cleared with the session.
     lifecycleUsage: {} as Record<string, MessageUsage>,
+    // Per-session cached slash commands; fetched from backend only when empty.
+    commandsBySession: {} as Record<string, PlatformCommand[]>,
     // Dynamic context limits per session, reported by the backend (e.g. from
     // projections or context events). Cleared with the session.
     sessionContextLimits: {} as Record<string, number>,
@@ -439,6 +444,7 @@ export const useSessionsStore = defineStore('sessions', {
       delete this.autoModels[sessionId]
       delete this.creationModels[sessionId]
       delete this.lifecycleUsage[sessionId]
+      delete this.commandsBySession[sessionId]
       delete this.sessionContextLimits[sessionId]
       delete this.sessionTurns[sessionId]
       delete this.turnProgress[sessionId]
@@ -512,6 +518,7 @@ export const useSessionsStore = defineStore('sessions', {
       delete this.historyOlderLoading[sessionId]
       delete this.historyOlderError[sessionId]
       delete this.lifecycleUsage[sessionId]
+      delete this.commandsBySession[sessionId]
       delete this.turnProgress[sessionId]
       delete this.turnChangesBySession[sessionId]
       delete this.latestTurnIds[sessionId]
@@ -635,6 +642,109 @@ export const useSessionsStore = defineStore('sessions', {
       await this.continueSession(projectId, sessionId)
       await this.loadHistory(projectId, sessionId)
       this.activateSession(projectId, sessionId)
+    },
+
+    getSessionCommandsCache(sessionId: string): PlatformCommand[] | undefined {
+      return this.commandsBySession[sessionId]
+    },
+
+    setSessionCommandsCache(sessionId: string, commands: PlatformCommand[]) {
+      if (!sessionId) return
+      if (commands.length > 0) {
+        this.commandsBySession[sessionId] = [...commands]
+      } else {
+        delete this.commandsBySession[sessionId]
+      }
+    },
+
+    clearSessionCommandsCache(sessionId?: string) {
+      if (sessionId) {
+        delete this.commandsBySession[sessionId]
+      } else {
+        this.commandsBySession = {}
+      }
+    },
+
+    async loadSessionCommandsCached(
+      projectId: number,
+      sessionId: string,
+      force = false,
+    ): Promise<PlatformCommand[]> {
+      if (!projectId || !sessionId) return []
+      const cached = this.commandsBySession[sessionId]
+      if (!force && cached && cached.length > 0) {
+        return cached
+      }
+      const resp = await listSessionCommands(projectId, sessionId)
+      const commands = resp.commands || []
+      if (commands.length > 0) {
+        this.commandsBySession[sessionId] = commands
+      } else {
+        delete this.commandsBySession[sessionId]
+      }
+      return commands
+    },
+
+    // refreshSessionTab refreshes the active session state and re-reads DB
+    // history cleanly without forcing an external agent history reload.
+    async refreshSessionTab(projectId: number, sessionId: string): Promise<boolean> {
+      try {
+        await this.unsubscribe(sessionId)
+        this.messages[sessionId] = []
+        this.historyLoaded[sessionId] = false
+        this.historyError[sessionId] = ''
+        this.historyTailGuard[sessionId] = false
+        this.historyCursor[sessionId] = ''
+        this.historyHasMore[sessionId] = false
+        this.historyOlderError[sessionId] = ''
+        this.historyOlderLoading[sessionId] = false
+        forgetResumePosition(sessionId)
+        if (!this.commandsBySession[sessionId]?.length) {
+          delete this.commandsBySession[sessionId]
+        }
+        await Promise.all([
+          this.refreshSessions(projectId),
+          this.openSession(projectId, sessionId),
+        ])
+        return !this.historyError[sessionId]
+      } catch (error) {
+        if (error instanceof UnauthorizedError) return false
+        this.error = describeApiError(error)
+        return false
+      }
+    },
+
+    // reloadSessionFromAgent explicitly queries the backing agent to
+    // incrementally update DB session history and refreshes live commands/view.
+    async reloadSessionFromAgent(projectId: number, sessionId: string): Promise<boolean> {
+      try {
+        const wasStreaming = hasOpenStream(sessionId)
+        if (wasStreaming) {
+          await this.unsubscribe(sessionId)
+        }
+        const history = await reloadProjectSessionHistory(projectId, sessionId)
+        const entries = historyEntriesFromEvents(sessionId, history.events)
+        delete this.echoPending[sessionId]
+        this.messages[sessionId] = entries
+        this.historyTailGuard[sessionId] = history.events.length > 0
+        this.historyTruncated[sessionId] = history.truncated
+        this.historyCursor[sessionId] = history.nextCursor ?? ''
+        this.historyHasMore[sessionId] = history.hasMore === true
+        this.historyError[sessionId] = ''
+        this.historyOlderError[sessionId] = ''
+        this.historyOlderLoading[sessionId] = false
+        this.historyLoaded[sessionId] = true
+        forgetResumePosition(sessionId)
+        this.clearSessionCommandsCache(sessionId)
+        void this.refreshSessions(projectId)
+        void this.loadSessionCommandsCached(projectId, sessionId, true).catch(() => undefined)
+        await this.activateSession(projectId, sessionId)
+        return true
+      } catch (error) {
+        if (error instanceof UnauthorizedError) return false
+        this.error = describeApiError(error)
+        return false
+      }
     },
 
     appendMessage(

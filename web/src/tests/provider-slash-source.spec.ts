@@ -132,4 +132,38 @@ describe('ProviderSlashSource', () => {
     expect(items.length).toBe(1)
     expect(items[0].label).toBe('/boost')
   })
+
+  it('re-fetches when cached session commands are empty and skips caching on error', async () => {
+    const freshSource = new ProviderSlashSource(
+      () => 99,
+      () => 'ses-retry',
+    )
+    const apiSpy = vi
+      .spyOn(sessionsApi, 'listSessionCommands')
+      .mockRejectedValueOnce(new Error('temporary disconnect'))
+      .mockResolvedValueOnce({ commands: [] })
+      .mockResolvedValueOnce({
+        commands: [{ name: 'review', description: 'Code review', category: 'action' }],
+      })
+
+    const ac = new AbortController()
+    // 1. Error response must not poison cache.
+    const r1 = await freshSource.load({ trigger: '/', query: '', start: 0, end: 1, atLineStart: true }, ac.signal)
+    expect(r1).toEqual([])
+    expect(apiSpy).toHaveBeenCalledTimes(1)
+
+    // 2. Empty array response still re-fetches on next trigger.
+    const r2 = await freshSource.load({ trigger: '/', query: '', start: 0, end: 1, atLineStart: true }, ac.signal)
+    expect(r2).toEqual([])
+    expect(apiSpy).toHaveBeenCalledTimes(2)
+
+    // 3. Real commands arrive -> returned & cached; subsequent load uses cache.
+    const r3 = await freshSource.load({ trigger: '/', query: '', start: 0, end: 1, atLineStart: true }, ac.signal)
+    expect(r3.map((i) => i.label)).toEqual(['/review'])
+    expect(apiSpy).toHaveBeenCalledTimes(3)
+
+    const r4 = await freshSource.load({ trigger: '/', query: 'rev', start: 0, end: 4, atLineStart: true }, ac.signal)
+    expect(r4.map((i) => i.label)).toEqual(['/review'])
+    expect(apiSpy).toHaveBeenCalledTimes(3)
+  })
 })

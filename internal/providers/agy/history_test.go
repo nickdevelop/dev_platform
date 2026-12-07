@@ -1,6 +1,7 @@
 package agy
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -159,5 +160,73 @@ func TestParseTranscriptFile_StampsReplayWithTranscriptTime(t *testing.T) {
 	}
 	if !second[len(second)-1].Timestamp.Equal(last.Timestamp) {
 		t.Errorf("re-read TurnEnded timestamp = %v, want the stable %v: reading is not activity", second[len(second)-1].Timestamp, last.Timestamp)
+	}
+}
+
+func TestListHistoryRoutesBetweenAgyAndACP(t *testing.T) {
+	sessionDir := t.TempDir()
+	sessionID := "ses-route"
+	logDir := filepath.Join(sessionDir, sessionID, ".system_generated", "logs")
+	if err := os.MkdirAll(logDir, 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	content := `{"step_index":0,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-12-07T08:00:00Z","content":"FROM_JSONL"}` + "\n"
+	if err := os.WriteFile(filepath.Join(logDir, "transcript.jsonl"), []byte(content), 0644); err != nil {
+		t.Fatalf("write jsonl: %v", err)
+	}
+
+	fakeExe := filepath.Join(t.TempDir(), "fake-agy")
+	script := `#!/bin/sh
+python3 -c '
+import sys, json
+for line in sys.stdin:
+    req = json.loads(line)
+    m = req.get("method")
+    rid = req.get("id")
+    if m == "initialize":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1,"authMethods":[],"agentCapabilities":{"loadSession":True,"sessionCapabilities":{"close":{}}}}}), flush=True)
+    elif m == "session/load":
+        sid = req["params"]["sessionId"]
+        print(json.dumps({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":sid,"update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"FROM_ACP"}}}}), flush=True)
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
+    elif m == "session/close":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
+'
+`
+	if err := os.WriteFile(fakeExe, []byte(script), 0755); err != nil {
+		t.Fatalf("write fake exe: %v", err)
+	}
+
+	mode := HistoryModeAgy
+	adapter := New(Options{
+		Executable:  fakeExe,
+		SessionDir:  sessionDir,
+		WorkDir:     t.TempDir(),
+		HistoryMode: func() string { return mode },
+	})
+	defer adapter.Close(context.Background())
+
+	dir := t.TempDir()
+	resAgy, err := adapter.ListHistory(context.Background(), agents.ListHistoryRequest{Directory: dir, SessionID: sessionID})
+	if err != nil {
+		t.Fatalf("ListHistory (agy): %v", err)
+	}
+	foundJSONL := false
+	for _, ev := range resAgy.Events {
+		if ev.Type == agents.EventMessage && ev.Message != nil && ev.Message.Text == "FROM_JSONL" {
+			foundJSONL = true
+		}
+	}
+	if !foundJSONL {
+		t.Fatalf("agy mode returned %+v, want message FROM_JSONL", resAgy.Events)
+	}
+
+	mode = HistoryModeACP
+	resACP, err := adapter.ListHistory(context.Background(), agents.ListHistoryRequest{Directory: dir, SessionID: sessionID})
+	if err != nil {
+		t.Fatalf("ListHistory (acp): %v", err)
+	}
+	if len(resACP.Events) != 1 || resACP.Events[0].Message.Text != "FROM_ACP" {
+		t.Fatalf("acp mode returned %+v, want FROM_ACP", resACP.Events)
 	}
 }

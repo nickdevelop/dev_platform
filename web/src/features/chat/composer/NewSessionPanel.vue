@@ -839,6 +839,7 @@ async function createSession() {
     modelOk.value &&
     selectedModel.value !== ''
   const draftToPromote = prewarmDraftId.value
+  const promotedCommands = prewarmCommands.value ? [...prewarmCommands.value] : undefined
   const created = await sessions.createSession(
     targetProjectId,
     {
@@ -860,6 +861,10 @@ async function createSession() {
     if (draftToPromote && prewarmDraftId.value === draftToPromote) {
       prewarmDraftId.value = ''
       prewarmProjectId.value = null
+      prewarmCommands.value = undefined
+    }
+    if (draftToPromote && promotedCommands && promotedCommands.length > 0) {
+      sessions.setSessionCommandsCache(created.id, promotedCommands)
     }
     draftsStore.clearNewSessionDraft(targetProjectId)
     resetComposer()

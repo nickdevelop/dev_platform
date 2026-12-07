@@ -315,3 +315,42 @@ func TestAgentHandlerSetMaxTurnSteps(t *testing.T) {
 	}
 }
 
+func TestAgentHandlerSetHistoryMode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	catalog, err := agents.NewCatalog(agents.BackendDescriptor{
+		ID:           agents.BackendAgy,
+		Label:        "Antigravity",
+		Binary:       "agy",
+		HistoryModes: []string{"agy", "acp"},
+	})
+	if err != nil {
+		t.Fatalf("NewCatalog: %v", err)
+	}
+	svc := NewService(openTestDB(t), catalog)
+	router := gin.New()
+	svc.RegisterRoutes(router.Group("/api"))
+
+	res := agentReq(t, router, http.MethodPut, "/api/agents/agy/history-mode", `{"mode":"acp"}`)
+	if res.Code != http.StatusOK {
+		t.Fatalf("put history-mode status = %d, body %s", res.Code, res.Body.String())
+	}
+	var dto struct {
+		HistoryMode  string   `json:"historyMode"`
+		HistoryModes []string `json:"historyModes"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &dto); err != nil {
+		t.Fatalf("decode res: %v", err)
+	}
+	if dto.HistoryMode != "acp" || len(dto.HistoryModes) != 2 {
+		t.Fatalf("dto = %+v, want historyMode=acp and historyModes=[agy acp]", dto)
+	}
+	if got := svc.AgentHistoryMode(agents.BackendAgy); got != "acp" {
+		t.Errorf("AgentHistoryMode = %q, want acp", got)
+	}
+
+	bad := agentReq(t, router, http.MethodPut, "/api/agents/agy/history-mode", `{"mode":"bogus"}`)
+	if bad.Code != http.StatusBadRequest {
+		t.Errorf("invalid history mode status = %d, want 400", bad.Code)
+	}
+}
+

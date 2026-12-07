@@ -283,6 +283,17 @@ export function getSessionHistory(
   )
 }
 
+// POST /api/projects/{id}/sessions/{sessionId}/history/reload
+export function reloadProjectSessionHistory(
+  projectId: number,
+  sessionId: string,
+): Promise<SessionHistory> {
+  return mutate<SessionHistory>(
+    'POST',
+    `/projects/${projectId}/sessions/${encodeURIComponent(sessionId)}/history/reload`,
+  )
+}
+
 // POST /api/projects/{id}/sessions/{sessionId}/continue
 export function continueProjectSession(
   projectId: number,

@@ -673,4 +673,34 @@ describe('AgentSettings service block', () => {
 
     expect(calls.filter((c) => c.method === 'GET' && c.path === '/agent-backends/pi/usage')).toHaveLength(2)
   })
+
+  it('renders history reading mode selector for agy and persists changes', async () => {
+    const calls = stubFetch({
+      'GET /agents': {
+        agents: [
+          {
+            backend: 'agy',
+            enabled: true,
+            path: '/usr/bin/agy',
+            pathSource: 'auto',
+            available: true,
+            historyMode: 'agy',
+            historyModes: ['agy', 'acp'],
+          },
+        ],
+      },
+    })
+
+    const wrapper = await mountView('agy')
+    const select = wrapper.find('[data-agent-history-mode="agy"]')
+    expect(select.exists()).toBe(true)
+
+    const comp = wrapper.findComponent({ name: 'ElSelect' })
+    expect(comp.exists()).toBe(true)
+    await comp.vm.$emit('change', 'acp')
+    await flushPromises()
+
+    const put = calls.find((c) => c.method === 'PUT' && c.path === '/agents/agy/history-mode')
+    expect(put?.body).toEqual({ mode: 'acp' })
+  })
 })

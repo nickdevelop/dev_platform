@@ -363,6 +363,13 @@ func (p *TurnProjection) applyEvent(instanceID string, ev agents.NormalizedEvent
 		return
 	}
 
+	p.mu.Lock()
+	stateMeta := state.meta
+	p.mu.Unlock()
+	if p.service != nil && p.service.historyRecorder != nil {
+		p.service.historyRecorder.RecordEvent(stateMeta, ev)
+	}
+
 	now := ev.Timestamp
 	if now.IsZero() {
 		now = time.Now().UTC()

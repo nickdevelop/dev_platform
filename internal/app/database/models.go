@@ -76,11 +76,11 @@ type AgentInstance struct {
 }
 
 // AgentSession is the platform's index entry for one agent-native session. It
-// stores only the mapping the platform owns — its own id, the owning project,
+// stores the mapping the platform owns — its own id, the owning project,
 // backend and the agent-native session id — plus the instance currently or
-// last hosting it, a display title and a platform status. The conversation
-// transcript itself stays in the agent; the platform never persists
-// agent-native history.
+// last hosting it, a display title and a platform status. Normalized transcript
+// events are persisted separately in AgentSessionMessage so historical views
+// remain readable even when the underlying agent backend is unavailable.
 //
 // Uniqueness is scoped to (project_id, backend, native_session_id): a native
 // session belongs to its project and backend directly, while the instance is
@@ -112,6 +112,23 @@ type AgentSession struct {
 // TableName pins the session index table name (GORM would otherwise pluralize
 // AgentSession to agent_sessions already; pinning keeps it explicit).
 func (AgentSession) TableName() string { return "agent_sessions" }
+
+// AgentSessionMessage persists one settled NormalizedEvent belonging to a
+// platform AgentSession across any backend. Seq orders events strictly within
+// the session so paginated reads and incremental reloads preserve exact order.
+// Table: agent_session_messages.
+type AgentSessionMessage struct {
+	ID        uint   `gorm:"primaryKey;column:id"`
+	SessionID string `gorm:"column:session_id;not null;uniqueIndex:idx_agent_session_msg_order,priority:1"`
+	Seq       int    `gorm:"column:seq;not null;uniqueIndex:idx_agent_session_msg_order,priority:2"`
+	EventType string `gorm:"column:event_type;size:32;not null;index"`
+	Role      string `gorm:"column:role;size:32;not null;default:''"`
+	Payload   string `gorm:"column:payload;not null"`
+	CreatedAt time.Time
+}
+
+// TableName pins the session message table name.
+func (AgentSessionMessage) TableName() string { return "agent_session_messages" }
 
 // BuiltinAgentSession records one platform-persisted transcript session of the
 // embedded agent backend (OwnsSessionData). Unlike the session index, this row

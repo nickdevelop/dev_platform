@@ -75,6 +75,11 @@ type BackendDescriptor struct {
 	// builtin's "confirm" and "auto"). Empty means the backend has no
 	// permission mode control.
 	PermissionModes []string
+	// HistoryModes lists the history reading strategies a backend supports
+	// when initializing or explicitly reloading persisted session history
+	// (for example agy's "agy" local transcript vs "acp" protocol session/load).
+	// Empty means the backend has a single history strategy.
+	HistoryModes []string
 	// Tone is an optional visual tone preference for backend tags in the UI
 	// (such as "info", "warning", "primary", or "neutral"). It is the fallback
 	// when Color is empty.

@@ -223,6 +223,21 @@ async function onPermissionModeChange(backend: string, mode: string) {
   }
 }
 
+async function onHistoryModeChange(backend: string, mode: string) {
+  try {
+    await settings.setAgentHistoryMode(backend, mode)
+    void settings.loadAgents()
+  } catch {
+    // The select falls back to the persisted value on the next reload.
+  }
+}
+
+function historyModeLabel(mode: string): string {
+  if (mode === 'acp') return 'acp session/load（协议回放）'
+  if (mode === 'agy') return 'agy（本地 transcript.jsonl）'
+  return mode
+}
+
 function serviceFor(backend: string): AgentServiceStatus | null {
   return agents.services[backend] ?? null
 }
@@ -628,6 +643,31 @@ async function askStop(backend: string) {
               </el-select>
             </label>
             <span class="text-platform-text-muted text-2xs">自下一轮对话开始生效</span>
+          </div>
+
+          <!-- History source mode (backends with selectable history readers) -->
+          <div
+            v-if="agent.historyModes && agent.historyModes.length > 1"
+            class="history-mode-row flex items-center gap-3 text-xs text-platform-text-muted py-1 border-t border-platform-border/40"
+          >
+            <label class="inline-flex items-center gap-2">
+              <span class="font-medium text-platform-text">历史读取方式:</span>
+              <el-select
+                size="small"
+                class="agent-history-mode-select"
+                :data-agent-history-mode="agent.backend"
+                :model-value="agent.historyMode || agent.historyModes[0]"
+                @change="(mode: string) => onHistoryModeChange(agent.backend, mode)"
+              >
+                <el-option
+                  v-for="mode in agent.historyModes"
+                  :key="mode"
+                  :label="historyModeLabel(mode)"
+                  :value="mode"
+                />
+              </el-select>
+            </label>
+            <span class="text-platform-text-muted text-2xs">仅在数据库首次初始化或“重新加载”会话时生效</span>
           </div>
 
           <!-- Idle Timeout Settings (specifically for dsh / deepseek or backends with idle reclamation) -->

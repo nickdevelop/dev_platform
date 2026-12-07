@@ -174,6 +174,8 @@ func (s *Service) Delete(projectID uint, sessionID string) error {
 	// re-index of the same native session starts from a clean state.
 	s.turnTracker.Forget(agents.BackendID(row.Backend), row.NativeSessionID)
 	s.projection.ForgetSession(row.ID)
+	s.historyRecorder.ForgetSession(row.ID)
+	s.deleteSessionHistoryImages(row.ID)
 	return nil
 }
 
@@ -543,15 +545,26 @@ func (s *Service) CreateWithOptions(ctx context.Context, opts CreateOptions) (Cr
 		return nil
 	}
 	if message != "" || len(opts.Images) > 0 {
+		sendToken := s.historyRecorder.BeginUserSend(database.AgentSession{
+			ID:              row.ID,
+			ProjectID:       row.ProjectID,
+			WorktreeID:      row.WorktreeID,
+			InstanceID:      row.InstanceID,
+			Backend:         string(row.Backend),
+			NativeSessionID: row.NativeSessionID,
+		}, message, opts.Images, s.now())
 		if err := adapter.SendMessage(ctx, *ref, agents.SendMessageRequest{
 			Text:                 message,
 			Images:               opts.Images,
 			PermissionMode:       strings.TrimSpace(opts.PermissionMode),
 			OnNativeSessionBound: onBound,
 		}); err != nil {
+			s.historyRecorder.EndUserSend(row.ID, sendToken, false, outcome.Session.NativeSessionID)
 			// The session stays; the workbench pre-fills the composer and
 			// reports the failure so the user can send again.
 			outcome.MessageError = "agent_operation_failed"
+		} else {
+			s.historyRecorder.EndUserSend(row.ID, sendToken, true, outcome.Session.NativeSessionID)
 		}
 	}
 	return outcome, nil
@@ -708,6 +721,9 @@ func (s *Service) bindNativeSession(rowID, nativeSessionID string) error {
 	}
 	if s.projection != nil {
 		s.projection.RebindNativeSession(rowID, nativeSessionID)
+	}
+	if s.historyRecorder != nil {
+		s.historyRecorder.RebindNativeSession(rowID, nativeSessionID)
 	}
 	return nil
 }

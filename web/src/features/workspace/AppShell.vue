@@ -10,6 +10,7 @@
 // any panel, so a stale or foreign URL never renders another project's content.
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useActivityPane } from '../../shared/composables/useActivityPane'
 import { useAgentsStore } from '../../stores/agents'
 import { useAuthStore } from '../../stores/auth'
@@ -656,6 +657,26 @@ function togglePinTab(tab: OpenTab) {
   openTabs.togglePin(tabKey(tab))
 }
 
+async function refreshSessionTab(tab: OpenTab) {
+  if (tab.kind !== 'session') return
+  const ok = await sessions.refreshSessionTab(tab.projectId, tab.sessionId)
+  if (ok) {
+    ElMessage.success('会话已刷新')
+  } else {
+    ElMessage.error(sessions.error || sessions.historyError[tab.sessionId] || '刷新会话失败')
+  }
+}
+
+async function reloadSessionTab(tab: OpenTab) {
+  if (tab.kind !== 'session') return
+  const ok = await sessions.reloadSessionFromAgent(tab.projectId, tab.sessionId)
+  if (ok) {
+    ElMessage.success('已从 Agent 重新加载会话历史')
+  } else {
+    ElMessage.error(sessions.error || '从 Agent 重新加载失败')
+  }
+}
+
 // The gear in a project row opens that project's settings dialog. Project
 // configuration (rename, git worktrees) lives there; the projects management
 // dialog keeps ordering, visibility and unregister.
@@ -884,6 +905,8 @@ watch(
             @close-others="closeOtherTabs"
             @close-all="closeAllTabs"
             @new-tab="onNewTab"
+            @refresh-tab="refreshSessionTab"
+            @reload-tab="reloadSessionTab"
           />
           <div class="pane-body">
             <p v-if="projects.error" class="page-error" role="alert">{{ projects.error }}</p>

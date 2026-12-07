@@ -33,6 +33,9 @@ type AgentSetting struct {
 	// gates its high-risk calls ("confirm" asks on an approval card, "auto"
 	// approves everything). Empty means the backend default (confirm).
 	PermissionMode string `json:"permissionMode,omitempty"`
+	// HistoryMode selects how a backend reads native history during one-time
+	// DB initialization or explicit reload (from the choices declared on its descriptor).
+	HistoryMode string `json:"historyMode,omitempty"`
 	// MaxTurnSteps configures how many tool-call steps one turn may take before
 	// the loop fails with a step-limit error. -1 means unlimited, > 0 specifies
 	// the steps. 0 uses the catalog descriptor default (or 30 if unset).
@@ -255,6 +258,57 @@ func (s *Service) SetAgentPermissionMode(backend agents.BackendID, mode string) 
 		return AgentSetting{}, fmt.Errorf("settings: unknown backend %q", backend)
 	}
 	current.PermissionMode = mode
+	settings[backend] = current
+	if err := s.saveAgents(settings); err != nil {
+		return AgentSetting{}, err
+	}
+	return current, nil
+}
+
+// AgentHistoryMode returns the backend's configured history source mode
+// (empty when the backend's default applies).
+func (s *Service) AgentHistoryMode(backend agents.BackendID) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	settings, err := s.loadAgents()
+	if err != nil {
+		return ""
+	}
+	return settings[backend].HistoryMode
+}
+
+// SetAgentHistoryMode stores a backend's history reading strategy. The value
+// must be one the descriptor offers, or empty to restore the default.
+func (s *Service) SetAgentHistoryMode(backend agents.BackendID, mode string) (AgentSetting, error) {
+	if mode != "" {
+		s.mu.Lock()
+		descriptor, known := s.catalog.Get(backend)
+		s.mu.Unlock()
+		if !known {
+			return AgentSetting{}, fmt.Errorf("settings: unknown backend %q", backend)
+		}
+		valid := false
+		for _, allowed := range descriptor.HistoryModes {
+			if mode == allowed {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return AgentSetting{}, fmt.Errorf("settings: backend %q does not support history mode %q", backend, mode)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	settings, err := s.loadAgents()
+	if err != nil {
+		return AgentSetting{}, err
+	}
+	current, ok := settings[backend]
+	if !ok {
+		return AgentSetting{}, fmt.Errorf("settings: unknown backend %q", backend)
+	}
+	current.HistoryMode = mode
 	settings[backend] = current
 	if err := s.saveAgents(settings); err != nil {
 		return AgentSetting{}, err
