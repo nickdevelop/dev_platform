@@ -85,7 +85,6 @@ describe('BackendTag', () => {
         enabled: true,
         label: 'DeepSeek',
         order: 3,
-        serviceSupported: false,
         tone: 'info',
       },
     ]

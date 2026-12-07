@@ -77,14 +77,12 @@ function setup(options: {
       capabilities: capabilities({ modelSelection: options.modelSelection ?? false }),
       label: 'OpenCode',
       order: 1,
-      serviceSupported: true,
     },
     {
       backend: 'pi',
       capabilities: capabilities(),
       label: 'Pi Agent',
       order: 2,
-      serviceSupported: false,
       enabled: options.piEnabled !== false,
     },
   ]
@@ -330,7 +328,7 @@ describe('NewSessionPanel', () => {
   it('shows an error and does not report success when creation fails', async () => {
     setActivePinia(createPinia())
     const agents = useAgentsStore()
-    agents.backends = [{ backend: 'pi', capabilities: capabilities(), label: 'Pi Agent', order: 2, serviceSupported: false }]
+    agents.backends = [{ backend: 'pi', capabilities: capabilities(), label: 'Pi Agent', order: 2 }]
     vi.spyOn(agents, 'loadBackends').mockResolvedValue(undefined as never)
       vi.stubGlobal(
       'fetch',
@@ -459,7 +457,6 @@ describe('NewSessionPanel', () => {
         capabilities: capabilities(),
         label: 'OpenCode',
         order: 1,
-        serviceSupported: true,
       },
     ]
     vi.spyOn(agents, 'loadBackends').mockResolvedValue(undefined as never)
@@ -613,7 +610,6 @@ describe('NewSessionPanel', () => {
         capabilities: capabilities(),
         label: 'OpenCode',
         order: 1,
-        serviceSupported: true,
       },
     ]
     vi.spyOn(agents, 'loadBackends').mockResolvedValue(undefined as never)
@@ -658,7 +654,6 @@ describe('NewSessionPanel', () => {
         capabilities: capabilities(),
         label: 'OpenCode',
         order: 1,
-        serviceSupported: true,
       },
     ]
     vi.spyOn(agents, 'loadBackends').mockResolvedValue(undefined as never)
@@ -702,7 +697,6 @@ describe('NewSessionPanel', () => {
         capabilities: capabilities(),
         label: 'OpenCode',
         order: 1,
-        serviceSupported: true,
       },
     ]
     vi.spyOn(agents, 'loadBackends').mockResolvedValue(undefined as never)
@@ -741,7 +735,6 @@ describe('NewSessionPanel', () => {
         capabilities: capabilities(),
         label: 'OpenCode',
         order: 1,
-        serviceSupported: true,
       },
     ]
     vi.spyOn(agents, 'loadBackends').mockResolvedValue(undefined as never)
@@ -1044,7 +1037,6 @@ describe('NewSessionPanel', () => {
         capabilities: capabilities({ modelSelection: true, sessionPrewarm: true }),
         label: 'OpenCode',
         order: 1,
-        serviceSupported: true,
       },
     ]
     vi.spyOn(agents, 'loadBackends').mockResolvedValue(undefined as never)

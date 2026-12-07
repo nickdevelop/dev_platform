@@ -1,8 +1,9 @@
 package opencode
 
 import (
-	"devplatform/internal/core/agents"
 	"testing"
+
+	"devplatform/internal/core/agents"
 )
 
 // TestDescriptorMatchesCompatibilityMatrix pins the opencode descriptor to the
@@ -15,22 +16,14 @@ func TestDescriptorMatchesCompatibilityMatrix(t *testing.T) {
 	if d.Color != "#10B981" {
 		t.Fatalf("color = %q, want #10B981", d.Color)
 	}
-	if d.Tested != "2.0.24" || d.Minimum != "2.0.0" || d.Maximum != "3.0.0" {
-		t.Fatalf("version range = %+v, want tested 2.0.24 in [2.0.0, 3.0.0)", d)
+	if d.Tested != "2.4.3" || d.Minimum != "2.0.0" || d.Maximum != "3.0.0" {
+		t.Fatalf("version range = %+v, want tested 2.4.3 in [2.0.0, 3.0.0)", d)
 	}
 	if !d.DefaultEnabled {
 		t.Fatal("opencode must be enabled by default")
 	}
-}
-
-// TestDescriptorServiceFlagMatchesAdapter proves the descriptor's service flag
-// agrees with whether the adapter really implements the machine-service
-// contract.
-func TestDescriptorServiceFlagMatchesAdapter(t *testing.T) {
-	var adapter any = New(Options{})
-	_, implements := adapter.(agents.ServiceController)
-	if implements != Descriptor.ServiceSupported {
-		t.Fatalf("ServiceSupported = %v, adapter implements ServiceController = %v", Descriptor.ServiceSupported, implements)
+	if !d.SupportsMCP {
+		t.Fatal("opencode must advertise SupportsMCP")
 	}
 }
 
@@ -39,7 +32,7 @@ func TestDescriptorServiceFlagMatchesAdapter(t *testing.T) {
 func TestDescriptorBoundsAreParseable(t *testing.T) {
 	for name, bound := range map[string]string{"tested": Descriptor.Tested, "minimum": Descriptor.Minimum, "maximum": Descriptor.Maximum} {
 		if _, ok := agents.ParseVersion(bound); !ok {
-			t.Errorf("%s bound %q is not a MAJOR.MINOR.PATCH version", name, bound)
+			t.Fatalf("%s bound %q: not parseable", name, bound)
 		}
 	}
 }

@@ -44,8 +44,6 @@ func respondServiceError(c *gin.Context, err error) {
 		respondError(c, http.StatusBadRequest, "unknown_backend")
 	case errors.Is(err, ErrUnsupportedCapability):
 		respondError(c, http.StatusConflict, "unsupported_capability")
-	case errors.Is(err, agents.ErrServiceNotRunning):
-		respondError(c, http.StatusConflict, "service_not_running")
 	case errors.Is(err, ErrModelNotFound):
 		respondError(c, http.StatusNotFound, "model_not_found")
 	case errors.Is(err, ErrInvalidModelPatch):

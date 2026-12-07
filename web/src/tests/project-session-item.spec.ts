@@ -61,7 +61,6 @@ describe('ProjectSessionItem', () => {
         label: 'DeepSeek',
         shortName: 'DS',
         order: 3,
-        serviceSupported: false,
         color: '#1E40AF',
       },
     ]

@@ -24,9 +24,6 @@ func TestDescriptorMatchesCompatibilityMatrix(t *testing.T) {
 	if !d.DefaultEnabled {
 		t.Fatal("agy must be enabled by default")
 	}
-	if d.ServiceSupported {
-		t.Fatal("agy must not declare service support")
-	}
 }
 
 // TestDescriptorBoundsAreParseable proves every declared bound can classify a

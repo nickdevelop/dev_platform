@@ -602,23 +602,7 @@ const unavailable = computed(
   () => activeSession.value !== null && activeSession.value.status === 'disconnected',
 )
 // For a session whose backend runs a machine-level service, "disconnected" has one
-// common cause the user can act on: that service is not running. The platform
-// will not start it on its own, so the panel names the page that can, and
-// offers the reconnect the operator's start makes possible — never an automatic
-// retry.
-const serviceDown = computed(
-  () =>
-    activeSession.value !== null &&
-    activeSession.value.status === 'disconnected' &&
-    agents.backendFor(activeSession.value.backend)?.serviceSupported === true,
-)
-const unavailableMessage = computed(() => {
-  if (serviceDown.value && activeSession.value) {
-    const service = `${agents.backendLabel(activeSession.value.backend).toLowerCase()} service`
-    return `无法连接 ${service}，请到平台设置 → Agent 检测并启动。`
-  }
-  return sessions.error || '会话当前不可用，请重试。'
-})
+const unavailableMessage = computed(() => sessions.error || '会话当前不可用，请重试。')
 
 const composerLabel = computed(() => (isRunning.value && canInterrupt.value ? '停止' : '发送'))
 const composerDisabled = computed(() => {
@@ -985,16 +969,7 @@ async function removeSession() {
 
           <p v-if="unavailable" class="instance-note" role="alert" data-test="session-unavailable">
             {{ unavailableMessage }}
-            <button
-              v-if="serviceDown"
-              type="button"
-              class="retry"
-              data-test="session-reconnect"
-              @click="retryOpen"
-            >
-              重新连接
-            </button>
-            <button v-else type="button" class="retry" data-test="session-retry" @click="retryOpen">重试</button>
+            <button type="button" class="retry" data-test="session-retry" @click="retryOpen">重试</button>
           </p>
 
           <div class="conversation-area">

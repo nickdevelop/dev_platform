@@ -76,11 +76,6 @@ var (
 	// ErrSessionNotFound reports an operation on a session that is not indexed
 	// for the authorized project. It is the store's error, re-exported.
 	ErrSessionNotFound = store.ErrNotFound
-	// ErrServiceNotRunning reports a backend whose machine-level service is not
-	// running, so no work can be done on it. It is the same condition the
-	// backend layer reports — the session layer adds no new meaning, only the
-	// decision to refuse rather than start something.
-	ErrServiceNotRunning = agents.ErrServiceNotRunning
 )
 
 // turnSnapshotID identifies the synthetic turn frame a stream opens with. It is
@@ -140,9 +135,6 @@ type BackendCapabilities struct {
 	IconURL string `json:"iconUrl,omitempty"`
 	// Order is the catalog's presentation order.
 	Order int `json:"order"`
-	// ServiceSupported reports whether the backend runs a machine-level
-	// service the operator can start and stop.
-	ServiceSupported bool `json:"serviceSupported"`
 	// Tone is an optional visual tone preference for backend tags in the UI.
 	Tone string `json:"tone,omitempty"`
 	// Color is an optional exact brand colour (#RRGGBB) for backend tags. It
@@ -214,12 +206,9 @@ type Service struct {
 	// platformEnabled reports whether a backend may be used platform-wide. Nil
 	// means every backend is enabled.
 	platformEnabled func(agents.BackendID) bool
-	// serviceGate refuses an instance start while a backend's machine-level
-	// service is down. Nil means no backend needs a service.
-	serviceGate ServiceGate
 
 	// catalog describes the backends' display facts. Nil leaves the labels as
-	// raw ids and reports no service support.
+	// raw ids.
 	catalog *agents.Catalog
 
 	// turnTracker records the turn state of each native session.
@@ -355,23 +344,6 @@ func (s *Service) OnUnsubscribe(ctx context.Context, busID string, channel strin
 	return s.eventBus.UnsubscribeSession(busID, targetID)
 }
 
-// ServiceGate reports whether a backend's machine-level service is available.
-// agentservices.Service implements it.
-type ServiceGate interface {
-	// Available returns nil when the backend can start an instance. A backend
-	// whose service is down is refused, and the session layer passes the
-	// refusal on instead of bringing the service up itself.
-	Available(backend agents.BackendID) error
-}
-
-// WithServiceGate supplies the machine-level service gate consulted before an
-// instance is started.
-func WithServiceGate(gate ServiceGate) Option {
-	return func(s *Service) {
-		s.serviceGate = gate
-	}
-}
-
 // WithPlatformEnabled supplies the platform-level agent enablement lookup. A
 // nil lookup leaves every backend enabled (the zero-config default).
 func WithPlatformEnabled(fn func(agents.BackendID) bool) Option {
@@ -435,7 +407,6 @@ func (s *Service) Backends() []BackendCapabilities {
 		if descriptor, known := s.catalog.Get(id); known {
 			entry.Label = descriptor.Label
 			entry.Order = descriptor.Order
-			entry.ServiceSupported = descriptor.ServiceSupported
 			entry.Tone = descriptor.Tone
 			entry.Color = descriptor.Color
 			entry.ShortName = descriptor.ShortName

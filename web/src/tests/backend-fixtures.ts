@@ -26,7 +26,6 @@ export function backendFixtures(): AgentBackend[] {
       shortName: 'OC',
       iconUrl: '/api/agent-backends/opencode-v2/icon',
       order: 1,
-      serviceSupported: true,
       color: '#10B981',
     },
     {
@@ -37,7 +36,6 @@ export function backendFixtures(): AgentBackend[] {
       shortName: 'PI',
       iconUrl: '/api/agent-backends/pi/icon',
       order: 2,
-      serviceSupported: false,
       color: '#F97316',
     },
   ]

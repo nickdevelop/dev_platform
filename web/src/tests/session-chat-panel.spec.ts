@@ -522,45 +522,6 @@ describe('SessionChatPanel opencode approvals', () => {
     expect(fetchSpy.mock.calls.length).toBeGreaterThan(before)
   })
 
-  // The opencode service is a third-party process the platform never starts.
-  // So the panel says what is missing, points at the one page that can start it,
-  // and offers a reconnect the user clicks — it never retries by itself.
-  it('points an unreachable opencode service at platform settings and offers reconnect', async () => {
-    useAgentsStore().backends = backendFixtures()
-    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (new URL(url, 'http://localhost').pathname.endsWith('/history')) {
-        return { status: 200, json: async () => ({ events: [], truncated: false }) } as Response
-      }
-      if (url.endsWith('/continue')) {
-        return { status: 409, json: async () => ({ error: 'service_not_running' }) } as Response
-      }
-      return {
-        status: 200,
-        json: async () => ({ sessions: [session('sess-1', { status: 'disconnected' })] }),
-      } as Response
-    })
-    vi.stubGlobal('fetch', fetchSpy)
-    const wrapper = mountPanel('sess-1')
-    await flushPromises()
-
-    const note = wrapper.find('[data-test="session-unavailable"]')
-    expect(note.text()).toContain('无法连接 opencode service')
-    expect(note.text()).toContain('平台设置 → Agent')
-    expect(note.text()).not.toContain('实例')
-    const reconnect = wrapper.find('[data-test="session-reconnect"]')
-    expect(reconnect.text()).toBe('重新连接')
-
-    const continuedBefore = continues(fetchSpy)
-    await reconnect.trigger('click')
-    await flushPromises()
-
-    // Exactly one reconnect per click, on this session — the same endpoint the
-    // platform already used to open it.
-    expect(continues(fetchSpy).length).toBe(continuedBefore.length + 1)
-    expect(continues(fetchSpy)).toContain('/api/projects/1/sessions/sess-1/continue')
-  })
-
   it('keeps the typed message and reports the error when sending fails', async () => {
     vi.stubGlobal(
       'fetch',

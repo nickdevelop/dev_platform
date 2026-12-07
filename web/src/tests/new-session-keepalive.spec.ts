@@ -43,7 +43,7 @@ async function setup(path: string, stubs: Record<string, boolean | Component> = 
   vi.spyOn(projects, 'load').mockResolvedValue(undefined)
 
   const agents = useAgentsStore()
-  agents.backends = [{ backend: 'pi', capabilities: capabilities(), label: 'Pi Agent', order: 2, serviceSupported: false }]
+  agents.backends = [{ backend: 'pi', capabilities: capabilities(), label: 'Pi Agent', order: 2 }]
   agents.instances = [
     {
       id: 'inst-1',

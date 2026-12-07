@@ -219,11 +219,11 @@ func TestRefreshReadsBackendAndReplacesSnapshot(t *testing.T) {
 func TestRefreshFailureKeepsSnapshot(t *testing.T) {
 	repo := &fakeRepository{}
 	service, adapter := newService(t, agents.Capabilities{ModelSelection: true}, repo)
-	adapter.err = agents.ErrServiceNotRunning
+	adapter.err = errors.New("backend unreachable")
 
 	_, err := service.Refresh(context.Background(), agents.BackendPi)
-	if !errors.Is(err, ErrModelListFailed) || !errors.Is(err, agents.ErrServiceNotRunning) {
-		t.Fatalf("Refresh error = %v, want model-list and service-not-running errors", err)
+	if !errors.Is(err, ErrModelListFailed) {
+		t.Fatalf("Refresh error = %v, want ErrModelListFailed", err)
 	}
 	if repo.replaceCalls != 0 {
 		t.Errorf("Replace calls = %d, want the failed refresh to leave the snapshot alone", repo.replaceCalls)
@@ -293,14 +293,14 @@ func TestRoutesReadSnapshotAndRefreshOnPost(t *testing.T) {
 func TestRouteMapsBackendFailures(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	service, adapter := newService(t, agents.Capabilities{ModelSelection: true}, &fakeRepository{})
-	adapter.err = agents.ErrServiceNotRunning
+	adapter.err = errors.New("backend unreachable")
 	router := gin.New()
 	service.RegisterRoutes(router)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/agent-backends/pi/models/refresh", nil))
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "service_not_running") {
-		t.Fatalf("POST refresh = %d %s, want 409 service_not_running", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "model_list_failed") {
+		t.Fatalf("POST refresh = %d %s, want 502 model_list_failed", rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()

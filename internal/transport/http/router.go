@@ -9,7 +9,6 @@ import (
 
 	"devplatform/internal/app/agentdata"
 	"devplatform/internal/app/agentmodels"
-	"devplatform/internal/app/agentservices"
 	"devplatform/internal/app/agentusage"
 	"devplatform/internal/app/auth"
 	"devplatform/internal/app/bot"
@@ -81,10 +80,6 @@ type Dependencies struct {
 	// When set together with Auth, the instance routes are served under
 	// /api/projects/{id}/instances behind RequireSession.
 	Instances *instances.Service
-	// AgentServices controls the machine-level services of agent backends. When
-	// set together with Auth, the service routes are served under
-	// /api/agent-services behind RequireSession.
-	AgentServices *agentservices.Service
 	// AgentModels owns the platform-wide, persisted model catalogs of agent
 	// backends. When set together with Auth, the model routes are served under
 	// /api/agent-backends/{backend}/models behind RequireSession.
@@ -185,9 +180,6 @@ func NewRouter(deps Dependencies) *gin.Engine {
 		}
 		if deps.Instances != nil {
 			deps.Instances.RegisterRoutes(protected)
-		}
-		if deps.AgentServices != nil {
-			deps.AgentServices.RegisterRoutes(protected)
 		}
 		if deps.AgentModels != nil {
 			deps.AgentModels.RegisterRoutes(protected)

@@ -227,7 +227,6 @@ vi.mock('../api/agents', () => ({
         backend: 'builtin',
         label: '内置Agent',
         order: 900,
-        serviceSupported: false,
         capabilities: { toolConfirmation: true },
       },
     ],

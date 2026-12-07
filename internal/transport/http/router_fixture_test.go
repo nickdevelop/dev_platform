@@ -16,7 +16,6 @@ import (
 
 	"devplatform/internal/app/agentdata"
 	"devplatform/internal/app/agentmodels"
-	"devplatform/internal/app/agentservices"
 	"devplatform/internal/app/agentusage"
 	"devplatform/internal/app/auth"
 	"devplatform/internal/app/bot"
@@ -108,27 +107,26 @@ func newFullDependencies(t *testing.T) Dependencies {
 	})
 
 	deps := Dependencies{
-		Auth:          authSvc,
-		Projects:      projSvc,
-		Settings:      settingsSvc,
-		Models:        modelsSvc,
-		Instances:     instSvc,
-		AgentServices: agentservices.NewService(nil),
-		AgentModels:   agentmodels.NewService(db, registry),
-		AgentUsage:    agentusage.NewService(registry),
-		Sessions:      sessionSvc,
-		Tasks:         tasksSvc,
-		Groups:        groupSvc,
-		Prompts:       promptSvc,
-		Roles:         rolesSvc,
-		Terminal:      terminal.NewService(terminal.NewRepository(db), nil, fake.New()),
-		Chats:         chatSvc,
-		Events:        eventsSvc,
-		Proxy:         proxy.NewService(proxy.NewRepository(db)),
-		AgentData:     agentDataSvc,
-		Bot:           botSvc,
-		Memory:        memorySvc,
-		MCP:           mcpSvc,
+		Auth:        authSvc,
+		Projects:    projSvc,
+		Settings:    settingsSvc,
+		Models:      modelsSvc,
+		Instances:   instSvc,
+		AgentModels: agentmodels.NewService(db, registry),
+		AgentUsage:  agentusage.NewService(registry),
+		Sessions:    sessionSvc,
+		Tasks:       tasksSvc,
+		Groups:      groupSvc,
+		Prompts:     promptSvc,
+		Roles:       rolesSvc,
+		Terminal:    terminal.NewService(terminal.NewRepository(db), nil, fake.New()),
+		Chats:       chatSvc,
+		Events:      eventsSvc,
+		Proxy:       proxy.NewService(proxy.NewRepository(db)),
+		AgentData:   agentDataSvc,
+		Bot:         botSvc,
+		Memory:      memorySvc,
+		MCP:         mcpSvc,
 	}
 
 	val := reflect.ValueOf(deps)

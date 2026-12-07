@@ -12,7 +12,7 @@
 // single place store errors surface).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { useSettingsStore } from '../../stores/settings'
 import { useAgentsStore } from '../../stores/agents'
 import { describeApiError } from '../../api/client'
@@ -21,7 +21,6 @@ import {
   refreshAgentBackendModels,
   setAllAgentBackendModelsEnabled,
   updateAgentBackendModel,
-  type AgentServiceStatus,
   type ModelInfo,
 } from '../../api/agents'
 import BackendDiagnostics from '../../shared/components/BackendDiagnostics.vue'
@@ -85,12 +84,6 @@ watch(
 )
 watch(
   () => agents.diagnosticsError,
-  (msg) => {
-    if (msg) ElMessage.error(msg)
-  },
-)
-watch(
-  () => agents.serviceError,
   (msg) => {
     if (msg) ElMessage.error(msg)
   },
@@ -236,36 +229,6 @@ function historyModeLabel(mode: string): string {
   if (mode === 'acp') return 'acp session/load（协议回放）'
   if (mode === 'agy') return 'agy（本地 transcript.jsonl）'
   return mode
-}
-
-function serviceFor(backend: string): AgentServiceStatus | null {
-  return agents.services[backend] ?? null
-}
-
-function showsService(backend: string): boolean {
-  return agents.backendFor(backend)?.serviceSupported === true && serviceFor(backend)?.supported !== false
-}
-
-function stateLabel(backend: string): string {
-  const status = serviceFor(backend)
-  // The platform never guesses about a third-party process: an operator who
-  // has not pressed 「检测状态」 yet sees exactly that.
-  if (!status) return '未检测'
-  switch (status.state) {
-    case 'running':
-      return '运行中'
-    case 'unreachable':
-      return '无法连接'
-    default:
-      return '未启动'
-  }
-}
-
-function serviceTagType(backend: string): 'success' | 'danger' | 'info' {
-  const state = serviceFor(backend)?.state
-  if (state === 'running') return 'success'
-  if (state === 'unreachable') return 'danger'
-  return 'info'
 }
 
 function supportsModels(backend: string): boolean {
@@ -414,48 +377,11 @@ function diagnosticsActive(backend: string): string[] {
   return status === 'warning' || status === 'error' ? ['diagnostics'] : []
 }
 
-function checkedAt(backend: string): string {
-  const raw = serviceFor(backend)?.checkedAt
-  if (!raw) return '未检测'
-  const parsed = new Date(raw)
-  if (Number.isNaN(parsed.getTime())) return '最后检测于'
-  return `最后检测于 ${parsed.toLocaleTimeString()}`
-}
-
-function detectService(backend: string) {
-  void agents.detectService(backend)
-}
-
 // runDiagnostics starts the startup diagnostics for the whole catalog. The
 // report is collected per backend by one endpoint, so a single manual action
 // refreshes every tab's accordion — the page never runs it by itself.
 function runDiagnostics() {
   void agents.loadDiagnostics()
-}
-
-function startService(backend: string) {
-  void agents.startService(backend)
-}
-
-// Stopping a shared service kills it for every client on the machine, so the
-// question goes through the library's confirmation; a rejection (cancel or
-// Esc) simply does nothing.
-async function askStop(backend: string) {
-  try {
-    await ElMessageBox.confirm(
-      '这会停止本机所有正在使用该 service 的客户端，包括桌面端 opencode。正在运行的会话会被中断。',
-      '停止后台服务',
-      {
-        type: 'warning',
-        confirmButtonText: '确认停止',
-        cancelButtonText: '取消',
-        confirmButtonType: 'danger',
-      },
-    )
-  } catch {
-    return
-  }
-  void agents.stopService(backend)
 }
 </script>
 
@@ -889,68 +815,6 @@ async function askStop(backend: string) {
                 </el-form-item>
               </el-form>
             </EntityFormDialog>
-          </div>
-
-          <!-- Service daemon controller -->
-          <div
-            v-if="showsService(agent.backend)"
-            class="service-block inset-block"
-          >
-            <div class="flex items-center justify-between pb-2 border-b border-platform-border/40">
-              <div class="flex items-center gap-2 text-xs">
-                <span class="font-medium text-platform-text">后台 service 守护进程:</span>
-                <el-tag
-                  :type="serviceTagType(agent.backend)"
-                  :data-test="`service-state-${agent.backend}`"
-                >
-                  {{ stateLabel(agent.backend) }}
-                </el-tag>
-              </div>
-              <span v-if="serviceFor(agent.backend)?.version" class="tabular-nums text-2xs text-platform-text-muted">
-                版本 {{ serviceFor(agent.backend)?.version }}
-              </span>
-            </div>
-
-            <div class="space-y-1 text-xs">
-              <p v-if="serviceFor(agent.backend)?.endpoint" data-test="service-endpoint" class="service-line text-xs text-platform-text-muted">
-                服务地址 <code class="text-2xs">{{ serviceFor(agent.backend)?.endpoint }}</code>
-              </p>
-              <p v-if="serviceFor(agent.backend)?.pid" data-test="service-pid" class="service-line text-xs text-platform-text-muted">
-                进程 PID <span class="tabular-nums text-2xs">{{ serviceFor(agent.backend)?.pid }}</span>
-              </p>
-              <p data-test="service-checked-at" class="service-line text-2xs text-platform-text-muted">
-                {{ checkedAt(agent.backend) }}
-              </p>
-              <p
-                v-if="serviceFor(agent.backend)?.state === 'unreachable' && serviceFor(agent.backend)?.detail"
-                data-test="service-detail"
-                class="service-line text-xs text-platform-danger"
-              >
-                {{ serviceFor(agent.backend)?.detail }}
-              </p>
-            </div>
-
-            <div class="service-actions flex items-center gap-2 pt-1">
-              <el-button size="small" data-test="service-detect" @click="detectService(agent.backend)">检测状态</el-button>
-              <el-button
-                size="small"
-                data-test="service-start"
-                :disabled="serviceFor(agent.backend)?.state === 'running'"
-                @click="startService(agent.backend)"
-              >
-                启动服务
-              </el-button>
-              <el-button
-                size="small"
-                type="danger"
-                plain
-                data-test="service-stop"
-                :disabled="serviceFor(agent.backend)?.state !== 'running'"
-                @click="askStop(agent.backend)"
-              >
-                停止服务
-              </el-button>
-            </div>
           </div>
 
           <!-- Diagnostics accordion -->

@@ -21,7 +21,6 @@ import (
 
 	"devplatform/internal/app/agentdata"
 	"devplatform/internal/app/agentmodels"
-	"devplatform/internal/app/agentservices"
 	"devplatform/internal/app/agentusage"
 	"devplatform/internal/app/auth"
 	"devplatform/internal/app/bot"
@@ -381,10 +380,12 @@ func runServer(args []string) error {
 		return fmt.Errorf("register pi adapter: %w", err)
 	}
 	if err := registry.Register(agents.BackendOpenCodeV2, opencode.New(opencode.Options{
-		ResolveExecutable: func() string { return settingsService.Executable(agents.BackendOpenCodeV2) },
-		// The service is machine-wide and serves no project, so a start from the
-		// settings page runs it in the platform's own data directory.
-		ServiceDirectory: dataDir,
+		ResolveExecutable:  func() string { return settingsService.Executable(agents.BackendOpenCodeV2) },
+		PermissionMode:     func() string { return settingsService.AgentPermissionMode(agents.BackendOpenCodeV2) },
+		ResolveIdleTimeout: func() time.Duration { return settingsService.AgentIdleTimeout(agents.BackendOpenCodeV2) },
+		ResolveMCPGateway:  mcpService.GatewayConfig,
+		DataDir:            dataDir,
+		WorkDir:            dataDir,
 	})); err != nil {
 		return fmt.Errorf("register opencode adapter: %w", err)
 	}
@@ -449,11 +450,7 @@ func runServer(args []string) error {
 	projectService.SetInstanceStopper(instanceService)
 	agentModels := agentmodels.NewService(db, registry)
 	agentUsage := agentusage.NewService(registry)
-	// Machine-level agent services are controlled here, not by the instance
-	// service. The session layer refuses new instances while a service is down.
-	agentServices := agentservices.NewService(registry)
 	sessionService := sessions.NewService(db, registry, instanceService,
-		sessions.WithServiceGate(agentServices),
 		sessions.WithPlatformEnabled(settingsService.Enabled),
 		sessions.WithCatalog(catalog),
 		sessions.WithDataDir(dataDir),
@@ -601,7 +598,7 @@ func runServer(args []string) error {
 	}()
 
 	// Stop every live agent instance before the database is closed and the
-	// data-directory lock released, so no `opencode serve` server or pi child
+	// data-directory lock released, so no `opencode acp`, `agy`, or `pi` child
 	// process outlives the platform (finding 1). Defers unwind LIFO, so this
 	// runs before closeDatabase and lock.Release.
 	defer func() {
@@ -622,28 +619,27 @@ func runServer(args []string) error {
 	), agentdata.WithActivityGate(quickSessionBusy(builtinAdapter)))
 
 	handler := platformhttp.NewHTTPHandler(platformhttp.Dependencies{
-		AgentData:     agentData,
-		Auth:          authService,
-		Projects:      projectService,
-		Settings:      settingsService,
-		Models:        modelConfig,
-		Instances:     instanceService,
-		AgentServices: agentServices,
-		AgentModels:   agentModels,
-		AgentUsage:    agentUsage,
-		Sessions:      sessionService,
-		Tasks:         taskService,
-		Groups:        groupService,
-		Prompts:       promptService,
-		Roles:         rolesService,
-		Terminal:      terminalService,
-		Chats:         chatService,
-		Events:        eventsService,
-		Proxy:         proxyService,
-		Bot:           botService,
-		Memory:        memoryService,
-		MCP:           mcpService,
-		WebDir:        webDir,
+		AgentData:   agentData,
+		Auth:        authService,
+		Projects:    projectService,
+		Settings:    settingsService,
+		Models:      modelConfig,
+		Instances:   instanceService,
+		AgentModels: agentModels,
+		AgentUsage:  agentUsage,
+		Sessions:    sessionService,
+		Tasks:       taskService,
+		Groups:      groupService,
+		Prompts:     promptService,
+		Roles:       rolesService,
+		Terminal:    terminalService,
+		Chats:       chatService,
+		Events:      eventsService,
+		Proxy:       proxyService,
+		Bot:         botService,
+		Memory:      memoryService,
+		MCP:         mcpService,
+		WebDir:      webDir,
 	})
 
 	// Listen explicitly so the log reports the concrete bound address (the

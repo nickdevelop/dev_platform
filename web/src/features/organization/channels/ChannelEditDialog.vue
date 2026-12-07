@@ -155,7 +155,7 @@ const selectedPromptPreview = computed(() => {
 const agentBackendId = computed(() => {
   if (props.channel?.defaultBackend) return props.channel.defaultBackend
   const embedded = agentsStore.backends.find(
-    (b) => !b.serviceSupported && b.capabilities?.toolConfirmation,
+    (b) => b.capabilities?.toolConfirmation,
   )
   return embedded?.backend || agentsStore.orderedBackends[0]?.backend || ''
 })

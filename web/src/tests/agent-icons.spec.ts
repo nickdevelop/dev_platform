@@ -33,7 +33,6 @@ function backend(id: string, label: string, order: number): AgentBackend {
     label,
     order,
     enabled: true,
-    serviceSupported: false,
   } as AgentBackend
 }
 

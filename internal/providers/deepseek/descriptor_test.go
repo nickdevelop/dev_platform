@@ -24,16 +24,6 @@ func TestDescriptorMatchesCompatibilityMatrix(t *testing.T) {
 	}
 }
 
-// TestDescriptorServiceFlagMatchesAdapter proves deepseek declares no machine-level
-// service, and the descriptor agrees with the adapter.
-func TestDescriptorServiceFlagMatchesAdapter(t *testing.T) {
-	var adapter any = New(Options{})
-	_, implements := adapter.(agents.ServiceController)
-	if implements || Descriptor.ServiceSupported {
-		t.Fatalf("deepseek must not expose a machine-level service: descriptor=%v implements=%v", Descriptor.ServiceSupported, implements)
-	}
-}
-
 // TestDescriptorBoundsAreParseable proves every declared bound can classify a
 // version; an unparseable bound would make the range match nothing.
 func TestDescriptorBoundsAreParseable(t *testing.T) {

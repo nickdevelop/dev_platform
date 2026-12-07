@@ -18,7 +18,6 @@ import AgentsSidebar from '../features/agents/AgentsSidebar.vue'
 import { useAuthStore } from '../stores/auth'
 import { installTestCSRF } from './csrf-fixture'
 import { useAgentsStore } from '../stores/agents'
-import type { AgentServiceStatus } from '../api/agents'
 
 vi.mock('element-plus', async (importOriginal) => {
   const actual = await importOriginal<typeof import('element-plus')>()
@@ -49,10 +48,10 @@ function backendList() {
   })
   return {
     backends: [
-      { backend: 'opencode-v2', capabilities: capabilities(true), enabled: true, label: 'OpenCode', order: 1, serviceSupported: true },
-      { backend: 'pi', capabilities: capabilities(false), enabled: true, label: 'Pi Agent', order: 2, serviceSupported: false },
-      { backend: 'deepseek', capabilities: capabilities(false), enabled: true, label: 'DeepSeek', order: 3, serviceSupported: false },
-      { backend: 'builtin', capabilities: capabilities(true), enabled: true, label: '内置Agent', order: 4, serviceSupported: false },
+      { backend: 'opencode-v2', capabilities: capabilities(true), enabled: true, label: 'OpenCode', order: 1 },
+      { backend: 'pi', capabilities: capabilities(false), enabled: true, label: 'Pi Agent', order: 2 },
+      { backend: 'deepseek', capabilities: capabilities(false), enabled: true, label: 'DeepSeek', order: 3 },
+      { backend: 'builtin', capabilities: capabilities(true), enabled: true, label: '内置Agent', order: 4 },
     ],
   }
 }
@@ -395,142 +394,6 @@ describe('AgentSettings diagnostics and models', () => {
     await flushPromises()
 
     expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2)
-  })
-})
-
-// The machine-level service block: the settings page is the only place the
-// platform starts or stops it, so what it shows must be exactly what the last
-// detection observed, and stopping must never happen without a confirmation.
-const runningStatus: AgentServiceStatus = {
-  backend: 'opencode-v2',
-  supported: true,
-  state: 'running',
-  endpoint: 'http://127.0.0.1:4096',
-  pid: 4242,
-  version: '2.0.24',
-  executable: '/usr/local/bin/opencode',
-  detail: '',
-  checkedAt: '2026-10-13T08:00:00Z',
-}
-
-function serviceStatus(overrides: Record<string, unknown> = {}) {
-  return { status: { ...runningStatus, ...overrides } }
-}
-
-// The page never probes a service on its own, so every service-block test
-// mounts first and then presses 「检测状态」 — the one path that may look.
-async function mountAndDetect(stub: Record<string, unknown> = {}) {
-  const calls = stubFetch(stub)
-  const wrapper = await mountView('opencode-v2')
-  await wrapper.find('[data-test="service-detect"]').trigger('click')
-  await flushPromises()
-  return { calls, wrapper }
-}
-
-describe('AgentSettings service block', () => {
-  it('never looks at a service on load', async () => {
-    const calls = stubFetch({ 'GET /agent-services/opencode-v2': serviceStatus() })
-    const wrapper = await mountView('opencode-v2')
-
-    expect(calls.some((c) => c.path.startsWith('/agent-services/'))).toBe(false)
-    // And it says so instead of guessing a state for a process it never saw.
-    expect(wrapper.find('[data-test="service-state-opencode-v2"]').text()).toContain('未检测')
-  })
-
-  it('asks only the backend that declares a service', async () => {
-    const { calls } = await mountAndDetect({ 'GET /agent-services/opencode-v2': serviceStatus() })
-
-    expect(calls.filter((c) => c.path === '/agent-services/opencode-v2')).toHaveLength(1)
-    // pi has no machine-level service: asking would be noise and would render a
-    // control the user must not see.
-    expect(calls.some((c) => c.path.startsWith('/agent-services/pi'))).toBe(false)
-  })
-
-  it('offers start only when the service is not running, and stop only when it is', async () => {
-    const { wrapper } = await mountAndDetect({ 'GET /agent-services/opencode-v2': serviceStatus() })
-
-    expect(wrapper.find('[data-test="service-state-opencode-v2"]').text()).toContain('运行中')
-    expect(wrapper.find('[data-test="service-start"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('[data-test="service-stop"]').attributes('disabled')).toBeUndefined()
-    expect(wrapper.find('[data-test="service-endpoint"]').text()).toContain('127.0.0.1')
-    expect(wrapper.find('[data-test="service-pid"]').text()).toContain('4242')
-    expect(wrapper.find('[data-test="service-checked-at"]').text()).toContain('最后检测于')
-  })
-
-  it('refuses to offer stop when nothing is running', async () => {
-    const { wrapper } = await mountAndDetect({
-      'GET /agent-services/opencode-v2': serviceStatus({ state: 'stopped', endpoint: '', pid: 0 }),
-    })
-
-    expect(wrapper.find('[data-test="service-state-opencode-v2"]').text()).toContain('未启动')
-    expect(wrapper.find('[data-test="service-stop"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('[data-test="service-start"]').attributes('disabled')).toBeUndefined()
-  })
-
-  it('shows why an existing service is unusable', async () => {
-    const { wrapper } = await mountAndDetect({
-      'GET /agent-services/opencode-v2': serviceStatus({
-        state: 'unreachable',
-        detail: 'connection refused',
-      }),
-    })
-
-    expect(wrapper.find('[data-test="service-state-opencode-v2"]').text()).toContain('无法连接')
-    expect(wrapper.find('[data-test="service-detail"]').text()).toContain('connection refused')
-  })
-
-  it('asks for confirmation before stopping, because other clients lose their server', async () => {
-    const { calls, wrapper } = await mountAndDetect({ 'GET /agent-services/opencode-v2': serviceStatus() })
-
-    await wrapper.find('[data-test="service-stop"]').trigger('click')
-    await flushPromises()
-
-    expect(confirmMock).toHaveBeenCalledTimes(1)
-    const question = String(confirmMock.mock.calls[0][0])
-    expect(question).toContain('桌面端 opencode')
-    expect(question).toContain('正在运行的会话会被中断')
-
-    expect(calls.some((c) => c.method === 'POST' && c.path === '/agent-services/opencode-v2/stop')).toBe(true)
-  })
-
-  it('leaves the service alone when the operator cancels', async () => {
-    confirmMock.mockRejectedValueOnce(new Error('cancel'))
-    const { calls, wrapper } = await mountAndDetect({ 'GET /agent-services/opencode-v2': serviceStatus() })
-
-    await wrapper.find('[data-test="service-stop"]').trigger('click')
-    await flushPromises()
-
-    expect(confirmMock).toHaveBeenCalledTimes(1)
-    expect(calls.some((c) => c.path === '/agent-services/opencode-v2/stop')).toBe(false)
-  })
-
-  it('detects again only when the operator asks', async () => {
-    const { calls, wrapper } = await mountAndDetect({ 'GET /agent-services/opencode-v2': serviceStatus() })
-
-    await wrapper.find('[data-test="service-detect"]').trigger('click')
-    await flushPromises()
-
-    expect(calls.filter((c) => c.path === '/agent-services/opencode-v2')).toHaveLength(2)
-  })
-
-  it('shows the reason a start or stop was refused', async () => {
-    stubFetch({
-      'GET /agent-services/opencode-v2': serviceStatus(),
-      'POST /agent-services/opencode-v2/start': { __status: 409, error: 'service_already_running' },
-    })
-    const wrapper = await mountView('opencode-v2')
-
-    // A running service leaves start disabled, so drive the refused case from
-    // a stopped service whose start races another client's.
-    const store = useAgentsStore()
-    store.services = { 'opencode-v2': { ...runningStatus, state: 'stopped' } }
-    await flushPromises()
-    await wrapper.find('[data-test="service-start"]').trigger('click')
-    await flushPromises()
-
-    expect(
-      messageError.mock.calls.some((args) => String(args[0]).includes('已在运行')),
-    ).toBe(true)
   })
 
   it('switches between agent tabs and configures dsh idle timeout', async () => {

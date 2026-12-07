@@ -593,14 +593,6 @@ func (s *Service) instanceForBackend(ctx context.Context, projectID uint, worktr
 	if found {
 		return chosen, nil
 	}
-	// Starting an instance of a service-backed backend would need that service.
-	// The platform never starts one itself, so the request is refused with the
-	// reason instead of quietly launching a process or failing opaquely.
-	if s.serviceGate != nil {
-		if err := s.serviceGate.Available(backend); err != nil {
-			return instances.Instance{}, fmt.Errorf("%w: %q (%w)", ErrServiceNotRunning, backend, err)
-		}
-	}
 	return s.instances.StartInWorktree(ctx, projectID, worktreeID, backend)
 }
 

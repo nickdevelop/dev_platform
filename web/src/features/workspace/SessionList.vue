@@ -25,14 +25,7 @@ const statusLabels: Record<string, string> = {
 
 const agents = useAgentsStore()
 
-// A session whose backend runs a machine-level service is disconnected for one
-// reason the user can act on: that service is not reachable. Saying "已断开"
-// would suggest the conversation, not the service, is the thing that needs
-// attention.
 function statusLabel(session: AgentSession): string {
-  if (session.status === 'disconnected' && agents.backendFor(session.backend)?.serviceSupported) {
-    return '服务无法连接'
-  }
   return statusLabels[session.status] ?? session.status
 }
 

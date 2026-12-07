@@ -254,24 +254,6 @@ describe('project management', () => {
       { method: 'GET', path: '/api/agent-backends', status: 200, body: { backends: [] } },
       { method: 'GET', path: '/api/agent-backends/diagnostics', status: 200, body: { diagnostics: [] } },
       { method: 'GET', path: '/api/projects/1/agent-backends', status: 200, body: { backends: [] } },
-      {
-        method: 'GET',
-        path: '/api/agent-services/opencode-v2',
-        status: 200,
-        body: {
-          status: {
-            backend: 'opencode-v2',
-            supported: true,
-            state: 'running',
-            endpoint: 'http://127.0.0.1:4096',
-            pid: 1,
-            version: '2.0.24',
-            executable: '/usr/bin/opencode',
-            detail: '',
-            checkedAt: '2026-10-13T00:00:00Z',
-          },
-        },
-      },
     ]
   }
 

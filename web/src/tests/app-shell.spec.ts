@@ -169,7 +169,7 @@ describe('three-pane app shell', () => {
   it('opens the created session after a new session is created', async () => {
     const { wrapper, router } = await setup('/projects/1/sessions/new', {}, () => {
       const agents = useAgentsStore()
-      agents.backends = [{ backend: 'pi', capabilities: capabilities(), label: 'Pi Agent', order: 2, serviceSupported: false }]
+      agents.backends = [{ backend: 'pi', capabilities: capabilities(), label: 'Pi Agent', order: 2 }]
       agents.instances = [
         {
           id: 'inst-1',
@@ -592,7 +592,7 @@ describe('three-pane app shell', () => {
         { id: 2, name: 'beta', path: '/workspace/beta' } as never,
       ]
       const agents = useAgentsStore()
-      agents.backends = [{ backend: 'pi', capabilities: capabilities(), label: 'Pi Agent', order: 2, serviceSupported: false }]
+      agents.backends = [{ backend: 'pi', capabilities: capabilities(), label: 'Pi Agent', order: 2 }]
       vi.spyOn(agents, 'loadBackends').mockResolvedValue(undefined)
       vi.spyOn(agents, 'loadInstances').mockResolvedValue(undefined)
       useDraftsStore().setNewSessionDraft({ projectId: 1, messageText: 'old draft' }, 1)
