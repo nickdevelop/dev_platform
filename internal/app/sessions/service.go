@@ -242,6 +242,10 @@ type Service struct {
 	stopReconcile     chan struct{}
 	reconcileDone     chan struct{}
 	closeOnce         sync.Once
+
+	prewarmMu    sync.Mutex
+	prewarmSlots map[prewarmSlotKey]prewarmDraftEntry
+	prewarmByID  map[string]prewarmSlotKey
 }
 
 const defaultReconcileInterval = 3 * time.Second
@@ -262,6 +266,8 @@ func NewServiceWithStore(st StoreRepository, registry *agents.Registry, instance
 		now:               func() time.Time { return time.Now().UTC() },
 		turnTracker:       turns.NewTracker(instanceService),
 		reconcileInterval: defaultReconcileInterval,
+		prewarmSlots:      make(map[prewarmSlotKey]prewarmDraftEntry),
+		prewarmByID:       make(map[string]prewarmSlotKey),
 	}
 	s.turnTracker.SetOnTurnEnded(func(backend agents.BackendID, nativeSessionID string, timestamp time.Time) {
 		s.TouchInteraction(backend, nativeSessionID, timestamp)

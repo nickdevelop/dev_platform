@@ -19,6 +19,8 @@ const props = defineProps<{
   backend: BackendId
   modelSelection: boolean
   modelValue: string
+  liveModels?: ModelInfo[]
+  prewarmLoading?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -28,8 +30,10 @@ const emit = defineEmits<{
   picked: [id: string]
   status: [ok: boolean]
   failed: [failed: boolean]
+  'intersection-empty': [empty: boolean]
 }>()
 
+const platformModels = ref<ModelInfo[]>([])
 const models = ref<ModelInfo[]>([])
 const loading = ref(false)
 const failed = ref(false)
@@ -47,15 +51,56 @@ const searchInput = ref<HTMLInputElement | null>(null)
 // is short enough to scan directly.
 const SEARCH_THRESHOLD = 6
 
+function intersectWithLiveModels(enabledPlatform: ModelInfo[], liveList?: ModelInfo[]): { list: ModelInfo[]; intersectionEmpty: boolean } {
+  if (liveList === undefined) {
+    return { list: enabledPlatform, intersectionEmpty: false }
+  }
+  const liveById = new Map<string, ModelInfo>()
+  for (const lm of liveList) {
+    if (lm.enabled !== false && lm.id) {
+      liveById.set(lm.id, lm)
+    }
+  }
+  const intersected: ModelInfo[] = []
+  for (const pm of enabledPlatform) {
+    const lm = liveById.get(pm.id)
+    if (!lm) continue
+    let variants = pm.variants
+    if (pm.variants && pm.variants.length > 0 && lm.variants && lm.variants.length > 0) {
+      const liveVariantSet = new Set(lm.variants)
+      const shared = pm.variants.filter((v) => liveVariantSet.has(v))
+      if (shared.length === 0) continue
+      variants = shared
+    }
+    intersected.push({
+      ...pm,
+      variants,
+      supportsImages: lm.supportsImages ?? pm.supportsImages,
+    })
+  }
+  const empty = intersected.length === 0 && (enabledPlatform.length > 0 || liveList.length > 0)
+  return { list: intersected, intersectionEmpty: empty }
+}
+
 // applyModels shows a list and keeps the selection valid: an unknown previous
 // value falls back to the first model, and an empty snapshot clears it so a
 // stale model is never sent to a backend that no longer offers it.
 // Disabled models are excluded from the picker.
 function applyModels(list: ModelInfo[]) {
+  platformModels.value = list
   const enabledList = list.filter((model) => model.enabled !== false)
-  models.value = enabledList
+  const { list: effectiveList, intersectionEmpty } = intersectWithLiveModels(enabledList, props.liveModels)
+  models.value = effectiveList
+  emit('intersection-empty', intersectionEmpty)
   const current = props.modelValue
-  const next = enabledList.some((model) => model.id === current) ? current : (enabledList[0]?.id ?? '')
+  const base = current.split('#')[0]
+  const currentValid = effectiveList.some((model) => {
+    if (model.id === current) return true
+    if (model.id !== base) return false
+    const variant = current.includes('#') ? current.slice(current.indexOf('#') + 1) : ''
+    return !variant || !model.variants?.length || model.variants.includes(variant)
+  })
+  const next = currentValid ? current : (effectiveList[0]?.id ?? '')
   if (next !== current) emit('update:modelValue', next)
 }
 
@@ -106,6 +151,11 @@ onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocumentClick)
 })
 watch(() => [props.backend, props.modelSelection], load)
+watch(() => props.liveModels, () => {
+  if (props.modelSelection) {
+    applyModels(platformModels.value)
+  }
+})
 
 // When the parent has no selection for the current session (a session never opened
 // before), default to the first model so the picker is never left blank. A session
@@ -153,7 +203,7 @@ const selected = computed(() => {
 const selectedLabel = computed(() => {
   if (selected.value) return selected.value.name || selected.value.id
   if (props.modelValue !== '') return parsedSelection.value.baseId
-  if (loading.value) return '加载模型…'
+  if (loading.value || props.prewarmLoading) return '加载模型…'
   return models.value.length === 0 ? '暂无模型' : '选择模型'
 })
 
@@ -169,7 +219,7 @@ const filtered = computed(() => {
 })
 
 function toggle() {
-  if (props.modelSelection && loading.value && models.value.length === 0) return
+  if (props.modelSelection && (loading.value || props.prewarmLoading) && models.value.length === 0) return
   open.value = !open.value
   query.value = ''
   if (open.value) void nextTick(() => searchInput.value?.focus())
@@ -210,7 +260,7 @@ function onKeydown(event: KeyboardEvent) {
         type="button"
         class="model-trigger composer-select-trigger"
         :class="{ open }"
-        :disabled="loading && models.length === 0"
+        :disabled="(loading || props.prewarmLoading) && models.length === 0"
         aria-haspopup="listbox"
         :aria-expanded="open"
         aria-label="模型"
@@ -266,7 +316,11 @@ function onKeydown(event: KeyboardEvent) {
           </li>
         </ul>
         <p v-if="models.length === 0" class="model-empty">
-          尚未同步模型，请在平台设置 → Agent 中刷新。
+          {{
+            props.liveModels !== undefined
+              ? '平台已启用模型与当前后端可用模型无交集，请在平台设置 → Agent 中刷新或启用模型。'
+              : '尚未同步模型，请在平台设置 → Agent 中刷新。'
+          }}
         </p>
         <p v-else-if="filtered.length === 0" class="model-empty">没有匹配的模型</p>
       </div>

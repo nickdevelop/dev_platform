@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"devplatform/internal/app/database"
 	"devplatform/internal/app/instances"
@@ -218,6 +219,209 @@ type CreateOptions struct {
 	Source         string
 	BotChannelID   uint
 	PermissionMode string
+	DraftID        string
+}
+
+type prewarmSlotKey struct {
+	projectID  uint
+	worktreeID uint
+	backend    agents.BackendID
+}
+
+type prewarmDraftEntry struct {
+	slot       prewarmSlotKey
+	instanceID string
+	draftID    string
+	createdAt  time.Time
+}
+
+const prewarmDraftTTL = 15 * time.Minute
+
+// PrewarmOutcome reports the live models and native commands discovered when
+// pre-opening a reusable draft session before the user sends the first turn.
+type PrewarmOutcome struct {
+	Supported    bool                     `json:"supported"`
+	DraftID      string                   `json:"draftId,omitempty"`
+	Models       []agents.ModelInfo       `json:"models,omitempty"`
+	Commands     []agents.PlatformCommand `json:"commands,omitempty"`
+	DefaultModel string                   `json:"defaultModel,omitempty"`
+}
+
+// PrewarmSession pre-opens a lightweight draft session on a backend that
+// declares Capabilities.SessionPrewarm, replacing any previous unused draft in
+// the same (project, worktree, backend) slot and pruning stale drafts.
+func (s *Service) PrewarmSession(
+	ctx context.Context,
+	projectID uint,
+	worktreeID uint,
+	backend agents.BackendID,
+	previousDraftID string,
+) (PrewarmOutcome, error) {
+	if !backend.Valid() {
+		return PrewarmOutcome{}, fmt.Errorf("%w: backend is required", ErrInvalidRequest)
+	}
+	if s.agentDisabled(backend) {
+		return PrewarmOutcome{}, fmt.Errorf("%w: %q", ErrAgentDisabled, backend)
+	}
+	if !s.capabilities(backend).SessionPrewarm {
+		if previousDraftID != "" {
+			_ = s.DiscardPrewarmSession(ctx, projectID, previousDraftID)
+		}
+		return PrewarmOutcome{Supported: false}, nil
+	}
+	adapter, err := s.adapter(backend)
+	if err != nil {
+		return PrewarmOutcome{}, err
+	}
+	prewarmer, ok := adapter.(agents.SessionPrewarmer)
+	if !ok {
+		return PrewarmOutcome{Supported: false}, nil
+	}
+
+	if previousDraftID != "" {
+		_ = s.DiscardPrewarmSession(ctx, projectID, previousDraftID)
+	}
+	slot := prewarmSlotKey{projectID: projectID, worktreeID: worktreeID, backend: backend}
+	s.discardSlotDraft(ctx, slot)
+	s.pruneStalePrewarms(ctx)
+
+	inst, err := s.instanceForBackend(ctx, projectID, worktreeID, backend)
+	if err != nil {
+		return PrewarmOutcome{}, err
+	}
+	if !instanceRunnable(inst) {
+		return PrewarmOutcome{}, fmt.Errorf("%w: %s is %s", instances.ErrInstanceNotRunning, inst.ID, inst.Status)
+	}
+
+	res, err := prewarmer.PrewarmSession(ctx, inst.ID, agents.PrewarmSessionOptions{})
+	if err != nil {
+		return PrewarmOutcome{}, fmt.Errorf("%w: prewarm session: %w", ErrBackendFailed, err)
+	}
+	if res == nil || res.DraftID == "" {
+		return PrewarmOutcome{Supported: false}, nil
+	}
+
+	s.prewarmMu.Lock()
+	if s.prewarmSlots == nil {
+		s.prewarmSlots = make(map[prewarmSlotKey]prewarmDraftEntry)
+	}
+	if s.prewarmByID == nil {
+		s.prewarmByID = make(map[string]prewarmSlotKey)
+	}
+	s.prewarmSlots[slot] = prewarmDraftEntry{
+		slot:       slot,
+		instanceID: inst.ID,
+		draftID:    res.DraftID,
+		createdAt:  s.now(),
+	}
+	s.prewarmByID[res.DraftID] = slot
+	s.prewarmMu.Unlock()
+
+	return PrewarmOutcome{
+		Supported:    true,
+		DraftID:      res.DraftID,
+		Models:       res.Models,
+		Commands:     res.Commands,
+		DefaultModel: res.DefaultModel,
+	}, nil
+}
+
+// DiscardPrewarmSession releases an unused prewarmed draft session.
+func (s *Service) DiscardPrewarmSession(ctx context.Context, projectID uint, draftID string) error {
+	id := strings.TrimSpace(draftID)
+	if id == "" {
+		return nil
+	}
+	s.prewarmMu.Lock()
+	slot, ok := s.prewarmByID[id]
+	if !ok || (projectID != 0 && slot.projectID != projectID) {
+		s.prewarmMu.Unlock()
+		return nil
+	}
+	entry := s.prewarmSlots[slot]
+	delete(s.prewarmByID, id)
+	if entry.draftID == id {
+		delete(s.prewarmSlots, slot)
+	}
+	s.prewarmMu.Unlock()
+
+	return s.discardEntry(ctx, entry)
+}
+
+func (s *Service) consumePrewarmDraft(draftID string) {
+	id := strings.TrimSpace(draftID)
+	if id == "" {
+		return
+	}
+	s.prewarmMu.Lock()
+	if slot, ok := s.prewarmByID[id]; ok {
+		delete(s.prewarmByID, id)
+		if cur, exists := s.prewarmSlots[slot]; exists && cur.draftID == id {
+			delete(s.prewarmSlots, slot)
+		}
+	}
+	s.prewarmMu.Unlock()
+}
+
+func (s *Service) discardSlotDraft(ctx context.Context, slot prewarmSlotKey) {
+	s.prewarmMu.Lock()
+	entry, ok := s.prewarmSlots[slot]
+	if ok {
+		delete(s.prewarmSlots, slot)
+		delete(s.prewarmByID, entry.draftID)
+	}
+	s.prewarmMu.Unlock()
+	if ok {
+		_ = s.discardEntry(ctx, entry)
+	}
+}
+
+func (s *Service) pruneStalePrewarms(ctx context.Context) {
+	cutoff := s.now().Add(-prewarmDraftTTL)
+	s.prewarmMu.Lock()
+	var stale []prewarmDraftEntry
+	for slot, entry := range s.prewarmSlots {
+		if entry.createdAt.Before(cutoff) {
+			stale = append(stale, entry)
+			delete(s.prewarmSlots, slot)
+			delete(s.prewarmByID, entry.draftID)
+		}
+	}
+	s.prewarmMu.Unlock()
+	for _, entry := range stale {
+		_ = s.discardEntry(ctx, entry)
+	}
+}
+
+func (s *Service) discardAllPrewarms() {
+	s.prewarmMu.Lock()
+	entries := make([]prewarmDraftEntry, 0, len(s.prewarmSlots))
+	for slot, entry := range s.prewarmSlots {
+		entries = append(entries, entry)
+		delete(s.prewarmSlots, slot)
+		delete(s.prewarmByID, entry.draftID)
+	}
+	s.prewarmMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for _, entry := range entries {
+		_ = s.discardEntry(ctx, entry)
+	}
+}
+
+func (s *Service) discardEntry(ctx context.Context, entry prewarmDraftEntry) error {
+	if entry.draftID == "" || entry.instanceID == "" {
+		return nil
+	}
+	adapter, err := s.adapter(entry.slot.backend)
+	if err != nil {
+		return nil
+	}
+	prewarmer, ok := adapter.(agents.SessionPrewarmer)
+	if !ok {
+		return nil
+	}
+	return prewarmer.DiscardPrewarmSession(ctx, entry.instanceID, entry.draftID)
 }
 
 // Create starts a new agent-native session for the project's backend.
@@ -287,7 +491,9 @@ func (s *Service) CreateWithOptions(ctx context.Context, opts CreateOptions) (Cr
 		Title:          title,
 		Model:          opts.Model,
 		PermissionMode: strings.TrimSpace(opts.PermissionMode),
+		DraftID:        strings.TrimSpace(opts.DraftID),
 	}
+	s.consumePrewarmDraft(opts.DraftID)
 	ref, err := adapter.CreateSession(ctx, inst.ID, createOpts)
 	if err != nil {
 		if newInst, startErr := s.instances.StartInWorktree(ctx, opts.ProjectID, opts.WorktreeID, opts.Backend); startErr == nil && newInst.ID != inst.ID {
@@ -337,9 +543,8 @@ func (s *Service) CreateWithOptions(ctx context.Context, opts CreateOptions) (Cr
 		return nil
 	}
 	if message != "" || len(opts.Images) > 0 {
-		sendPrompt := s.resolveMessagePrompt(row.ProjectID, row.WorktreeID, row.InstanceID, message)
 		if err := adapter.SendMessage(ctx, *ref, agents.SendMessageRequest{
-			Text:                 sendPrompt,
+			Text:                 message,
 			Images:               opts.Images,
 			PermissionMode:       strings.TrimSpace(opts.PermissionMode),
 			OnNativeSessionBound: onBound,

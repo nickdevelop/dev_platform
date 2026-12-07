@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -16,10 +17,13 @@ import (
 
 // Compile-time proof of platform contracts implemented by the generic ACP adapter.
 var (
-	_ agents.AgentAdapter        = (*Adapter)(nil)
-	_ agents.PermissionReplier   = (*Adapter)(nil)
-	_ agents.SessionTurnDetector = (*Adapter)(nil)
-	_ agents.BackendCloser       = (*Adapter)(nil)
+	_ agents.AgentAdapter         = (*Adapter)(nil)
+	_ agents.PermissionReplier    = (*Adapter)(nil)
+	_ agents.SessionTurnDetector  = (*Adapter)(nil)
+	_ agents.SessionCommandLister = (*Adapter)(nil)
+	_ agents.SessionPrewarmer     = (*Adapter)(nil)
+	_ agents.BackendCloser        = (*Adapter)(nil)
+	_ agents.MCPAutoInjector      = (*Adapter)(nil)
 )
 
 const (
@@ -28,8 +32,8 @@ const (
 	// PermissionModeAuto approves tool permissions automatically.
 	PermissionModeAuto = "auto"
 
-	defaultStartTimeout = 60 * time.Second
-	defaultIdleTimeout  = 10 * time.Minute
+	defaultStartTimeout  = 60 * time.Second
+	defaultIdleTimeout   = 10 * time.Minute
 	pendingSessionPrefix = "pending-"
 )
 
@@ -40,7 +44,7 @@ func IsPendingSession(sessionID string) bool {
 }
 
 // SessionLaunchSpec describes the session context handed to provider hooks when
-// launching or resuming an ACP stdio session child.
+// opening or resuming an ACP session on the shared host process.
 type SessionLaunchSpec struct {
 	Directory         string
 	Model             string
@@ -94,6 +98,10 @@ type Options struct {
 	Executable string
 	// ResolveExecutable resolves the current executable path (e.g. from settings).
 	ResolveExecutable func() string
+	// SelfExecutable overrides os.Executable() when building the HTTP-to-stdio MCP bridge command.
+	SelfExecutable string
+	// WorkDir sets the working directory for the shared global ACP process.
+	WorkDir string
 	// ClientName and ClientVersion identify the platform during ACP initialize.
 	ClientName    string
 	ClientVersion string
@@ -102,24 +110,28 @@ type Options struct {
 	DefaultPermissionMode string
 	// ResolvePermissionMode returns the current global permission mode for this backend.
 	ResolvePermissionMode func() string
-	// Env overrides the default child process environment.
+	// Env overrides the shared child process environment.
 	Env []string
-	// ResolveEnv optionally computes per-session environment variables.
+	// ResolveEnv optionally computes environment variables for the shared host launch.
 	ResolveEnv func(ctx context.Context, spec SessionLaunchSpec) []string
-	// IdleTimeout bounds how long an idle session child remains running.
+	// IdleTimeout bounds how long the idle shared ACP process remains running.
 	IdleTimeout time.Duration
-	// StartTimeout bounds the ACP handshake when launching a session child.
+	// ResolveIdleTimeout optionally resolves IdleTimeout dynamically.
+	ResolveIdleTimeout func() time.Duration
+	// StartTimeout bounds the ACP initialize handshake when launching the shared process.
 	StartTimeout time.Duration
 	// Now and NewID are deterministic testing seams.
 	Now   func() time.Time
 	NewID func() (string, error)
 
-	// BuildArgs constructs CLI arguments for launching the ACP stdio process.
+	// BuildArgs constructs CLI arguments for launching the shared ACP stdio process.
 	BuildArgs func(spec SessionLaunchSpec) []string
-	// PrepareWorkspace runs before spawning a session in directory (e.g. trust file update).
+	// PrepareWorkspace runs before opening a session in directory (e.g. trust file update).
 	PrepareWorkspace func(ctx context.Context, directory string) error
-	// BuildMCPServers optionally supplies session-scoped MCP servers for session/new and session/load.
+	// BuildMCPServers optionally overrides session-scoped MCP servers for session/new and session/load.
 	BuildMCPServers func(ctx context.Context, spec SessionLaunchSpec) ([]acpsdk.McpServer, error)
+	// ResolveMCPGateway supplies the running platform's unified MCP gateway for automatic adaptive injection.
+	ResolveMCPGateway func(ctx context.Context) (agents.MCPGatewayConfig, bool, error)
 	// BuildSystemPrompt optionally supplies session-scoped system instructions when supported.
 	BuildSystemPrompt func(ctx context.Context, spec SessionLaunchSpec) (*SystemPromptSpec, error)
 	// SupportsSystemPrompt overrides how InitializeResponse is checked for systemPrompt support.
@@ -127,22 +139,29 @@ type Options struct {
 	// ResolveACPModeID maps a platform permission mode to an ACP SessionModeId.
 	ResolveACPModeID func(permissionMode string) string
 	// SetModelHook overrides model selection RPC behavior.
-	SetModelHook func(ctx context.Context, conn *acpsdk.Connection, sessionID, model string) error
+	SetModelHook func(context.Context, *acpsdk.Connection, string, string) error
 	// OnSessionOpened receives configOptions/modes returned by session/new or session/load.
 	OnSessionOpened func(ctx context.Context, info SessionOpenInfo)
 	// NormalizeUpdateHook customizes standard ACP SessionUpdate normalization.
 	NormalizeUpdateHook NormalizeUpdateHook
-	// ListModelsHook implements ListModels when the provider supplies a catalog outside ACP.
+	// ListModelsHook implements ListModels when the provider supplies a custom catalog.
+	// When nil and EnableACPModels is true, ListModels probes the shared ACP host's ConfigOptions.
 	ListModelsHook func(ctx context.Context, directory string) ([]agents.ModelInfo, error)
+	// EnableACPModels enables ListModels via ACP session/new ConfigOptions when ListModelsHook is nil.
+	EnableACPModels bool
 	// CapabilitiesOverride adjusts the base ACP capabilities declared by this adapter.
 	CapabilitiesOverride func(base agents.Capabilities) agents.Capabilities
 }
 
-// Adapter implements the platform agent contracts for any ACP-over-stdio backend.
+// Adapter implements the platform agent contracts for any ACP-over-stdio backend
+// using a single shared global child process per backend.
 type Adapter struct {
 	options Options
 	now     func() time.Time
 	newID   func() (string, error)
+
+	hostMu sync.Mutex
+	host   *sharedHost
 
 	mu        sync.Mutex
 	instances map[string]*instance
@@ -200,6 +219,15 @@ func (a *Adapter) execPath() string {
 	return a.options.Executable
 }
 
+func (a *Adapter) resolveIdleTimeout() time.Duration {
+	if a.options.ResolveIdleTimeout != nil {
+		if d := a.options.ResolveIdleTimeout(); d > 0 {
+			return d
+		}
+	}
+	return a.options.IdleTimeout
+}
+
 func (a *Adapter) effectivePermissionMode(turnMode, sessionMode string) string {
 	if m := normalizePermissionMode(turnMode); m != "" {
 		return m
@@ -218,6 +246,12 @@ func (a *Adapter) effectivePermissionMode(turnMode, sessionMode string) string {
 	return PermissionModeAuto
 }
 
+// MCPAutoInjected reports that ACP backends automatically inject the platform
+// MCP gateway per session via session/new and session/load.
+func (a *Adapter) MCPAutoInjected() bool {
+	return a.options.ResolveMCPGateway != nil || a.options.BuildMCPServers != nil
+}
+
 // Capabilities declares the standard features supported via ACP stdio, with optional provider overrides.
 func (a *Adapter) Capabilities() agents.Capabilities {
 	base := agents.Capabilities{
@@ -225,10 +259,11 @@ func (a *Adapter) Capabilities() agents.Capabilities {
 		SessionDiscovery: false,
 		SessionContinue:  true,
 		Stop:             true,
-		ModelSelection:   a.options.ListModelsHook != nil,
+		ModelSelection:   a.options.ListModelsHook != nil || a.options.EnableACPModels,
 		ToolCallEvents:   true,
 		ToolConfirmation: true,
 		Interrupt:        true,
+		SessionPrewarm:   true,
 	}
 	if a.options.CapabilitiesOverride != nil {
 		return a.options.CapabilitiesOverride(base)
@@ -246,6 +281,48 @@ func (a *Adapter) Probe(ctx context.Context) error {
 		return fmt.Errorf("%s: binary %q not found: %w", a.options.Backend, path, err)
 	}
 	return nil
+}
+
+func (a *Adapter) probeWorkDir(fallback string) string {
+	if strings.TrimSpace(fallback) != "" {
+		return fallback
+	}
+	if strings.TrimSpace(a.options.WorkDir) != "" {
+		return a.options.WorkDir
+	}
+	return os.TempDir()
+}
+
+func (a *Adapter) ensureHost(ctx context.Context, fallbackDir string) (*sharedHost, error) {
+	a.hostMu.Lock()
+	defer a.hostMu.Unlock()
+
+	if a.host != nil && !a.host.isClosed() {
+		return a.host, nil
+	}
+
+	workDir := a.probeWorkDir(fallbackDir)
+	host := newSharedHost(hostHooks{
+		backend:            a.options.Backend,
+		clientName:         a.options.ClientName,
+		clientVersion:      a.options.ClientVersion,
+		buildArgs:          a.options.BuildArgs,
+		resolveIdleTimeout: a.resolveIdleTimeout,
+		now:                a.now,
+	})
+
+	startCtx, cancel := context.WithTimeout(ctx, a.options.StartTimeout)
+	defer cancel()
+
+	env := a.options.Env
+	if a.options.ResolveEnv != nil {
+		env = a.options.ResolveEnv(startCtx, SessionLaunchSpec{Directory: workDir})
+	}
+	if err := host.start(startCtx, a.execPath(), workDir, env); err != nil {
+		return nil, err
+	}
+	a.host = host
+	return host, nil
 }
 
 // StartInstance allocates an instance bound to directory.
@@ -281,7 +358,7 @@ func (a *Adapter) StartInstance(ctx context.Context, request agents.StartInstanc
 	}, nil
 }
 
-// StopInstance stops an instance and closes all active ACP child processes under it.
+// StopInstance stops an instance and closes its sessions on the shared ACP host.
 func (a *Adapter) StopInstance(ctx context.Context, instanceID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -300,7 +377,7 @@ func (a *Adapter) StopInstance(ctx context.Context, instanceID string) error {
 	return nil
 }
 
-// Close shuts down all running instances during platform shutdown.
+// Close shuts down all running instances and the shared ACP host during platform shutdown.
 func (a *Adapter) Close(ctx context.Context) error {
 	a.mu.Lock()
 	instances := make([]*instance, 0, len(a.instances))
@@ -313,6 +390,15 @@ func (a *Adapter) Close(ctx context.Context) error {
 	for _, inst := range instances {
 		inst.stop()
 	}
+
+	a.hostMu.Lock()
+	host := a.host
+	a.host = nil
+	a.hostMu.Unlock()
+
+	if host != nil {
+		host.closeAndWait()
+	}
 	return ctx.Err()
 }
 
@@ -321,15 +407,165 @@ func (a *Adapter) ListSessions(ctx context.Context, instanceID string) ([]agents
 	return []agents.SessionRef{}, nil
 }
 
-// ListModels delegates to ListModelsHook when configured.
+// ListModels delegates to ListModelsHook when configured, or probes ACP session/new ConfigOptions when EnableACPModels is true.
 func (a *Adapter) ListModels(ctx context.Context, directory string) ([]agents.ModelInfo, error) {
-	if a.options.ListModelsHook == nil {
+	if a.options.ListModelsHook != nil {
+		return a.options.ListModelsHook(ctx, directory)
+	}
+	if !a.options.EnableACPModels {
 		return nil, fmt.Errorf("%s: model listing not supported", a.options.Backend)
 	}
-	return a.options.ListModelsHook(ctx, directory)
+	return a.ListModelsViaACP(ctx, directory)
 }
 
-// CreateSession allocates a pending session reference lazily bound on the first turn.
+// ListModelsViaACP opens a temporary probe session on the shared ACP host to extract
+// model and thought_level variant definitions directly from ConfigOptions.
+func (a *Adapter) ListModelsViaACP(ctx context.Context, directory string) ([]agents.ModelInfo, error) {
+	dir := a.probeWorkDir(directory)
+	if a.options.PrepareWorkspace != nil {
+		_ = a.options.PrepareWorkspace(ctx, dir)
+	}
+
+	host, err := a.ensureHost(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	host.beginOp()
+	defer host.endOp()
+
+	conn := host.connection()
+	if conn == nil {
+		return nil, ErrSessionClosed
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, a.options.StartTimeout)
+	defer cancel()
+
+	newRes, err := acpsdk.SendRequest[acpsdk.NewSessionResponse](conn, probeCtx, acpsdk.AgentMethodSessionNew, acpsdk.NewSessionRequest{
+		Cwd:        dir,
+		McpServers: []acpsdk.McpServer{},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: probe acp models: %w", a.options.Backend, err)
+	}
+
+	initCaps := host.initCaps()
+	if initCaps.SessionCapabilities.Close != nil && newRes.SessionId != "" {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, _ = acpsdk.SendRequest[acpsdk.CloseSessionResponse](conn, closeCtx, acpsdk.AgentMethodSessionClose, acpsdk.CloseSessionRequest{
+			SessionId: newRes.SessionId,
+		})
+		closeCancel()
+	}
+
+	return ExtractModelsFromConfigOptions(a.options.Backend, initCaps, newRes.ConfigOptions), nil
+}
+
+// PrewarmSession opens a reusable ACP draft session before the first turn so
+// the UI can inspect live models (with thought_level variants) and native slash commands.
+func (a *Adapter) PrewarmSession(ctx context.Context, instanceID string, options agents.PrewarmSessionOptions) (*agents.PrewarmSessionResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	inst, err := a.getInstance(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	if err := inst.ensureRunning(); err != nil {
+		return nil, err
+	}
+	if a.options.PrepareWorkspace != nil {
+		_ = a.options.PrepareWorkspace(ctx, inst.directory)
+	}
+
+	host, err := a.ensureHost(inst.ctx, inst.directory)
+	if err != nil {
+		return nil, fmt.Errorf("%s: prewarm start host: %w", a.options.Backend, err)
+	}
+
+	permMode := a.effectivePermissionMode(options.PermissionMode, "")
+	sess := newACPSession(inst, host, "", "", permMode, a.now, sessionHooks{
+		buildMCPServers:      a.options.BuildMCPServers,
+		resolveMCPGateway:    a.options.ResolveMCPGateway,
+		selfExecutable:       a.options.SelfExecutable,
+		buildSystemPrompt:    a.options.BuildSystemPrompt,
+		supportsSystemPrompt: a.options.SupportsSystemPrompt,
+		resolveACPModeID:     a.options.ResolveACPModeID,
+		setModelHook:         a.options.SetModelHook,
+		onSessionOpened:      a.options.OnSessionOpened,
+		normalizeHook:        a.options.NormalizeUpdateHook,
+	})
+
+	openCtx, cancel := context.WithTimeout(ctx, a.options.StartTimeout)
+	defer cancel()
+	if err := sess.openOnHost(openCtx, nil); err != nil {
+		return nil, fmt.Errorf("%s: prewarm session: %w", a.options.Backend, err)
+	}
+	if sess.sessionID == "" {
+		_ = sess.close()
+		return nil, fmt.Errorf("%s: prewarm session: acp reported no session id", a.options.Backend)
+	}
+
+	id, err := a.newID()
+	if err != nil {
+		_ = sess.close()
+		return nil, fmt.Errorf("%s: allocate draft id: %w", a.options.Backend, err)
+	}
+	draftID := "draft-" + id
+	inst.setDraft(draftID, sess)
+
+	cmds := sess.waitCommands(ctx, 250*time.Millisecond)
+	cfgOpts := sess.configOptionsSnapshot()
+	models := ExtractModelsFromConfigOptions(a.options.Backend, host.initCaps(), cfgOpts)
+	defaultModel := ExtractDefaultModelFromConfigOptions(cfgOpts)
+
+	return &agents.PrewarmSessionResult{
+		DraftID:         draftID,
+		NativeSessionID: sess.sessionID,
+		Models:          models,
+		Commands:        cmds,
+		DefaultModel:    defaultModel,
+	}, nil
+}
+
+// DiscardPrewarmSession releases an unused draft session and closes it on the ACP host.
+func (a *Adapter) DiscardPrewarmSession(ctx context.Context, instanceID string, draftID string) error {
+	if strings.TrimSpace(draftID) == "" {
+		return nil
+	}
+	inst, err := a.getInstance(instanceID)
+	if err != nil {
+		return nil
+	}
+	draft := inst.takeDraft(draftID)
+	if draft != nil {
+		return draft.close()
+	}
+	return nil
+}
+
+// ListSessionCommands returns the native ACP slash commands advertised via
+// available_commands_update for the session.
+func (a *Adapter) ListSessionCommands(ctx context.Context, ref agents.SessionRef) ([]agents.PlatformCommand, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := ref.Validate(); err != nil {
+		return nil, err
+	}
+	inst, err := a.getInstance(ref.InstanceID)
+	if err != nil {
+		return nil, err
+	}
+	sess := inst.getSession(inst.resolve(ref.SessionID))
+	if sess == nil || sess.isClosed() {
+		return []agents.PlatformCommand{}, nil
+	}
+	return sess.getCommands(), nil
+}
+
+// CreateSession promotes a prewarmed draft when DraftID is provided and live,
+// or allocates a pending session reference lazily bound on the first turn.
 func (a *Adapter) CreateSession(ctx context.Context, instanceID string, options agents.CreateSessionOptions) (*agents.SessionRef, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -343,6 +579,27 @@ func (a *Adapter) CreateSession(ctx context.Context, instanceID string, options 
 	}
 	if a.options.PrepareWorkspace != nil {
 		_ = a.options.PrepareWorkspace(ctx, inst.directory)
+	}
+
+	if draftID := strings.TrimSpace(options.DraftID); draftID != "" {
+		if draft := inst.takeDraft(draftID); draft != nil && !draft.isClosed() && draft.sessionID != "" {
+			permMode := normalizePermissionMode(options.PermissionMode)
+			draft.configureSelection(ctx, options.Model, permMode)
+			inst.setSession(draft.sessionID, draft)
+			a.mu.Lock()
+			a.sessions[sessionKey{instanceID: instanceID, sessionID: draft.sessionID}] = &sessionState{
+				title:          options.Title,
+				model:          options.Model,
+				permissionMode: permMode,
+			}
+			a.mu.Unlock()
+			return &agents.SessionRef{
+				InstanceID: instanceID,
+				Backend:    a.options.Backend,
+				SessionID:  draft.sessionID,
+				Title:      options.Title,
+			}, nil
+		}
 	}
 
 	id, err := a.newID()
@@ -412,7 +669,7 @@ func (a *Adapter) adoptSession(ctx context.Context, ref agents.SessionRef) (*age
 	}, nil
 }
 
-// SendMessage delivers one user turn to the session's ACP stdio process.
+// SendMessage delivers one user turn to the session on the shared ACP host.
 func (a *Adapter) SendMessage(ctx context.Context, ref agents.SessionRef, message agents.SendMessageRequest) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -450,7 +707,7 @@ func (a *Adapter) SendMessage(ctx context.Context, ref agents.SessionRef, messag
 
 	sess := inst.getSession(inst.resolve(ref.SessionID))
 	if sess == nil || sess.isClosed() {
-		sess, err = a.openSession(inst, ref.SessionID, model, effectivePermMode, message.OnNativeSessionBound)
+		sess, err = a.openSession(ctx, inst, ref.SessionID, model, effectivePermMode, message.OnNativeSessionBound)
 		if err != nil {
 			return err
 		}
@@ -459,13 +716,8 @@ func (a *Adapter) SendMessage(ctx context.Context, ref agents.SessionRef, messag
 	return sess.sendTurn(message.Text, message.Model, normalizePermissionMode(message.PermissionMode), message.Images)
 }
 
-func (s *acpSession) isClosed() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.closed
-}
-
 func (a *Adapter) openSession(
+	ctx context.Context,
 	inst *instance,
 	sessionID string,
 	model string,
@@ -480,18 +732,21 @@ func (a *Adapter) openSession(
 		return existing, nil
 	}
 
+	host, err := a.ensureHost(inst.ctx, inst.directory)
+	if err != nil {
+		return nil, fmt.Errorf("%s: start child for session %q: %w", a.options.Backend, sessionID, err)
+	}
+
 	pending := IsPendingSession(key)
 	resumeID := key
 	if pending {
 		resumeID = ""
 	}
 
-	sess := newACPSession(inst, resumeID, model, permMode, a.options.IdleTimeout, a.now, sessionHooks{
-		clientName:           a.options.ClientName,
-		clientVersion:        a.options.ClientVersion,
-		buildArgs:            a.options.BuildArgs,
-		prepareWorkspace:     a.options.PrepareWorkspace,
+	sess := newACPSession(inst, host, resumeID, model, permMode, a.now, sessionHooks{
 		buildMCPServers:      a.options.BuildMCPServers,
+		resolveMCPGateway:    a.options.ResolveMCPGateway,
+		selfExecutable:       a.options.SelfExecutable,
 		buildSystemPrompt:    a.options.BuildSystemPrompt,
 		supportsSystemPrompt: a.options.SupportsSystemPrompt,
 		resolveACPModeID:     a.options.ResolveACPModeID,
@@ -500,20 +755,10 @@ func (a *Adapter) openSession(
 		normalizeHook:        a.options.NormalizeUpdateHook,
 	})
 
-	startCtx, cancel := context.WithTimeout(inst.ctx, a.options.StartTimeout)
-	env := a.options.Env
-	if a.options.ResolveEnv != nil {
-		env = a.options.ResolveEnv(startCtx, SessionLaunchSpec{
-			Directory:       inst.directory,
-			Model:           model,
-			PermissionMode:  permMode,
-			NativeSessionID: resumeID,
-			IsResume:        !pending,
-		})
-	}
-	err := sess.start(startCtx, a.execPath(), env, bind)
-	cancel()
-	if err != nil {
+	openCtx, cancel := context.WithTimeout(ctx, a.options.StartTimeout)
+	defer cancel()
+
+	if err := sess.openOnHost(openCtx, bind); err != nil {
 		return nil, fmt.Errorf("%s: start child for session %q: %w", a.options.Backend, sessionID, err)
 	}
 

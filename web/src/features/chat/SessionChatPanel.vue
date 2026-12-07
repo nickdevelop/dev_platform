@@ -54,8 +54,7 @@ import { ProviderSlashSource as PlatformSlashSource } from './composer/dropdown/
 import { WorkspaceFileSource } from './composer/dropdown/sources/WorkspaceFileSource'
 import { SessionMentionSource } from './composer/dropdown/sources/SessionMentionSource'
 import { resolveSessionMentions } from './composer/sessionMentionResolver'
-import { dispatchSlashCommand } from './composer/slashActionDispatcher'
-import { getSessionHistory, executeCommand, compactSession } from '../../api/sessions'
+import { getSessionHistory } from '../../api/sessions'
 import type { ImageAttachment } from '../../api/messageTypes'
 import {
   type SendShortcut,
@@ -882,41 +881,7 @@ async function stop() {
   busy.value = false
 }
 
-async function handleSlashCommand(input: string): Promise<boolean> {
-  const session = activeSession.value
-  if (!session) return false
-
-  busy.value = true
-  try {
-    const res = await dispatchSlashCommand(input, {
-      projectId: props.projectId,
-      sessionId: session.id,
-      findCommand: (cmdName) => platformSlashSource.findCommand(cmdName),
-      compactSession,
-    })
-    if (!res.handled) {
-      busy.value = false
-      return false
-    }
-    if (res.notice) {
-      toolNotice.value = res.notice
-    }
-    if (res.clearInput) {
-      messageText.value = ''
-    }
-    busy.value = false
-    return true
-  } catch (err: unknown) {
-    toolNotice.value = `执行失败: ${err instanceof Error ? err.message : String(err)}`
-    busy.value = false
-    return true
-  }
-}
-
 async function onSubmit() {
-  if (await handleSlashCommand(messageText.value)) {
-    return
-  }
   if (isRunning.value) {
     await stop()
     return

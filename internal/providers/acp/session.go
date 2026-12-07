@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,11 +13,10 @@ import (
 	acpsdk "github.com/coder/acp-go-sdk"
 
 	"devplatform/internal/core/agents"
-	"devplatform/internal/core/platform"
 )
 
 var (
-	// ErrSessionClosed indicates the underlying ACP stdio session process is closed.
+	// ErrSessionClosed indicates the underlying ACP session or shared host is closed.
 	ErrSessionClosed = errors.New("acp: session process closed")
 	// ErrTurnInProgress indicates a prompt turn is already running for this session.
 	ErrTurnInProgress = errors.New("acp: turn already in progress")
@@ -32,11 +29,9 @@ type pendingPermission struct {
 }
 
 type sessionHooks struct {
-	clientName           string
-	clientVersion        string
-	buildArgs            func(SessionLaunchSpec) []string
-	prepareWorkspace     func(context.Context, string) error
 	buildMCPServers      func(context.Context, SessionLaunchSpec) ([]acpsdk.McpServer, error)
+	resolveMCPGateway    func(context.Context) (agents.MCPGatewayConfig, bool, error)
+	selfExecutable       string
 	buildSystemPrompt    func(context.Context, SessionLaunchSpec) (*SystemPromptSpec, error)
 	supportsSystemPrompt func(acpsdk.InitializeResponse) bool
 	resolveACPModeID     func(string) string
@@ -45,170 +40,180 @@ type sessionHooks struct {
 	normalizeHook        NormalizeUpdateHook
 }
 
-// acpSession manages one long-lived ACP stdio child process and its SDK connection.
+// acpSession manages one logical ACP conversation multiplexed onto a sharedHost.
 type acpSession struct {
 	inst           *instance
+	host           *sharedHost
 	sessionID      string
 	model          string
 	permissionMode string
-	idleTimeout    time.Duration
 	now            func() time.Time
 	hooks          sessionHooks
 
-	mu               sync.Mutex
-	cmd              *exec.Cmd
-	stdin            io.WriteCloser
-	conn             *acpsdk.Connection
-	normalizer       *EventNormalizer
-	idleTimer        *time.Timer
-	turnRunning      bool
-	promptDispatched bool
-	turnCancel       context.CancelFunc
-	closed           bool
-	done             chan struct{}
-	waitOnce         sync.Once
-	modelConfigID    acpsdk.SessionConfigId
-	activeACPModeID  string
-	suppressUpdates  atomic.Bool
-	permSeq          atomic.Uint64
-	permMu           sync.Mutex
-	pendingPerms     map[string]*pendingPermission
+	mu                   sync.Mutex
+	normalizer           *EventNormalizer
+	turnRunning          bool
+	promptDispatched     bool
+	turnCancel           context.CancelFunc
+	closed               bool
+	done                 chan struct{}
+	doneOnce             sync.Once
+	modelConfigID        acpsdk.SessionConfigId
+	thoughtLevelConfigID acpsdk.SessionConfigId
+	activeACPModeID      string
+	suppressUpdates      atomic.Bool
+	permSeq              atomic.Uint64
+	permMu               sync.Mutex
+	pendingPerms         map[string]*pendingPermission
+	cmdMu                sync.Mutex
+	commands             []agents.PlatformCommand
+	commandsReady        chan struct{}
+	commandsReadyOnce    sync.Once
+	lastConfigOptions    []acpsdk.SessionConfigOption
 }
 
 func newACPSession(
 	inst *instance,
+	host *sharedHost,
 	sessionID string,
 	model string,
 	permissionMode string,
-	idleTimeout time.Duration,
 	now func() time.Time,
 	hooks sessionHooks,
 ) *acpSession {
-	if idleTimeout <= 0 {
-		idleTimeout = 10 * time.Minute
-	}
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
-	}
-	if hooks.clientName == "" {
-		hooks.clientName = "dev_platform"
-	}
-	if hooks.clientVersion == "" {
-		hooks.clientVersion = "1.0.0"
 	}
 	norm := NewEventNormalizer(inst.backend, inst.id, sessionID, now, hooks.normalizeHook)
 	norm.SetModel(model)
 	return &acpSession{
 		inst:           inst,
+		host:           host,
 		sessionID:      sessionID,
 		model:          model,
 		permissionMode: permissionMode,
-		idleTimeout:    idleTimeout,
 		now:            now,
 		hooks:          hooks,
 		normalizer:     norm,
 		done:           make(chan struct{}),
 		pendingPerms:   make(map[string]*pendingPermission),
+		commandsReady:  make(chan struct{}),
 	}
 }
 
-func (s *acpSession) start(ctx context.Context, executable string, env []string, onBound func(string) error) error {
+func (s *acpSession) setCommands(cmds []agents.PlatformCommand) {
+	s.cmdMu.Lock()
+	copied := make([]agents.PlatformCommand, len(cmds))
+	copy(copied, cmds)
+	s.commands = copied
+	s.cmdMu.Unlock()
+	s.commandsReadyOnce.Do(func() { close(s.commandsReady) })
+}
+
+func (s *acpSession) getCommands() []agents.PlatformCommand {
+	s.cmdMu.Lock()
+	defer s.cmdMu.Unlock()
+	if len(s.commands) == 0 {
+		return []agents.PlatformCommand{}
+	}
+	out := make([]agents.PlatformCommand, len(s.commands))
+	copy(out, s.commands)
+	return out
+}
+
+func (s *acpSession) waitCommands(ctx context.Context, maxWait time.Duration) []agents.PlatformCommand {
+	if maxWait > 0 {
+		timer := time.NewTimer(maxWait)
+		defer timer.Stop()
+		select {
+		case <-s.commandsReady:
+		case <-timer.C:
+		case <-ctx.Done():
+		}
+	}
+	return s.getCommands()
+}
+
+func (s *acpSession) configOptionsSnapshot() []acpsdk.SessionConfigOption {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]acpsdk.SessionConfigOption, len(s.lastConfigOptions))
+	copy(out, s.lastConfigOptions)
+	return out
+}
+
+func (s *acpSession) configureSelection(ctx context.Context, model, permMode string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.host == nil || s.host.isClosed() {
+		return
+	}
+	conn := s.host.connection()
+	if conn == nil {
+		return
+	}
+	if model != "" && model != s.model {
+		s.model = model
+		s.normalizer.SetModel(model)
+		_ = s.applyModelLocked(ctx, model)
+	}
+	if permMode != "" && permMode != s.permissionMode {
+		s.permissionMode = permMode
+		if modeID := s.mappedACPModeID(permMode); modeID != "" && modeID != s.activeACPModeID {
+			s.activeACPModeID = modeID
+			_, _ = acpsdk.SendRequest[acpsdk.SetSessionModeResponse](conn, ctx, acpsdk.AgentMethodSessionSetMode, acpsdk.SetSessionModeRequest{
+				SessionId: acpsdk.SessionId(s.sessionID),
+				ModeId:    acpsdk.SessionModeId(modeID),
+			})
+		}
+	}
+}
+
+func (s *acpSession) openOnHost(ctx context.Context, onBound func(string) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return ErrSessionClosed
 	}
-
-	if s.hooks.prepareWorkspace != nil {
-		if err := s.hooks.prepareWorkspace(ctx, s.inst.directory); err != nil {
-			return fmt.Errorf("%s: prepare workspace: %w", s.inst.backend, err)
-		}
+	if s.host == nil || s.host.isClosed() {
+		return ErrSessionClosed
 	}
+
+	s.host.beginOp()
+	defer s.host.endOp()
+
+	conn := s.host.connection()
+	if conn == nil {
+		return ErrSessionClosed
+	}
+	initRes := s.host.initResponse()
+	initCaps := initRes.AgentCapabilities
 
 	spec := SessionLaunchSpec{
-		Directory:       s.inst.directory,
-		Model:           s.model,
-		PermissionMode:  s.permissionMode,
-		NativeSessionID: s.sessionID,
-		IsResume:        s.sessionID != "",
+		Directory:         s.inst.directory,
+		Model:             s.model,
+		PermissionMode:    s.permissionMode,
+		NativeSessionID:   s.sessionID,
+		IsResume:          s.sessionID != "",
+		AgentCapabilities: &initCaps,
 	}
-
-	var args []string
-	if s.hooks.buildArgs != nil {
-		args = s.hooks.buildArgs(spec)
-	}
-
-	cmd := exec.CommandContext(s.inst.ctx, executable, args...)
-	cmd.Dir = s.inst.directory
-	if len(env) > 0 {
-		cmd.Env = env
-	}
-
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return fmt.Errorf("%s: stdin pipe: %w", s.inst.backend, err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return fmt.Errorf("%s: stdout pipe: %w", s.inst.backend, err)
-	}
-
-	if err := platform.New().Process().ConfigureDetached(cmd); err != nil {
-		_ = stdin.Close()
-		_ = stdout.Close()
-		return fmt.Errorf("%s: configure child process: %w", s.inst.backend, err)
-	}
-
-	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		return platform.New().Process().Terminate(cmd.Process.Pid)
-	}
-	cmd.WaitDelay = 2 * time.Second
-
-	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		_ = stdout.Close()
-		return fmt.Errorf("%s: start process: %w", s.inst.backend, err)
-	}
-	if err := platform.New().Process().Attach(cmd.Process); err != nil {
-		_ = platform.New().Process().Terminate(cmd.Process.Pid)
-		_ = cmd.Wait()
-		return fmt.Errorf("%s: supervise child process: %w", s.inst.backend, err)
-	}
-
-	s.cmd = cmd
-	s.stdin = stdin
-	s.conn = acpsdk.NewConnection(s.handleInbound, stdin, stdout)
-
-	go s.monitorConn(stdout)
-
-	// Step 1: initialize (honestly advertise no client-side FS/Terminal capabilities).
-	initRes, err := acpsdk.SendRequest[acpsdk.InitializeResponse](s.conn, ctx, acpsdk.AgentMethodInitialize, acpsdk.InitializeRequest{
-		ProtocolVersion: acpsdk.ProtocolVersionNumber,
-		ClientInfo: &acpsdk.Implementation{
-			Name:    s.hooks.clientName,
-			Version: s.hooks.clientVersion,
-		},
-		ClientCapabilities: acpsdk.ClientCapabilities{},
-	})
-	if err != nil {
-		s.abortStartLocked()
-		return fmt.Errorf("%s: initialize acp: %w", s.inst.backend, err)
-	}
-	spec.AgentCapabilities = &initRes.AgentCapabilities
 
 	mcpServers := []acpsdk.McpServer{}
 	if s.hooks.buildMCPServers != nil {
 		built, mcpErr := s.hooks.buildMCPServers(ctx, spec)
 		if mcpErr != nil {
-			s.abortStartLocked()
 			return fmt.Errorf("%s: build mcp servers: %w", s.inst.backend, mcpErr)
 		}
 		if built != nil {
 			mcpServers = built
+		}
+	} else if s.hooks.resolveMCPGateway != nil {
+		cfg, enabled, mcpErr := s.hooks.resolveMCPGateway(ctx)
+		if mcpErr != nil {
+			return fmt.Errorf("%s: resolve mcp gateway: %w", s.inst.backend, mcpErr)
+		}
+		if enabled {
+			mcpServers = BuildAdaptiveMCPServers(initCaps.McpCapabilities, cfg, s.hooks.selfExecutable)
 		}
 	}
 
@@ -216,7 +221,6 @@ func (s *acpSession) start(ctx context.Context, executable string, env []string,
 	if s.hooks.buildSystemPrompt != nil && s.canSendSystemPrompt(initRes) {
 		builtPrompt, spErr := s.hooks.buildSystemPrompt(ctx, spec)
 		if spErr != nil {
-			s.abortStartLocked()
 			return fmt.Errorf("%s: build system prompt: %w", s.inst.backend, spErr)
 		}
 		if builtPrompt != nil {
@@ -224,18 +228,16 @@ func (s *acpSession) start(ctx context.Context, executable string, env []string,
 		}
 	}
 
-	// Step 2: session/new or session/load
 	var configOptions []acpsdk.SessionConfigOption
 	var modes *acpsdk.SessionModeState
 
 	if s.sessionID == "" {
-		newRes, err := acpsdk.SendRequest[acpsdk.NewSessionResponse](s.conn, ctx, acpsdk.AgentMethodSessionNew, acpsdk.NewSessionRequest{
+		newRes, err := acpsdk.SendRequest[acpsdk.NewSessionResponse](conn, ctx, acpsdk.AgentMethodSessionNew, acpsdk.NewSessionRequest{
 			Cwd:          s.inst.directory,
 			McpServers:   mcpServers,
 			SystemPrompt: sysPrompt,
 		})
 		if err != nil {
-			s.abortStartLocked()
 			return fmt.Errorf("%s: new acp session: %w", s.inst.backend, err)
 		}
 		configOptions = newRes.ConfigOptions
@@ -243,9 +245,12 @@ func (s *acpSession) start(ctx context.Context, executable string, env []string,
 		if newRes.SessionId != "" {
 			s.sessionID = string(newRes.SessionId)
 			s.normalizer.SetSessionID(s.sessionID)
+			s.host.registerSession(s.sessionID, s)
 			if onBound != nil {
 				if err := onBound(s.sessionID); err != nil {
-					s.abortStartLocked()
+					s.host.unregisterSession(s.sessionID, s)
+					s.sendCloseBestEffort(s.sessionID)
+					s.closeLocalLocked()
 					return err
 				}
 			}
@@ -254,7 +259,8 @@ func (s *acpSession) start(ctx context.Context, executable string, env []string,
 		// Suppress history replay notifications emitted during session/load so they
 		// do not duplicate messages into the live subscriber stream.
 		s.suppressUpdates.Store(true)
-		loadRes, err := acpsdk.SendRequest[acpsdk.LoadSessionResponse](s.conn, ctx, acpsdk.AgentMethodSessionLoad, acpsdk.LoadSessionRequest{
+		s.host.registerSession(s.sessionID, s)
+		loadRes, err := acpsdk.SendRequest[acpsdk.LoadSessionResponse](conn, ctx, acpsdk.AgentMethodSessionLoad, acpsdk.LoadSessionRequest{
 			SessionId:    acpsdk.SessionId(s.sessionID),
 			Cwd:          s.inst.directory,
 			McpServers:   mcpServers,
@@ -262,35 +268,35 @@ func (s *acpSession) start(ctx context.Context, executable string, env []string,
 		})
 		s.suppressUpdates.Store(false)
 		if err != nil {
-			s.abortStartLocked()
+			s.host.unregisterSession(s.sessionID, s)
 			return fmt.Errorf("%s: load acp session: %w", s.inst.backend, err)
 		}
 		configOptions = loadRes.ConfigOptions
 		modes = loadRes.Modes
 	}
 
+	s.lastConfigOptions = configOptions
 	s.modelConfigID = findModelConfigID(configOptions)
+	s.thoughtLevelConfigID = findThoughtLevelConfigID(configOptions)
 	if s.hooks.onSessionOpened != nil {
 		s.hooks.onSessionOpened(ctx, SessionOpenInfo{
 			SessionID:     s.sessionID,
 			ConfigOptions: configOptions,
 			Modes:         modes,
-			Capabilities:  initRes.AgentCapabilities,
+			Capabilities:  initCaps,
 		})
 	}
 
-	// Step 3: set model if configured.
 	if s.model != "" {
 		_ = s.applyModelLocked(ctx, s.model)
 	}
 
-	// Step 4: set mode if mapped from permission mode and not already active.
 	if modeID := s.mappedACPModeID(s.permissionMode); modeID != "" {
 		if modes != nil && modes.CurrentModeId == acpsdk.SessionModeId(modeID) {
 			s.activeACPModeID = modeID
 		} else {
 			s.activeACPModeID = modeID
-			_, _ = acpsdk.SendRequest[acpsdk.SetSessionModeResponse](s.conn, ctx, acpsdk.AgentMethodSessionSetMode, acpsdk.SetSessionModeRequest{
+			_, _ = acpsdk.SendRequest[acpsdk.SetSessionModeResponse](conn, ctx, acpsdk.AgentMethodSessionSetMode, acpsdk.SetSessionModeRequest{
 				SessionId: acpsdk.SessionId(s.sessionID),
 				ModeId:    acpsdk.SessionModeId(modeID),
 			})
@@ -309,8 +315,25 @@ func (s *acpSession) start(ctx context.Context, executable string, env []string,
 		},
 	})
 
-	s.resetIdleTimerLocked()
 	return nil
+}
+
+func (s *acpSession) sendCloseBestEffort(sessionID string) {
+	if s.host == nil || sessionID == "" || s.host.isClosed() {
+		return
+	}
+	if s.host.initCaps().SessionCapabilities.Close == nil {
+		return
+	}
+	conn := s.host.connection()
+	if conn == nil {
+		return
+	}
+	closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, _ = acpsdk.SendRequest[acpsdk.CloseSessionResponse](conn, closeCtx, acpsdk.AgentMethodSessionClose, acpsdk.CloseSessionRequest{
+		SessionId: acpsdk.SessionId(sessionID),
+	})
 }
 
 func (s *acpSession) canSendSystemPrompt(initRes acpsdk.InitializeResponse) bool {
@@ -330,91 +353,96 @@ func (s *acpSession) mappedACPModeID(permMode string) string {
 	return ""
 }
 
-func findModelConfigID(options []acpsdk.SessionConfigOption) acpsdk.SessionConfigId {
-	for _, opt := range options {
-		if opt.Select == nil {
-			continue
-		}
-		if opt.Select.Category != nil && *opt.Select.Category == acpsdk.SessionConfigOptionCategoryModel {
-			return opt.Select.Id
-		}
-		if opt.Select.Id == "model" {
-			return opt.Select.Id
-		}
+func (s *acpSession) applyModelLocked(ctx context.Context, rawModel string) error {
+	conn := s.host.connection()
+	if conn == nil {
+		return ErrSessionClosed
 	}
-	return ""
-}
-
-func (s *acpSession) applyModelLocked(ctx context.Context, model string) error {
 	if s.hooks.setModelHook != nil {
-		return s.hooks.setModelHook(ctx, s.conn, s.sessionID, model)
+		return s.hooks.setModelHook(ctx, conn, s.sessionID, rawModel)
 	}
+
+	modelID, variant := splitModelVariant(rawModel)
+	var err error
 	if s.modelConfigID != "" {
-		_, err := acpsdk.SendRequest[acpsdk.SetSessionConfigOptionResponse](s.conn, ctx, acpsdk.AgentMethodSessionSetConfigOption, acpsdk.SetSessionConfigOptionRequest{
+		_, err = acpsdk.SendRequest[acpsdk.SetSessionConfigOptionResponse](conn, ctx, acpsdk.AgentMethodSessionSetConfigOption, acpsdk.SetSessionConfigOptionRequest{
 			ValueId: &acpsdk.SetSessionConfigOptionValueId{
 				SessionId: acpsdk.SessionId(s.sessionID),
 				ConfigId:  s.modelConfigID,
-				Value:     acpsdk.SessionConfigValueId(model),
+				Value:     acpsdk.SessionConfigValueId(modelID),
 			},
 		})
+	} else {
+		// Try standard session/set_config_option first; fall back to legacy session/set_model
+		// on -32601 Method not found for ACP agents built on earlier schema drafts.
+		_, err = acpsdk.SendRequest[acpsdk.SetSessionConfigOptionResponse](conn, ctx, acpsdk.AgentMethodSessionSetConfigOption, acpsdk.SetSessionConfigOptionRequest{
+			ValueId: &acpsdk.SetSessionConfigOptionValueId{
+				SessionId: acpsdk.SessionId(s.sessionID),
+				ConfigId:  "model",
+				Value:     acpsdk.SessionConfigValueId(modelID),
+			},
+		})
+		if err != nil {
+			var reqErr *acpsdk.RequestError
+			if errors.As(err, &reqErr) && reqErr.Code == -32601 {
+				_, err = acpsdk.SendRequest[json.RawMessage](conn, ctx, "session/set_model", struct {
+					SessionID string `json:"sessionId"`
+					ModelID   string `json:"modelId"`
+				}{
+					SessionID: s.sessionID,
+					ModelID:   modelID,
+				})
+			}
+		}
+	}
+	if err != nil {
 		return err
 	}
-	// Try standard session/set_config_option first; fall back to legacy session/set_model
-	// on -32601 Method not found for ACP agents built on earlier schema drafts.
-	_, err := acpsdk.SendRequest[acpsdk.SetSessionConfigOptionResponse](s.conn, ctx, acpsdk.AgentMethodSessionSetConfigOption, acpsdk.SetSessionConfigOptionRequest{
-		ValueId: &acpsdk.SetSessionConfigOptionValueId{
-			SessionId: acpsdk.SessionId(s.sessionID),
-			ConfigId:  "model",
-			Value:     acpsdk.SessionConfigValueId(model),
-		},
-	})
-	if err == nil {
-		return nil
-	}
-	var reqErr *acpsdk.RequestError
-	if errors.As(err, &reqErr) && reqErr.Code == -32601 {
-		_, legacyErr := acpsdk.SendRequest[json.RawMessage](s.conn, ctx, "session/set_model", struct {
-			SessionID string `json:"sessionId"`
-			ModelID   string `json:"modelId"`
-		}{
-			SessionID: s.sessionID,
-			ModelID:   model,
+
+	if variant != "" {
+		tlConfigID := s.thoughtLevelConfigID
+		if tlConfigID == "" {
+			tlConfigID = "thought_level"
+		}
+		_, _ = acpsdk.SendRequest[acpsdk.SetSessionConfigOptionResponse](conn, ctx, acpsdk.AgentMethodSessionSetConfigOption, acpsdk.SetSessionConfigOptionRequest{
+			ValueId: &acpsdk.SetSessionConfigOptionValueId{
+				SessionId: acpsdk.SessionId(s.sessionID),
+				ConfigId:  tlConfigID,
+				Value:     acpsdk.SessionConfigValueId(variant),
+			},
 		})
-		return legacyErr
 	}
-	return err
+	return nil
 }
 
-func (s *acpSession) waitCmd() {
-	s.waitOnce.Do(func() {
-		if s.cmd != nil {
-			_ = s.cmd.Wait()
-		}
-	})
+func (s *acpSession) isClosed() bool {
+	s.mu.Lock()
+	closed := s.closed
+	host := s.host
+	s.mu.Unlock()
+	if closed {
+		return true
+	}
+	return host == nil || host.isClosed()
 }
 
-func (s *acpSession) monitorConn(stdout io.ReadCloser) {
-	defer stdout.Close()
-	defer close(s.done)
-	defer func() {
-		s.waitCmd()
-		if s.sessionID != "" {
-			s.inst.removeSession(s.sessionID)
-		}
-	}()
-
-	<-s.conn.Done()
-
+func (s *acpSession) onHostExited() {
 	s.mu.Lock()
 	wasRunning := s.turnRunning
 	turnID := s.normalizer.CurrentTurnID()
 	s.closed = true
 	s.turnRunning = false
-	if s.idleTimer != nil {
-		s.idleTimer.Stop()
+	if s.turnCancel != nil {
+		s.turnCancel()
+		s.turnCancel = nil
 	}
+	s.doneOnce.Do(func() { close(s.done) })
+	sessionID := s.sessionID
 	s.mu.Unlock()
 
+	if sessionID != "" {
+		s.inst.removeSession(sessionID)
+	}
 	s.cancelAllPendingPermissions()
 
 	if wasRunning {
@@ -423,7 +451,7 @@ func (s *acpSession) monitorConn(stdout io.ReadCloser) {
 		}
 		s.inst.broadcast(agents.NormalizedEvent{
 			InstanceID: s.inst.id,
-			SessionID:  s.sessionID,
+			SessionID:  sessionID,
 			Backend:    s.inst.backend,
 			Timestamp:  s.now(),
 			Type:       agents.EventTurn,
@@ -435,7 +463,7 @@ func (s *acpSession) monitorConn(stdout io.ReadCloser) {
 		})
 		s.inst.broadcast(agents.NormalizedEvent{
 			InstanceID: s.inst.id,
-			SessionID:  s.sessionID,
+			SessionID:  sessionID,
 			Backend:    s.inst.backend,
 			Timestamp:  s.now(),
 			Type:       agents.EventError,
@@ -444,48 +472,6 @@ func (s *acpSession) monitorConn(stdout io.ReadCloser) {
 				Message: fmt.Sprintf("%s acp child exited unexpectedly", s.inst.backend),
 			},
 		})
-	}
-}
-
-func (s *acpSession) handleInbound(ctx context.Context, method string, params json.RawMessage) (any, *acpsdk.RequestError) {
-	switch method {
-	case acpsdk.ClientMethodSessionRequestPermission:
-		var req acpsdk.RequestPermissionRequest
-		if err := json.Unmarshal(params, &req); err != nil {
-			return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
-		}
-		if err := req.Validate(); err != nil {
-			return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
-		}
-		resp, err := s.handlePermissionRequest(ctx, req)
-		if err != nil {
-			if re, ok := err.(*acpsdk.RequestError); ok {
-				return nil, re
-			}
-			return nil, acpsdk.NewInternalError(map[string]any{"error": err.Error()})
-		}
-		return resp, nil
-
-	case acpsdk.ClientMethodSessionUpdate:
-		if s.suppressUpdates.Load() {
-			return nil, nil
-		}
-		var notif acpsdk.SessionNotification
-		if err := json.Unmarshal(params, &notif); err != nil {
-			return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
-		}
-		if err := notif.Validate(); err != nil {
-			return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
-		}
-		events := s.normalizer.NormalizeUpdate(notif.Update)
-		for _, ev := range events {
-			s.inst.broadcast(ev)
-		}
-		return nil, nil
-
-	default:
-		// Client-side FS, terminal, and elicitation capabilities are explicitly disabled.
-		return nil, acpsdk.NewMethodNotFound(method)
 	}
 }
 
@@ -690,19 +676,6 @@ func (s *acpSession) listPermissions() []agents.PermissionRequest {
 	return res
 }
 
-func (s *acpSession) resetIdleTimerLocked() {
-	if s.idleTimer != nil {
-		s.idleTimer.Stop()
-	}
-	s.idleTimer = time.AfterFunc(s.idleTimeout, func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if !s.closed && !s.turnRunning {
-			_ = s.closeLocked()
-		}
-	})
-}
-
 func (s *acpSession) isTurnRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -711,7 +684,7 @@ func (s *acpSession) isTurnRunning() bool {
 
 func (s *acpSession) sendTurn(text, model, permissionMode string, images []agents.ImageAttachment) error {
 	s.mu.Lock()
-	if s.closed {
+	if s.closed || s.host == nil || s.host.isClosed() {
 		s.mu.Unlock()
 		return ErrSessionClosed
 	}
@@ -719,11 +692,15 @@ func (s *acpSession) sendTurn(text, model, permissionMode string, images []agent
 		s.mu.Unlock()
 		return ErrTurnInProgress
 	}
+	conn := s.host.connection()
+	if conn == nil {
+		s.mu.Unlock()
+		return ErrSessionClosed
+	}
+
 	s.turnRunning = true
 	s.promptDispatched = false
-	if s.idleTimer != nil {
-		s.idleTimer.Stop()
-	}
+	s.host.beginOp()
 
 	permChanged := permissionMode != "" && permissionMode != s.permissionMode
 	if permissionMode != "" {
@@ -732,6 +709,7 @@ func (s *acpSession) sendTurn(text, model, permissionMode string, images []agent
 
 	turnCtx, turnCancel := context.WithCancel(s.inst.ctx)
 	s.turnCancel = turnCancel
+	host := s.host
 	s.mu.Unlock()
 
 	turnID := fmt.Sprintf("turn-%d", s.now().UnixNano())
@@ -757,14 +735,14 @@ func (s *acpSession) sendTurn(text, model, permissionMode string, images []agent
 				s.turnCancel = nil
 			}
 			s.turnRunning = false
-			s.resetIdleTimerLocked()
 			s.mu.Unlock()
+			host.endOp()
 		}()
 
 		if permChanged {
 			if modeID := s.mappedACPModeID(permissionMode); modeID != "" && modeID != s.activeACPModeID {
 				s.activeACPModeID = modeID
-				_, _ = acpsdk.SendRequest[acpsdk.SetSessionModeResponse](s.conn, turnCtx, acpsdk.AgentMethodSessionSetMode, acpsdk.SetSessionModeRequest{
+				_, _ = acpsdk.SendRequest[acpsdk.SetSessionModeResponse](conn, turnCtx, acpsdk.AgentMethodSessionSetMode, acpsdk.SetSessionModeRequest{
 					SessionId: acpsdk.SessionId(s.sessionID),
 					ModeId:    acpsdk.SessionModeId(modeID),
 				})
@@ -801,7 +779,7 @@ func (s *acpSession) sendTurn(text, model, permissionMode string, images []agent
 		s.promptDispatched = true
 		s.mu.Unlock()
 
-		res, err := acpsdk.SendRequest[acpsdk.PromptResponse](s.conn, turnCtx, acpsdk.AgentMethodSessionPrompt, acpsdk.PromptRequest{
+		res, err := acpsdk.SendRequest[acpsdk.PromptResponse](conn, turnCtx, acpsdk.AgentMethodSessionPrompt, acpsdk.PromptRequest{
 			SessionId: acpsdk.SessionId(s.sessionID),
 			Prompt:    blocks,
 		})
@@ -851,17 +829,17 @@ func (s *acpSession) sendTurn(text, model, permissionMode string, images []agent
 
 func (s *acpSession) interrupt(ctx context.Context) error {
 	s.mu.Lock()
-	if s.closed || !s.turnRunning {
+	if s.closed || !s.turnRunning || s.host == nil || s.host.isClosed() {
 		s.mu.Unlock()
 		return nil
 	}
 	sessionID := s.sessionID
 	promptDispatched := s.promptDispatched
 	turnCancel := s.turnCancel
-	conn := s.conn
+	conn := s.host.connection()
 	s.mu.Unlock()
 
-	if !promptDispatched {
+	if !promptDispatched || conn == nil {
 		if turnCancel != nil {
 			turnCancel()
 		}
@@ -881,36 +859,38 @@ func (s *acpSession) interrupt(ctx context.Context) error {
 	return err
 }
 
-func (s *acpSession) abortStartLocked() {
-	_ = s.closeLocked()
-	s.waitCmd()
-}
-
-func (s *acpSession) closeLocked() error {
+func (s *acpSession) closeLocalLocked() {
 	if s.closed {
-		return nil
+		return
 	}
 	s.closed = true
 	if s.turnCancel != nil {
 		s.turnCancel()
 		s.turnCancel = nil
 	}
-	if s.idleTimer != nil {
-		s.idleTimer.Stop()
-	}
-	if s.stdin != nil {
-		_ = s.stdin.Close()
-	}
-	if s.cmd != nil && s.cmd.Process != nil {
-		_ = platform.New().Process().Terminate(s.cmd.Process.Pid)
-	}
-	return nil
+	s.doneOnce.Do(func() { close(s.done) })
+}
+
+func (s *acpSession) closeLocalOnly() {
+	s.mu.Lock()
+	s.closeLocalLocked()
+	s.mu.Unlock()
+	s.cancelAllPendingPermissions()
 }
 
 func (s *acpSession) close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.closeLocked()
+	sessionID := s.sessionID
+	host := s.host
+	s.closeLocalLocked()
+	s.mu.Unlock()
+
+	if host != nil && sessionID != "" {
+		host.unregisterSession(sessionID, s)
+		s.sendCloseBestEffort(sessionID)
+	}
+	s.cancelAllPendingPermissions()
+	return nil
 }
 
 func normalizePermissionMode(mode string) string {

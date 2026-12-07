@@ -69,6 +69,7 @@ export interface McpServerInput {
 
 export interface McpAgentSyncStatus {
   synced: boolean
+  autoMounted?: boolean
   configPath?: string
   detail?: string
   lastError?: string

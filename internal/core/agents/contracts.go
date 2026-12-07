@@ -120,6 +120,10 @@ type Capabilities struct {
 	// proxied to the workbench (RawEventOpener). It drives backend-specific
 	// views only; the platform never interprets the bytes.
 	RawEvents bool `json:"rawEvents"`
+	// SessionPrewarm reports whether the backend supports pre-opening a
+	// lightweight draft session before the first turn to discover live
+	// session-scoped models and native slash commands.
+	SessionPrewarm bool `json:"sessionPrewarm"`
 }
 
 // ModelInfo is one model an agent can run, as the backend reports it. ID is
@@ -326,6 +330,9 @@ type CreateSessionOptions struct {
 	// PermissionMode optionally overrides the backend's global permission mode
 	// for this session (e.g. "confirm" or "auto"). Empty preserves the default.
 	PermissionMode string `json:"permissionMode,omitempty"`
+	// DraftID optionally promotes a prewarmed draft session returned by
+	// SessionPrewarmer.PrewarmSession instead of opening a fresh session.
+	DraftID string `json:"draftId,omitempty"`
 }
 
 // SendMessageRequest is one user turn sent to an agent session. The adapter

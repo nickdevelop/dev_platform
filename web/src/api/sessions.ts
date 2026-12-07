@@ -68,6 +68,21 @@ export interface CreateSessionBody {
   message?: string
   model?: string
   images?: ImageAttachment[]
+  draftId?: string
+}
+
+export interface PrewarmSessionBody {
+  backend: BackendId
+  worktreeId?: number
+  previousDraftId?: string
+}
+
+export interface PrewarmSessionResult {
+  supported: boolean
+  draftId?: string
+  models?: import('./agents').ModelInfo[]
+  commands?: PlatformCommand[]
+  defaultModel?: string
 }
 
 // Mirrors #/components/schemas/CreateAgentSessionResult. messageError carries
@@ -339,6 +354,22 @@ export type AgentCommand = PlatformCommand
 
 export interface SessionCommandsResponse {
   commands: AgentCommand[]
+}
+
+// POST /api/projects/{id}/sessions/prewarm
+export function prewarmSession(
+  projectId: number,
+  body: PrewarmSessionBody,
+): Promise<PrewarmSessionResult> {
+  return mutate<PrewarmSessionResult>('POST', `/projects/${projectId}/sessions/prewarm`, body)
+}
+
+// DELETE /api/projects/{id}/sessions/prewarm/{draftId}
+export function discardPrewarmSession(projectId: number, draftId: string): Promise<{ ok: boolean }> {
+  return mutate<{ ok: boolean }>(
+    'DELETE',
+    `/projects/${projectId}/sessions/prewarm/${encodeURIComponent(draftId)}`,
+  )
 }
 
 // GET /api/projects/{id}/sessions/{sessionId}/commands

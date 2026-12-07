@@ -47,6 +47,7 @@ import (
 	"devplatform/internal/app/terminal"
 	"devplatform/internal/core/agents"
 	"devplatform/internal/core/channels"
+	coremcp "devplatform/internal/core/mcp"
 	"devplatform/internal/core/platform"
 	"devplatform/internal/providers/agy"
 	"devplatform/internal/providers/builtin"
@@ -395,9 +396,12 @@ func runServer(args []string) error {
 		return fmt.Errorf("register deepseek adapter: %w", err)
 	}
 	if err := registry.Register(agents.BackendAgy, agy.New(agy.Options{
-		ResolveExecutable: func() string { return settingsService.Executable(agents.BackendAgy) },
-		PermissionMode:    func() string { return settingsService.AgentPermissionMode(agents.BackendAgy) },
-		DataDir:           dataDir,
+		ResolveExecutable:  func() string { return settingsService.Executable(agents.BackendAgy) },
+		PermissionMode:     func() string { return settingsService.AgentPermissionMode(agents.BackendAgy) },
+		ResolveIdleTimeout: func() time.Duration { return settingsService.AgentIdleTimeout(agents.BackendAgy) },
+		ResolveMCPGateway:  mcpService.GatewayConfig,
+		DataDir:            dataDir,
+		WorkDir:            dataDir,
 	})); err != nil {
 		return fmt.Errorf("register agy adapter: %w", err)
 	}
@@ -694,9 +698,25 @@ func runServer(args []string) error {
 func runMCPStdio(args []string) error {
 	fs := flag.NewFlagSet(mcpStdioCommand, flag.ContinueOnError)
 	dataDirFlag := fs.String("data-dir", "", "platform data directory")
+	urlFlag := fs.String("url", "", "running platform Streamable HTTP MCP gateway URL to bridge over stdio")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), platform.New().Shutdown().Signals()...)
+	defer stop()
+
+	bridgeURL := strings.TrimSpace(*urlFlag)
+	if bridgeURL == "" {
+		bridgeURL = strings.TrimSpace(os.Getenv("PLATFORM_MCP_URL"))
+	}
+	if bridgeURL != "" {
+		return coremcp.ServeHTTPStdioBridge(ctx, coremcp.HTTPBridgeOptions{
+			URL:         bridgeURL,
+			BearerToken: os.Getenv("PLATFORM_MCP_TOKEN"),
+		}, os.Stdin, os.Stdout)
+	}
+
 	dataDir := resolveDataDir(*dataDirFlag)
 	db, err := openDatabase(dataDir)
 	if err != nil {
@@ -730,7 +750,5 @@ func runMCPStdio(args []string) error {
 		},
 	})
 
-	ctx, stop := signal.NotifyContext(context.Background(), platform.New().Shutdown().Signals()...)
-	defer stop()
 	return mcpService.ServeStdio(ctx, os.Stdin, os.Stdout)
 }

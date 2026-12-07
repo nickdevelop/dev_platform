@@ -282,4 +282,86 @@ describe('ModelSelect', () => {
     expect(options).toHaveLength(1)
     expect(options[0].attributes('data-model-id')).toBe('pi/enabled')
   })
+
+  it('intersects platform-enabled models and variants with liveModels', async () => {
+    stubModels({
+      models: [
+        {
+          id: 'gemini-4-hydrogen',
+          name: 'Gemini 4 Hydrogen',
+          provider: 'google',
+          variants: ['low', 'medium', 'high', 'xhigh'],
+          enabled: true,
+        },
+        {
+          id: 'retired-model',
+          name: 'Retired',
+          provider: 'google',
+          enabled: true,
+        },
+        {
+          id: 'disabled-model',
+          name: 'Disabled',
+          provider: 'google',
+          enabled: false,
+        },
+      ],
+    })
+
+    const wrapper = mount(ModelSelect, {
+      props: {
+        backend: 'agy',
+        modelSelection: true,
+        modelValue: '',
+        liveModels: [
+          {
+            id: 'gemini-4-hydrogen',
+            name: 'Gemini 4 Hydrogen',
+            provider: 'google',
+            variants: ['low', 'high'],
+            enabled: true,
+          },
+          {
+            id: 'disabled-model',
+            name: 'Disabled',
+            provider: 'google',
+            enabled: true,
+          },
+        ],
+      },
+    })
+    await flushPromises()
+
+    // Only gemini-4-hydrogen is both platform-enabled and live-available
+    expect(wrapper.find('.model-trigger-name').text()).toBe('Gemini 4 Hydrogen')
+    await wrapper.find('.model-trigger').trigger('click')
+    const options = wrapper.findAll('.model-option').map((n) => n.attributes('data-model-id'))
+    expect(options).toEqual(['gemini-4-hydrogen'])
+    const variants = wrapper.findAll('.variant-btn').map((n) => n.attributes('data-variant'))
+    expect(variants).toEqual(['low', 'high'])
+  })
+
+  it('emits intersection-empty and displays guidance when no shared models exist', async () => {
+    stubModels({
+      models: [
+        { id: 'only-platform', name: 'Only Platform', provider: 'google', enabled: true },
+      ],
+    })
+
+    const wrapper = mount(ModelSelect, {
+      props: {
+        backend: 'agy',
+        modelSelection: true,
+        modelValue: '',
+        liveModels: [
+          { id: 'only-live', name: 'Only Live', provider: 'google', enabled: true },
+        ],
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.emitted('intersection-empty')?.at(-1)).toEqual([true])
+    await wrapper.find('.model-trigger').trigger('click')
+    expect(wrapper.find('.model-menu').text()).toContain('无交集')
+  })
 })

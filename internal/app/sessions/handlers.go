@@ -23,6 +23,8 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 
 	r.GET("/projects/:id/sessions", s.handleList)
 	r.POST("/projects/:id/sessions", s.handleCreate)
+	r.POST("/projects/:id/sessions/prewarm", s.handlePrewarmSession)
+	r.DELETE("/projects/:id/sessions/prewarm/:draftId", s.handleDiscardPrewarmSession)
 
 	r.POST("/projects/:id/sessions/:sessionId/continue", s.handleContinue)
 	r.POST("/projects/:id/sessions/:sessionId/messages", s.handleSend)
@@ -124,6 +126,13 @@ type createSessionRequest struct {
 	Message    string                   `json:"message,omitempty"`
 	Model      string                   `json:"model,omitempty"`
 	Images     []agents.ImageAttachment `json:"images,omitempty"`
+	DraftID    string                   `json:"draftId,omitempty"`
+}
+
+type prewarmSessionRequest struct {
+	Backend         agents.BackendID `json:"backend"`
+	WorktreeID      uint             `json:"worktreeId,omitempty"`
+	PreviousDraftID string           `json:"previousDraftId,omitempty"`
 }
 
 // createSessionResponse is the JSON body of a successful create. MessageError
@@ -255,12 +264,56 @@ func (s *Service) handleCreate(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	outcome, err := s.CreateInWorktree(c.Request.Context(), id, req.WorktreeID, req.Backend, req.Title, req.Message, req.Model, req.Images)
+	outcome, err := s.CreateWithOptions(c.Request.Context(), CreateOptions{
+		ProjectID:  id,
+		WorktreeID: req.WorktreeID,
+		Backend:    req.Backend,
+		Title:      req.Title,
+		Message:    req.Message,
+		Model:      req.Model,
+		Images:     req.Images,
+		DraftID:    req.DraftID,
+	})
 	if err != nil {
 		respondServiceError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, createSessionResponse{Session: outcome.Session, MessageError: outcome.MessageError})
+}
+
+func (s *Service) handlePrewarmSession(c *gin.Context) {
+	id, ok := projectID(c)
+	if !ok {
+		return
+	}
+	var req prewarmSessionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	outcome, err := s.PrewarmSession(c.Request.Context(), id, req.WorktreeID, req.Backend, req.PreviousDraftID)
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, outcome)
+}
+
+func (s *Service) handleDiscardPrewarmSession(c *gin.Context) {
+	id, ok := projectID(c)
+	if !ok {
+		return
+	}
+	draftID := strings.TrimSpace(c.Param("draftId"))
+	if draftID == "" {
+		respondError(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	if err := s.DiscardPrewarmSession(c.Request.Context(), id, draftID); err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
 // handleInterrupt ends the session's current turn. The operation is idempotent.

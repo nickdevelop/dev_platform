@@ -2193,6 +2193,86 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /projects/{id}/sessions/prewarm:
+    post:
+      summary: Prewarm a draft session to discover live models and slash commands
+      description: >-
+        Pre-opens a lightweight draft session on backends declaring sessionPrewarm
+        before the first turn, replacing any previous unpromoted draft in the
+        same (project, worktree, backend) slot.
+      operationId: prewarmProjectSession
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identifier of the owning project.
+          schema:
+            type: integer
+            format: int64
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - backend
+              properties:
+                backend:
+                  type: string
+                worktreeId:
+                  type: integer
+                  format: int64
+                previousDraftId:
+                  type: string
+      responses:
+        '200':
+          description: Prewarm result (supported=false when backend lacks sessionPrewarm).
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /projects/{id}/sessions/prewarm/{draftId}:
+    delete:
+      summary: Discard an unused prewarmed draft session
+      operationId: discardPrewarmProjectSession
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: draftId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Draft discarded.
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
   /projects/{id}/sessions/{sessionId}/continue:
     post:
       summary: Continue an indexed session
@@ -7332,6 +7412,7 @@ components:
         - toolConfirmation
         - sessionHistory
         - rawEvents
+        - sessionPrewarm
       properties:
         streaming:
           type: boolean
@@ -7362,6 +7443,11 @@ components:
           description: >-
             The backend's untouched event stream can be proxied to the
             workbench. Drives backend-specific views only.
+        sessionPrewarm:
+          type: boolean
+          description: >-
+            The backend supports pre-opening a lightweight draft session before
+            the first turn to return live models and native slash commands.
       additionalProperties: false
     AgentBackend:
       type: object
@@ -7856,6 +7942,11 @@ components:
             message: an empty session is still created on this model, and it is
             what the workbench opens the conversation on before the agent's
             first reply. Later messages can still switch models per message.
+        draftId:
+          type: string
+          description: >-
+            Optional draft session identifier returned by prewarmProjectSession
+            to promote into the new session without re-initializing.
       additionalProperties: false
     CreateAgentSessionResult:
       type: object

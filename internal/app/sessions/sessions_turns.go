@@ -308,9 +308,7 @@ func (s *Service) Send(ctx context.Context, projectID uint, sessionID, text, mod
 	s.registerProjectionRow(row)
 	s.projection.Ensure(inst.ID)
 
-	promptText := s.resolveMessagePrompt(row.ProjectID, row.WorktreeID, row.InstanceID, text)
-
-	if err := adapter.SendMessage(ctx, ref, agents.SendMessageRequest{Text: promptText, Model: model, PermissionMode: row.PermissionMode, Images: attachedImages, OnNativeSessionBound: onBound}); err != nil {
+	if err := adapter.SendMessage(ctx, ref, agents.SendMessageRequest{Text: text, Model: model, PermissionMode: row.PermissionMode, Images: attachedImages, OnNativeSessionBound: onBound}); err != nil {
 		return Session{}, fmt.Errorf("%w: send message: %w", ErrBackendFailed, err)
 	}
 	if model != "" {
@@ -489,6 +487,7 @@ func (s *Service) alignTurnState(ctx context.Context, backend agents.BackendID, 
 // Close gracefully stops the background reconciler and turn projections.
 func (s *Service) Close() {
 	s.closeOnce.Do(func() {
+		s.discardAllPrewarms()
 		if s.projection != nil {
 			s.projection.Close()
 		}

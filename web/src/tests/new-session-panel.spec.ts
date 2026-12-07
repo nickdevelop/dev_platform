@@ -22,6 +22,7 @@ import { optionHtml, optionLabels, pickOption, selectedValue, typeQuery } from '
 import type { AgentInstance } from '../api/agents'
 import type { Project } from '../api/projects'
 import type { Capabilities } from '../api/sessions'
+import { installTestCSRF } from './csrf-fixture'
 
 function capabilities(overrides: Partial<Capabilities> = {}): Capabilities {
   return {
@@ -993,5 +994,82 @@ describe('NewSessionPanel', () => {
       expect(html).toContain('&lt;')
       expect(html).toContain('<span class="entity-option-hit">img</span>')
     })
+  })
+
+  it('prewarms draft session, intersects models, and promotes draftId on create', async () => {
+    installTestCSRF()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.includes('/api/agent-backends/opencode-v2/models')) {
+          return {
+            status: 200,
+            ok: true,
+            json: async () => ({
+              models: [
+                { id: 'shared-model', provider: 'google', name: 'Shared Model', variants: ['low', 'high'], enabled: true },
+                { id: 'stale-model', provider: 'google', name: 'Stale Model', enabled: true },
+              ],
+              updatedAt: '2026-12-07T10:00:00Z',
+            }),
+          } as Response
+        }
+        if (url.includes('/api/projects/1/sessions/prewarm') && init?.method === 'POST') {
+          return {
+            status: 200,
+            ok: true,
+            json: async () => ({
+              supported: true,
+              draftId: 'draft-prewarm-99',
+              defaultModel: 'shared-model#high',
+              models: [
+                { id: 'shared-model', provider: 'google', name: 'Shared Model', variants: ['high'], enabled: true },
+              ],
+              commands: [
+                { name: 'plan', description: 'Plan carefully', category: 'prompt' },
+              ],
+            }),
+          } as Response
+        }
+        return { status: 200, ok: true, json: async () => ({ ok: true }) } as Response
+      }),
+    )
+
+    setActivePinia(createPinia())
+    const agents = useAgentsStore()
+    agents.backends = [
+      {
+        backend: 'opencode-v2',
+        capabilities: capabilities({ modelSelection: true, sessionPrewarm: true }),
+        label: 'OpenCode',
+        order: 1,
+        serviceSupported: true,
+      },
+    ]
+    vi.spyOn(agents, 'loadBackends').mockResolvedValue(undefined as never)
+    vi.spyOn(agents, 'loadInstances').mockResolvedValue(undefined as never)
+
+    const sessions = useSessionsStore()
+    const createSpy = vi.spyOn(sessions, 'createSession').mockResolvedValue({ id: 'sess-promoted' } as never)
+    const wrapper = mountPanel({ props: { projectId: 1 } })
+    await flushPromises()
+
+    // ModelSelect only shows the intersected model ('Shared Model'), not 'Stale Model'
+    expect(wrapper.find('.model-trigger').text()).toContain('Shared Model')
+    await wrapper.find('.model-trigger').trigger('click')
+    const options = wrapper.findAll('.model-option').map((n) => n.attributes('data-model-id'))
+    expect(options).toEqual(['shared-model'])
+
+    // Slash command /compact passes straight through, and draftId is promoted
+    await wrapper.find('#first-message').setValue('/plan inspect tests')
+    await flushPromises()
+    await wrapper.find('form.create-session').trigger('submit')
+    await flushPromises()
+
+    expect(createSpy).toHaveBeenCalledTimes(1)
+    const body = createSpy.mock.calls[0][1]
+    expect(body.draftId).toBe('draft-prewarm-99')
+    expect(body.message).toBe('/plan inspect tests')
   })
 })

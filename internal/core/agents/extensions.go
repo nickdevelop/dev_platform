@@ -107,6 +107,34 @@ type SessionTurnDetector interface {
 	DetectTurn(ctx context.Context, ref SessionRef) (bool, error)
 }
 
+// SessionCommandLister is the optional extension for backends (such as ACP)
+// that advertise native per-session slash commands dynamically.
+type SessionCommandLister interface {
+	ListSessionCommands(ctx context.Context, ref SessionRef) ([]PlatformCommand, error)
+}
+
+// PrewarmSessionOptions configures a lightweight pre-send draft session.
+type PrewarmSessionOptions struct {
+	PermissionMode string `json:"permissionMode,omitempty"`
+}
+
+// PrewarmSessionResult captures live session-scoped models and slash commands
+// discovered when pre-opening a draft session before the first turn.
+type PrewarmSessionResult struct {
+	DraftID         string            `json:"draftId"`
+	NativeSessionID string            `json:"nativeSessionId,omitempty"`
+	Models          []ModelInfo       `json:"models,omitempty"`
+	Commands        []PlatformCommand `json:"commands,omitempty"`
+	DefaultModel    string            `json:"defaultModel,omitempty"`
+}
+
+// SessionPrewarmer is the optional extension for backends that support pre-opening
+// a reusable draft session before the user sends the first message.
+type SessionPrewarmer interface {
+	PrewarmSession(ctx context.Context, instanceID string, options PrewarmSessionOptions) (*PrewarmSessionResult, error)
+	DiscardPrewarmSession(ctx context.Context, instanceID string, draftID string) error
+}
+
 // HistoryImageRequest names one image inside an agent-native transcript.
 type HistoryImageRequest struct {
 	// Directory is the working directory the agent operated in.
@@ -178,12 +206,20 @@ type MCPGatewayConfig struct {
 // MCPSyncStatus reports the synchronization state of an external agent's
 // native MCP configuration for the platform gateway.
 type MCPSyncStatus struct {
-	Supported  bool   `json:"supported"`
-	Configured bool   `json:"configured"`
-	Synced     bool   `json:"synced"`
-	ConfigPath string `json:"configPath,omitempty"`
-	URL        string `json:"url,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Supported   bool   `json:"supported"`
+	Configured  bool   `json:"configured"`
+	Synced      bool   `json:"synced"`
+	AutoMounted bool   `json:"autoMounted,omitempty"`
+	ConfigPath  string `json:"configPath,omitempty"`
+	URL         string `json:"url,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+// MCPAutoInjector is an optional marker for backends that automatically inject
+// the platform's unified MCP gateway per session (e.g. via ACP session/new)
+// rather than mutating external config files via MCPConfigSyncer.
+type MCPAutoInjector interface {
+	MCPAutoInjected() bool
 }
 
 // MCPConfigSyncer is the optional extension for external agent backends that can

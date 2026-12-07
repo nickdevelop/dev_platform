@@ -152,6 +152,26 @@ func (s *Service) GatewayURL() string {
 	return fmt.Sprintf("%s://%s:%s/mcp", defaultGatewayProto, host, port)
 }
 
+// GatewayConfig returns the active unified MCP gateway connection details when enabled.
+func (s *Service) GatewayConfig(ctx context.Context) (agents.MCPGatewayConfig, bool, error) {
+	cfg, err := s.repo.GetGatewaySettings()
+	if err != nil {
+		return agents.MCPGatewayConfig{}, false, err
+	}
+	if !cfg.Enabled {
+		return agents.MCPGatewayConfig{}, false, nil
+	}
+	token, err := s.EnsureGatewayToken(ctx)
+	if err != nil {
+		return agents.MCPGatewayConfig{}, false, err
+	}
+	return agents.MCPGatewayConfig{
+		ServerName:  GatewayServerName,
+		URL:         s.GatewayURL(),
+		BearerToken: token,
+	}, true, nil
+}
+
 // EnsureGatewayToken returns the persisted bearer token, creating one lazily on first access.
 func (s *Service) EnsureGatewayToken(ctx context.Context) (string, error) {
 	s.tokenMu.Lock()
@@ -837,10 +857,11 @@ func (s *Service) ListAgentSyncStatuses(ctx context.Context) []AgentSyncItem {
 		}
 		if desc.SupportsMCP && desc.Embedded {
 			item.Status = agents.MCPSyncStatus{
-				Supported:  true,
-				Configured: true,
-				Synced:     true,
-				ConfigPath: "embedded (auto-mounted)",
+				Supported:   true,
+				Configured:  true,
+				Synced:      true,
+				AutoMounted: true,
+				ConfigPath:  "embedded (auto-mounted)",
 			}
 		} else if desc.SupportsMCP && s.registry != nil {
 			if adapter, ok := s.registry.Get(desc.ID); ok {
@@ -849,6 +870,15 @@ func (s *Service) ListAgentSyncStatuses(ctx context.Context) []AgentSyncItem {
 						item.Status = st
 					} else {
 						item.Status.Error = err.Error()
+					}
+				} else if autoInj, ok := adapter.(agents.MCPAutoInjector); ok && autoInj.MCPAutoInjected() {
+					item.Status = agents.MCPSyncStatus{
+						Supported:   true,
+						Configured:  true,
+						Synced:      true,
+						AutoMounted: true,
+						ConfigPath:  "acp (session auto-injected)",
+						URL:         expectedURL,
 					}
 				}
 			}

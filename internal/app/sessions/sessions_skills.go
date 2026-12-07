@@ -11,18 +11,6 @@ import (
 	"devplatform/internal/core/skills"
 )
 
-// PlatformCommands defines all slash commands designed and supported by the platform.
-// Commands are categorized into action (functional) and prompt (prompt injection) commands.
-// Currently, only the functional "compact" command is implemented.
-var PlatformCommands = []agents.PlatformCommand{
-	{
-		Name:         "compact",
-		Description:  "压缩当前会话上下文历史，减少 Token 占用",
-		Category:     agents.CommandCategoryAction,
-		ArgumentHint: "[可选说明]",
-	},
-}
-
 // discoveryPathsForProject constructs search paths for a project/worktree without an active instance.
 func (s *Service) discoveryPathsForProject(projectID uint, worktreeID uint) skills.DiscoveryPaths {
 	paths := skills.DiscoveryPaths{}
@@ -63,41 +51,13 @@ func (s *Service) discoveryPathsForInstance(instanceID string, projectID uint, w
 	return paths
 }
 
-// resolveMessagePrompt expands a slash command invoking an available skill into
-// a structured skill invocation prompt before dispatching to an agent backend.
-func (s *Service) resolveMessagePrompt(projectID uint, worktreeID uint, instanceID string, text string) string {
-	if !strings.HasPrefix(strings.TrimSpace(text), "/") {
-		return text
-	}
-	trimmed := strings.TrimSpace(text)
-	parts := strings.SplitN(trimmed[1:], " ", 2)
-	cmdName := strings.ToLower(strings.TrimSpace(parts[0]))
-	var args string
-	if len(parts) > 1 {
-		args = strings.TrimSpace(parts[1])
-	}
-	paths := s.discoveryPathsForInstance(instanceID, projectID, worktreeID)
-	matchedSkill, err := skills.ResolveSkill(paths, cmdName)
-	if err != nil || matchedSkill == nil {
-		return text
-	}
-	instructions, _ := skills.ReadSkillInstructions(matchedSkill.FilePath)
-	return skills.BuildSkillInvocationPrompt(matchedSkill, instructions, args)
-}
-
-// ListProjectCommands returns platform commands and skills available for a project/worktree
-// without requiring an active session (e.g. for new session composer autocomplete).
-func (s *Service) ListProjectCommands(ctx context.Context, projectID uint, worktreeID uint) ([]agents.PlatformCommand, error) {
-	cmds := make([]agents.PlatformCommand, 0, len(PlatformCommands)+8)
-	cmds = append(cmds, PlatformCommands...)
-
-	seen := make(map[string]bool, len(cmds))
-	for _, cmd := range cmds {
-		seen[strings.ToLower(cmd.Name)] = true
-	}
-
-	paths := s.discoveryPathsForProject(projectID, worktreeID)
+func skillCommandsFromPaths(paths skills.DiscoveryPaths) []agents.PlatformCommand {
 	loadedSkills := skills.LoadSkills(paths)
+	if len(loadedSkills) == 0 {
+		return []agents.PlatformCommand{}
+	}
+	seen := make(map[string]bool, len(loadedSkills))
+	cmds := make([]agents.PlatformCommand, 0, len(loadedSkills))
 	for _, sk := range loadedSkills {
 		lowerName := strings.ToLower(sk.Name)
 		if seen[lowerName] {
@@ -111,12 +71,19 @@ func (s *Service) ListProjectCommands(ctx context.Context, projectID uint, workt
 			ArgumentHint: "[任务说明]",
 		})
 	}
-
-	return cmds, nil
+	return cmds
 }
 
-// ListCommands returns the platform-designed commands available for the session.
-// Commands are owned and defined by the platform; they are not synchronized from downstream agents.
+// ListProjectCommands returns available /<skill-name> slash entries for a project
+// or worktree without requiring an active session.
+func (s *Service) ListProjectCommands(ctx context.Context, projectID uint, worktreeID uint) ([]agents.PlatformCommand, error) {
+	paths := s.discoveryPathsForProject(projectID, worktreeID)
+	return skillCommandsFromPaths(paths), nil
+}
+
+// ListCommands returns slash commands for the session: backends implementing
+// SessionCommandLister (e.g. ACP) return their native dynamic commands, while
+// other backends return discovered /<skill-name> entries only.
 func (s *Service) ListCommands(ctx context.Context, projectID uint, sessionID string) ([]agents.PlatformCommand, error) {
 	row, err := s.store.GetByID(sessionID)
 	if err != nil {
@@ -126,35 +93,24 @@ func (s *Service) ListCommands(ctx context.Context, projectID uint, sessionID st
 		return nil, ErrSessionNotFound
 	}
 
-	cmds := make([]agents.PlatformCommand, 0, len(PlatformCommands)+8)
-	cmds = append(cmds, PlatformCommands...)
-
-	seen := make(map[string]bool, len(cmds))
-	for _, cmd := range cmds {
-		seen[strings.ToLower(cmd.Name)] = true
+	backendID := agents.BackendID(row.Backend)
+	if adapter, err := s.adapter(backendID); err == nil {
+		if lister, ok := adapter.(agents.SessionCommandLister); ok {
+			ref := agents.SessionRef{
+				InstanceID: row.InstanceID,
+				Backend:    backendID,
+				SessionID:  row.NativeSessionID,
+				Title:      row.Title,
+			}
+			return lister.ListSessionCommands(ctx, ref)
+		}
 	}
 
 	paths := s.discoveryPathsForInstance(row.InstanceID, row.ProjectID, row.WorktreeID)
-	loadedSkills := skills.LoadSkills(paths)
-	for _, sk := range loadedSkills {
-		lowerName := strings.ToLower(sk.Name)
-		if seen[lowerName] {
-			continue
-		}
-		seen[lowerName] = true
-		cmds = append(cmds, agents.PlatformCommand{
-			Name:         sk.Name,
-			Description:  sk.Description,
-			Category:     agents.CommandCategoryPrompt,
-			ArgumentHint: "[任务说明]",
-		})
-	}
-
-	return cmds, nil
+	return skillCommandsFromPaths(paths), nil
 }
 
-// ExecuteCommand dispatches a platform-designed command for the session.
-// For functional action commands like "compact", it delegates to the backend's SessionCompactor.
+// ExecuteCommand dispatches a platform-level command invocation for the session.
 func (s *Service) ExecuteCommand(ctx context.Context, projectID uint, sessionID string, invocation agents.CommandInvocation) (*agents.CommandExecutionResult, error) {
 	row, err := s.store.GetByID(sessionID)
 	if err != nil {

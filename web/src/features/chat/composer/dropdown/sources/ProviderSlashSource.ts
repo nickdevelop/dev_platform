@@ -2,23 +2,10 @@ import type { PlatformCommand } from '../../../../../api/sessions'
 import { listProjectCommands, listSessionCommands } from '../../../../../api/sessions'
 import type { DropdownItem, DropdownSource, TriggerMatch } from '../types'
 
-// Default platform-designed commands available offline or before session commands load.
-// Currently, only the functional "compact" action command is implemented.
-export const DEFAULT_PLATFORM_COMMANDS: PlatformCommand[] = [
-  {
-    name: 'compact',
-    description: '压缩当前会话上下文历史，减少 Token 占用',
-    category: 'action',
-    argumentHint: '[可选说明]',
-  },
-]
+// Kept empty after removing platform-owned slash commands.
+export const DEFAULT_PLATFORM_COMMANDS: PlatformCommand[] = []
 
-// Backward-compatible alias for any legacy references
-export const DEFAULT_BACKEND_COMMANDS: Record<string, PlatformCommand[]> = {
-  'opencode-v2': DEFAULT_PLATFORM_COMMANDS,
-  'pi': DEFAULT_PLATFORM_COMMANDS,
-  'deepseek': DEFAULT_PLATFORM_COMMANDS,
-}
+export const DEFAULT_BACKEND_COMMANDS: Record<string, PlatformCommand[]> = {}
 
 export class ProviderSlashSource implements DropdownSource {
   readonly id = 'platform-slash'
@@ -31,6 +18,7 @@ export class ProviderSlashSource implements DropdownSource {
     private readonly getSessionId: () => string,
     private readonly getBackend?: () => string | undefined,
     private readonly getWorktreeId?: () => number | undefined,
+    private readonly getPrewarmCommands?: () => PlatformCommand[] | undefined,
   ) {}
 
   match(text: string, cursor: number): TriggerMatch | null {
@@ -56,6 +44,7 @@ export class ProviderSlashSource implements DropdownSource {
   async load(match: TriggerMatch, signal: AbortSignal): Promise<readonly DropdownItem[]> {
     const projectId = this.getProjectId()
     const sessionId = this.getSessionId()
+    const backend = this.getBackend?.() || ''
     const worktreeId = this.getWorktreeId?.()
 
     let commands: PlatformCommand[] | undefined
@@ -71,25 +60,30 @@ export class ProviderSlashSource implements DropdownSource {
           commands = resp.commands || []
           this.cache.set(cacheKey, commands)
         } catch {
-          commands = DEFAULT_PLATFORM_COMMANDS
+          commands = []
         }
       }
     } else if (projectId) {
-      const cacheKey = `project:${projectId}:${worktreeId ?? 0}`
-      commands = this.cache.get(cacheKey)
+      const prewarmed = this.getPrewarmCommands?.()
+      if (prewarmed !== undefined) {
+        commands = prewarmed
+      } else {
+        const cacheKey = `project:${projectId}:${backend}:${worktreeId ?? 0}`
+        commands = this.cache.get(cacheKey)
 
-      if (!commands) {
-        try {
-          const resp = await listProjectCommands(projectId, worktreeId)
-          if (signal.aborted) return []
-          commands = resp.commands || []
-          this.cache.set(cacheKey, commands)
-        } catch {
-          commands = DEFAULT_PLATFORM_COMMANDS
+        if (!commands) {
+          try {
+            const resp = await listProjectCommands(projectId, worktreeId)
+            if (signal.aborted) return []
+            commands = resp.commands || []
+            this.cache.set(cacheKey, commands)
+          } catch {
+            commands = []
+          }
         }
       }
     } else {
-      commands = DEFAULT_PLATFORM_COMMANDS
+      commands = []
     }
 
     if (!commands || signal.aborted) return []
@@ -104,7 +98,7 @@ export class ProviderSlashSource implements DropdownSource {
         )
       })
       .map((cmd): DropdownItem => {
-        const badge = cmd.category === 'prompt' ? '技能' : '功能'
+        const badge = cmd.category === 'prompt' ? '技能' : '命令'
         const detail = cmd.argumentHint
           ? `${cmd.description} · ${cmd.argumentHint}`
           : cmd.description
@@ -128,16 +122,17 @@ export class ProviderSlashSource implements DropdownSource {
     const cleanName = name.toLowerCase()
     const projectId = this.getProjectId()
     const sessionId = this.getSessionId()
+    const backend = this.getBackend?.() || ''
     const worktreeId = this.getWorktreeId?.()
 
     let list: PlatformCommand[] | undefined
     if (projectId && sessionId) {
       list = this.cache.get(`${projectId}:${sessionId}`)
     } else if (projectId) {
-      list = this.cache.get(`project:${projectId}:${worktreeId ?? 0}`)
+      list = this.getPrewarmCommands?.() ?? this.cache.get(`project:${projectId}:${backend}:${worktreeId ?? 0}`)
     }
     if (!list) {
-      list = DEFAULT_PLATFORM_COMMANDS
+      list = []
     }
 
     return list.find((c) => c.name.toLowerCase() === cleanName)
@@ -156,5 +151,4 @@ export class ProviderSlashSource implements DropdownSource {
   }
 }
 
-// PlatformSlashSource is the alias for ProviderSlashSource under the new platform-owned command model.
 export const PlatformSlashSource = ProviderSlashSource

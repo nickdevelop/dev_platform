@@ -29,10 +29,10 @@ describe('ProviderSlashSource', () => {
     expect(source.match('/review args', 12)).toBeNull()
   })
 
-  it('loads platform commands from API and caches results', async () => {
+  it('loads commands from API and caches results', async () => {
     const mockCommands: sessionsApi.PlatformCommand[] = [
-      { name: 'compact', description: '压缩上下文', category: 'action', argumentHint: '[可选说明]' },
-      { name: 'review', description: '注入代码审查提示词', category: 'prompt' },
+      { name: 'plan', description: '规划任务', category: 'prompt', argumentHint: '[可选说明]' },
+      { name: 'review', description: '代码审查技能', category: 'prompt' },
     ]
 
     const apiSpy = vi.spyOn(sessionsApi, 'listSessionCommands').mockResolvedValue({
@@ -48,23 +48,23 @@ describe('ProviderSlashSource', () => {
     expect(apiSpy).toHaveBeenCalledTimes(1)
     expect(items.length).toBe(2)
     expect(items[0]).toEqual({
-      id: 'platform:compact',
-      label: '/compact',
-      detail: '压缩上下文 · [可选说明]',
+      id: 'platform:plan',
+      label: '/plan',
+      detail: '规划任务 · [可选说明]',
       kind: 'command',
-      badge: '功能',
-      replacement: '/compact ',
+      badge: '技能',
+      replacement: '/plan ',
     })
     expect(items[1].badge).toBe('技能')
 
     // Second load with filter should hit cache
     const filtered = await source.load(
-      { trigger: '/', query: 'comp', start: 0, end: 5, atLineStart: true },
+      { trigger: '/', query: 'pl', start: 0, end: 3, atLineStart: true },
       new AbortController().signal,
     )
     expect(apiSpy).toHaveBeenCalledTimes(1)
     expect(filtered.length).toBe(1)
-    expect(filtered[0].label).toBe('/compact')
+    expect(filtered[0].label).toBe('/plan')
 
     // Clear cache allows fresh API fetch
     source.clearCache('ses-abc')
@@ -95,7 +95,6 @@ describe('ProviderSlashSource', () => {
     )
 
     const mockProjectCommands: sessionsApi.PlatformCommand[] = [
-      { name: 'compact', description: '压缩上下文', category: 'action' },
       { name: 'plantuml', description: '绘图技能', category: 'prompt' },
     ]
 
@@ -109,12 +108,28 @@ describe('ProviderSlashSource', () => {
     )
 
     expect(projectApiSpy).toHaveBeenCalledWith(42, 1)
-    expect(items.length).toBe(2)
-    expect(items[1].label).toBe('/plantuml')
-    expect(items[1].badge).toBe('技能')
+    expect(items.length).toBe(1)
+    expect(items[0].label).toBe('/plantuml')
+    expect(items[0].badge).toBe('技能')
 
     // findCommand should also work in new session
     const found = newSessionSource.findCommand('plantuml')
     expect(found?.name).toBe('plantuml')
+  })
+
+  it('prefers prewarmed backend commands when available in new session', async () => {
+    const prewarmSource = new ProviderSlashSource(
+      () => 42,
+      () => '',
+      () => 'agy',
+      () => 0,
+      () => [{ name: 'boost', description: 'Boost orchestrator', category: 'prompt' }],
+    )
+    const items = await prewarmSource.load(
+      { trigger: '/', query: 'bo', start: 0, end: 3, atLineStart: true },
+      new AbortController().signal,
+    )
+    expect(items.length).toBe(1)
+    expect(items[0].label).toBe('/boost')
   })
 })

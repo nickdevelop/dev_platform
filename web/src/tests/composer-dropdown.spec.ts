@@ -37,27 +37,46 @@ describe('ProviderSlashSource (Platform Slash Commands)', () => {
     expect(source.match('look at api/v1', 14)).toBeNull()
   })
 
-  it('loads default platform commands (compact)', async () => {
-    const all = await source.load(
+  it('loads prewarmed commands when provided and returns empty without project/session', async () => {
+    const emptyAll = await source.load(
+      { trigger: '/', query: '', start: 0, end: 1, atLineStart: true },
+      new AbortController().signal,
+    )
+    expect(emptyAll).toEqual([])
+
+    const prewarmedSource = new ProviderSlashSource(
+      () => 1,
+      () => '',
+      () => 'agy',
+      () => 0,
+      () => [{ name: 'plan', description: '规划', category: 'prompt' }],
+    )
+    const all = await prewarmedSource.load(
       { trigger: '/', query: '', start: 0, end: 1, atLineStart: true },
       new AbortController().signal,
     )
     expect(all.length).toBe(1)
-    expect(all[0].label).toBe('/compact')
-    expect(all[0].badge).toBe('功能')
+    expect(all[0].label).toBe('/plan')
+    expect(all[0].badge).toBe('技能')
 
-    const filtered = await source.load(
-      { trigger: '/', query: 'comp', start: 0, end: 5, atLineStart: true },
+    const filtered = await prewarmedSource.load(
+      { trigger: '/', query: 'pl', start: 0, end: 3, atLineStart: true },
       new AbortController().signal,
     )
-    expect(filtered.some((item) => item.label === '/compact')).toBe(true)
+    expect(filtered.some((item) => item.label === '/plan')).toBe(true)
   })
 })
 
 describe('useComposerDropdown', () => {
   it('handles input, keyboard navigation, and selection', async () => {
-    const source = new ProviderSlashSource(() => 0, () => '')
-    const text = ref('/c')
+    const source = new ProviderSlashSource(
+      () => 1,
+      () => '',
+      () => 'agy',
+      () => 0,
+      () => [{ name: 'plan', description: '规划', category: 'prompt' }],
+    )
+    const text = ref('/p')
     let appliedText = ''
     let appliedCursor = 0
 
@@ -71,7 +90,7 @@ describe('useComposerDropdown', () => {
     })
 
     const mockTextarea = {
-      value: '/c',
+      value: '/p',
       selectionStart: 2,
     } as unknown as HTMLTextAreaElement
 
@@ -91,12 +110,18 @@ describe('useComposerDropdown', () => {
     const handledEnter = dropdown.onKeydown(enterEvent)
     expect(handledEnter).toBe(true)
     expect(dropdown.isOpen.value).toBe(false)
-    expect(appliedText).toBe('/compact ')
+    expect(appliedText).toBe('/plan ')
     expect(appliedCursor).toBe(appliedText.length)
   })
 
   it('suspends autocomplete during IME composition', async () => {
-    const source = new ProviderSlashSource(() => 0, () => '')
+    const source = new ProviderSlashSource(
+      () => 1,
+      () => '',
+      () => 'agy',
+      () => 0,
+      () => [{ name: 'plan', description: '规划', category: 'prompt' }],
+    )
     const text = ref('/')
     const dropdown = useComposerDropdown({
       sources: [source],
@@ -120,7 +145,13 @@ describe('useComposerDropdown', () => {
   })
 
   it('aggregates multiple sources matching the same trigger', async () => {
-    const platform = new ProviderSlashSource(() => 0, () => '')
+    const platform = new ProviderSlashSource(
+      () => 1,
+      () => '',
+      () => 'agy',
+      () => 0,
+      () => [{ name: 'plan', description: '规划', category: 'prompt' }],
+    )
     const customPromptSource: DropdownSource = {
       id: 'mock-prompts',
       trigger: '/' as const,
@@ -147,7 +178,7 @@ describe('useComposerDropdown', () => {
     expect(dropdown.isOpen.value).toBe(true)
 
     const labels = dropdown.items.value.map((item) => item.label)
-    expect(labels).toContain('/compact')
+    expect(labels).toContain('/plan')
     expect(labels).toContain('/review')
   })
 })

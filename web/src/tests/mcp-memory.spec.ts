@@ -73,6 +73,12 @@ const mockApi = vi.hoisted(() => ({
         status: { synced: true, configPath: '~/.config/opencode/opencode.json', detail: '已配置统一网关' },
       },
       {
+        backend: 'agy',
+        label: 'Antigravity',
+        supportsMcp: true,
+        status: { synced: true, autoMounted: true, configPath: 'acp (session auto-injected)' },
+      },
+      {
         backend: 'deepseek',
         label: 'DeepSeek CLI',
         supportsMcp: false,
@@ -224,6 +230,9 @@ describe('MCP Management & Agent Memory Views', () => {
     })
     await flushPromises()
     expect(syncWrapper.find('[data-test="mcp-agent-card-opencode-v2"]').text()).toContain('已挂载')
+    expect(syncWrapper.find('[data-test="mcp-agent-card-agy"]').text()).toContain('已挂载')
+    expect(syncWrapper.find('[data-test="mcp-agent-card-agy"]').text()).toContain('会话创建时自动注入平台统一网关')
+    expect(syncWrapper.find('[data-test="btn-sync-agent-agy"]').exists()).toBe(false)
     expect(syncWrapper.find('[data-test="mcp-agent-card-deepseek"]').text()).toContain('不支持 MCP')
     await syncWrapper.find('[data-test="btn-sync-agent-opencode-v2"]').trigger('click')
     await flushPromises()

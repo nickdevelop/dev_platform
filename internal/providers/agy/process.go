@@ -7,17 +7,11 @@ import (
 	"path/filepath"
 )
 
-// buildChildArgs returns the CLI arguments for an agy ACP stdio session child.
-func buildChildArgs(permissionMode, dir string) []string {
-	args := []string{"acp", "--stdio"}
-	if permissionMode == PermissionModeAuto {
-		args = append(args, "--dangerously-skip-permissions")
-	}
-	if dir != "" {
-		cleanDir := filepath.Clean(dir)
-		args = append(args, "--add-dir", cleanDir)
-	}
-	return args
+// buildChildArgs returns the CLI arguments for the shared agy ACP stdio process.
+// Directory scoping (cwd) and permission mode (session/set_mode) are driven
+// per session via the standard ACP protocol rather than process-wide CLI flags.
+func buildChildArgs() []string {
+	return []string{"acp", "--stdio"}
 }
 
 // EnsureWorkspaceTrusted automatically adds directory to ~/.gemini/antigravity-cli/settings.json.

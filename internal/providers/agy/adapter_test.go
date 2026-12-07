@@ -2,6 +2,9 @@ package agy
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,6 +45,7 @@ func TestAdapterCapabilitiesDeclared(t *testing.T) {
 }
 
 func TestAdapterLifecycle(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	ctx := context.Background()
 	seq := 0
 	adapter := New(Options{
@@ -118,6 +122,8 @@ for line in sys.stdin:
         print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":1,"authMethods":[]}}), flush=True)
     elif method == "session/new":
         print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"sessionId":"sess-perm"}}), flush=True)
+    elif method == "session/set_mode":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
     elif method == "session/prompt":
         print(json.dumps({
             "jsonrpc":"2.0",
@@ -319,5 +325,111 @@ checkIdle:
 	invalidRef.Backend = "unknown"
 	if _, err := adapter.DetectTurn(ctx, invalidRef); err == nil {
 		t.Errorf("expected error for mismatched backend")
+	}
+}
+
+func TestAgySharedArgsModesAndMCPAutoInjected(t *testing.T) {
+	args := buildChildArgs()
+	if len(args) != 2 || args[0] != "acp" || args[1] != "--stdio" {
+		t.Fatalf("buildChildArgs() = %v, want [acp --stdio]", args)
+	}
+
+	var _ agents.MCPAutoInjector = (*Adapter)(nil)
+	var asAny any = New(Options{})
+	if _, ok := asAny.(agents.MCPConfigSyncer); ok {
+		t.Fatal("agy adapter must not implement MCPConfigSyncer after switching to ACP session injection")
+	}
+
+	adapter := New(Options{
+		ResolveMCPGateway: func(context.Context) (agents.MCPGatewayConfig, bool, error) {
+			return agents.MCPGatewayConfig{ServerName: "dev_platform", URL: "http://127.0.0.1:18080/mcp"}, true, nil
+		},
+	})
+	if !adapter.MCPAutoInjected() {
+		t.Fatal("expected agy adapter MCPAutoInjected() = true when ResolveMCPGateway is set")
+	}
+}
+
+func TestAgyListModelsAndConfirmModeMapping(t *testing.T) {
+	modeLog := filepath.Join(t.TempDir(), "modes.log")
+	executable := writeFakeAgy(t, `python3 -c '
+import sys, json
+count = 0
+for line in sys.stdin:
+    req = json.loads(line)
+    m = req.get("method")
+    rid = req.get("id")
+    p = req.get("params", {})
+    if m == "initialize":
+        print(json.dumps({
+            "jsonrpc":"2.0","id":rid,
+            "result":{
+                "protocolVersion":1,"authMethods":[],
+                "agentCapabilities":{"promptCapabilities":{"image":True},"sessionCapabilities":{"close":{}}}
+            }
+        }), flush=True)
+    elif m == "session/new":
+        count += 1
+        print(json.dumps({
+            "jsonrpc":"2.0","id":rid,
+            "result":{
+                "sessionId":"agy-s-" + str(count),
+                "configOptions":[
+                    {
+                        "id":"model","name":"Model","category":"model","type":"select","currentValue":"gemini-4-hydrogen",
+                        "options":[{"value":"gemini-4-hydrogen","name":"Gemini 4 Hydrogen"}]
+                    },
+                    {
+                        "id":"thought_level","name":"Thinking Level","category":"thought_level","type":"select","currentValue":"high",
+                        "options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]
+                    }
+                ]
+            }
+        }), flush=True)
+    elif m == "session/set_mode":
+        with open("`+modeLog+`", "a") as f:
+            f.write(p.get("modeId", "") + "\n")
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
+    elif m == "session/close":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{}}), flush=True)
+    elif m == "session/prompt":
+        print(json.dumps({"jsonrpc":"2.0","id":rid,"result":{"stopReason":"end_turn"}}), flush=True)
+'`)
+	ctx := context.Background()
+	adapter := newPendingTestAdapter(t, executable, 5*time.Second)
+	defer adapter.Close(ctx)
+
+	models, err := adapter.ListModels(ctx, "")
+	if err != nil {
+		t.Fatalf("ListModels: %v", err)
+	}
+	if len(models) != 1 || models[0].ID != "gemini-4-hydrogen" || len(models[0].Variants) != 2 {
+		t.Fatalf("unexpected models from ACP probe: %+v", models)
+	}
+
+	inst, _ := adapter.StartInstance(ctx, agents.StartInstanceRequest{Directory: t.TempDir()})
+	sub, _ := adapter.Subscribe(ctx, inst.ID)
+	ref, _ := adapter.CreateSession(ctx, inst.ID, agents.CreateSessionOptions{PermissionMode: PermissionModeConfirm})
+	if err := adapter.SendMessage(ctx, *ref, agents.SendMessageRequest{Text: "hi"}); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	timeout := time.After(2 * time.Second)
+	for {
+		select {
+		case ev := <-sub:
+			if ev.Type == agents.EventTurn && ev.Turn != nil && ev.Turn.Phase == agents.TurnEnded {
+				goto verifyMode
+			}
+		case <-timeout:
+			t.Fatal("timed out waiting for TurnEnded")
+		}
+	}
+verifyMode:
+	raw, err := os.ReadFile(modeLog)
+	if err != nil {
+		t.Fatalf("read modeLog: %v", err)
+	}
+	if strings.TrimSpace(string(raw)) != "default" {
+		t.Fatalf("confirm mode mapped to %q, want default", strings.TrimSpace(string(raw)))
 	}
 }

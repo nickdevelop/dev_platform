@@ -111,6 +111,47 @@ type fakeAdapter struct {
 	hasTurnDetector bool
 }
 
+type fakePrewarmAdapter struct {
+	*fakeAdapter
+	prewarmRes     *agents.PrewarmSessionResult
+	prewarmErr     error
+	prewarmCalls   int
+	discardedIDs   []string
+	sessionCmds    []agents.PlatformCommand
+	sessionCmdsErr error
+}
+
+func (f *fakePrewarmAdapter) PrewarmSession(_ context.Context, _ string, _ agents.PrewarmSessionOptions) (*agents.PrewarmSessionResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prewarmCalls++
+	if f.prewarmErr != nil {
+		return nil, f.prewarmErr
+	}
+	if f.prewarmRes != nil {
+		cp := *f.prewarmRes
+		cp.DraftID = fmt.Sprintf("%s-%d", f.prewarmRes.DraftID, f.prewarmCalls)
+		return &cp, nil
+	}
+	return &agents.PrewarmSessionResult{DraftID: fmt.Sprintf("draft-%d", f.prewarmCalls)}, nil
+}
+
+func (f *fakePrewarmAdapter) DiscardPrewarmSession(_ context.Context, _ string, draftID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.discardedIDs = append(f.discardedIDs, draftID)
+	return nil
+}
+
+func (f *fakePrewarmAdapter) ListSessionCommands(_ context.Context, _ agents.SessionRef) ([]agents.PlatformCommand, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sessionCmdsErr != nil {
+		return nil, f.sessionCmdsErr
+	}
+	return f.sessionCmds, nil
+}
+
 func newFakeAdapter() *fakeAdapter {
 	return &fakeAdapter{
 		caps: agents.Capabilities{
@@ -2083,9 +2124,6 @@ description: 绘制 PlantUML 图表技能
 	for _, cmd := range cmds {
 		if cmd.Name == "compact" {
 			foundCompact = true
-			if cmd.Category != agents.CommandCategoryAction {
-				t.Errorf("compact category = %q, want action", cmd.Category)
-			}
 		}
 		if cmd.Name == "plantuml" {
 			foundPlantuml = true
@@ -2097,8 +2135,8 @@ description: 绘制 PlantUML 图表技能
 			}
 		}
 	}
-	if !foundCompact {
-		t.Errorf("compact command not found in ListCommands response")
+	if foundCompact {
+		t.Errorf("platform-owned /compact command must be removed, got it in ListCommands")
 	}
 	if !foundPlantuml {
 		t.Errorf("plantuml skill not found in ListCommands response")
@@ -2171,7 +2209,7 @@ description: 绘制 PlantUML 图表技能
 	}
 }
 
-func TestSendMessageInvokesSkillPrompt(t *testing.T) {
+func TestSendMessagePassesThroughSlashSkillPrompt(t *testing.T) {
 	env := newTestEnv(t)
 	defer env.svc.Close()
 
@@ -2195,7 +2233,7 @@ description: 绘制 PlantUML 图表技能
 		t.Fatalf("create session: %v", err)
 	}
 
-	// 1. Send slash command invocation with args
+	// 1. Slash skill command is passed through untouched to the backend.
 	updated, err := env.svc.Send(context.Background(), env.projectID, sess.Session.ID, "/plantuml 画一个架构图", "")
 	if err != nil {
 		t.Fatalf("Send: %v", err)
@@ -2211,17 +2249,11 @@ description: 绘制 PlantUML 图表技能
 	sentPrompt := env.fake.sends[0].Text
 	env.fake.mu.Unlock()
 
-	if !strings.Contains(sentPrompt, `<invoked_skill name="plantuml"`) {
-		t.Errorf("sentPrompt missing <invoked_skill tag:\n%s", sentPrompt)
-	}
-	if !strings.Contains(sentPrompt, "画图时请使用标准语法") {
-		t.Errorf("sentPrompt missing skill instructions:\n%s", sentPrompt)
-	}
-	if !strings.Contains(sentPrompt, "<task>\n画一个架构图\n</task>") {
-		t.Errorf("sentPrompt missing user task args:\n%s", sentPrompt)
+	if sentPrompt != "/plantuml 画一个架构图" {
+		t.Errorf("sentPrompt = %q, want raw passthrough '/plantuml 画一个架构图'", sentPrompt)
 	}
 
-	// 2. Normal message should NOT be wrapped with skill prompt
+	// 2. Normal message is also passed through untouched.
 	_, err = env.svc.Send(context.Background(), env.projectID, sess.Session.ID, "普通消息内容", "")
 	if err != nil {
 		t.Fatalf("Send normal: %v", err)
@@ -2237,13 +2269,12 @@ description: 绘制 PlantUML 图表技能
 		t.Errorf("secondPrompt = %q, want '普通消息内容'", secondPrompt)
 	}
 
-	// 3. Create session with initial slash message
+	// 3. Create session with initial slash message passes through untouched.
 	env.fake.createRef = &agents.SessionRef{InstanceID: env.instanceID, Backend: agents.BackendPi, SessionID: "native-init-slash", Title: "初始架构图"}
-	initOutcome, err := env.svc.Create(context.Background(), env.projectID, agents.BackendPi, "", "/plantuml 初始架构图", "")
+	_, err = env.svc.Create(context.Background(), env.projectID, agents.BackendPi, "", "/plantuml 初始架构图", "")
 	if err != nil {
 		t.Fatalf("Create with initial slash message: %v", err)
 	}
-	_ = initOutcome
 	env.fake.mu.Lock()
 	if len(env.fake.sends) != 3 {
 		t.Fatalf("expected 3 sends, got %d", len(env.fake.sends))
@@ -2251,8 +2282,8 @@ description: 绘制 PlantUML 图表技能
 	thirdPrompt := env.fake.sends[2].Text
 	env.fake.mu.Unlock()
 
-	if !strings.Contains(thirdPrompt, `<invoked_skill name="plantuml"`) || !strings.Contains(thirdPrompt, "初始架构图") {
-		t.Errorf("thirdPrompt unexpected:\n%s", thirdPrompt)
+	if thirdPrompt != "/plantuml 初始架构图" {
+		t.Errorf("thirdPrompt = %q, want raw passthrough '/plantuml 初始架构图'", thirdPrompt)
 	}
 }
 
@@ -2361,5 +2392,91 @@ func TestCollabSessionLifecycleUsesSessionKind(t *testing.T) {
 
 	if err := env.svc.Delete(env.projectID, created.ID); err != nil {
 		t.Fatalf("Delete collab session: %v", err)
+	}
+}
+
+func TestPrewarmSessionSingleSlotAndCommandLister(t *testing.T) {
+	db := openTestDB(t)
+	projectDir := t.TempDir()
+	projSvc := projects.NewService(db)
+	proj, err := projSvc.Register(projectDir)
+	if err != nil {
+		t.Fatalf("Register project: %v", err)
+	}
+
+	baseFake := newFakeAdapter()
+	baseFake.caps.SessionPrewarm = true
+	baseFake.caps.ModelSelection = true
+	prewarmAdapter := &fakePrewarmAdapter{
+		fakeAdapter: baseFake,
+		prewarmRes: &agents.PrewarmSessionResult{
+			DraftID:      "draft",
+			DefaultModel: "gemini-4-hydrogen#high",
+			Models:       []agents.ModelInfo{{ID: "gemini-4-hydrogen", Name: "Gemini 4 Hydrogen", Variants: []string{"low", "high"}}},
+			Commands:     []agents.PlatformCommand{{Name: "plan", Description: "Plan", Category: agents.CommandCategoryPrompt}},
+		},
+		sessionCmds: []agents.PlatformCommand{
+			{Name: "plan", Description: "Plan", Category: agents.CommandCategoryPrompt},
+		},
+	}
+
+	reg := agents.NewRegistry()
+	if err := reg.Register(agents.BackendPi, prewarmAdapter); err != nil {
+		t.Fatalf("Register adapter: %v", err)
+	}
+	instSvc := instances.NewService(db, reg, projSvc)
+	inst, err := instSvc.Start(context.Background(), proj.ID, agents.BackendPi)
+	if err != nil {
+		t.Fatalf("Start instance: %v", err)
+	}
+	svc := NewService(db, reg, instSvc, WithReconcileInterval(0))
+	defer svc.Close()
+
+	ctx := context.Background()
+	out1, err := svc.PrewarmSession(ctx, proj.ID, 0, agents.BackendPi, "")
+	if err != nil {
+		t.Fatalf("PrewarmSession 1: %v", err)
+	}
+	if !out1.Supported || out1.DraftID != "draft-1" || len(out1.Models) != 1 || len(out1.Commands) != 1 {
+		t.Fatalf("unexpected prewarm 1 result: %+v", out1)
+	}
+
+	// Second prewarm in the same slot must discard draft-1 automatically.
+	out2, err := svc.PrewarmSession(ctx, proj.ID, 0, agents.BackendPi, out1.DraftID)
+	if err != nil {
+		t.Fatalf("PrewarmSession 2: %v", err)
+	}
+	if out2.DraftID != "draft-2" {
+		t.Fatalf("expected draft-2, got %q", out2.DraftID)
+	}
+	prewarmAdapter.mu.Lock()
+	discarded := append([]string(nil), prewarmAdapter.discardedIDs...)
+	prewarmAdapter.mu.Unlock()
+	if len(discarded) == 0 || discarded[0] != "draft-1" {
+		t.Fatalf("expected draft-1 to be discarded, got %v", discarded)
+	}
+
+	// Promoting draft-2 via CreateWithOptions passes DraftID down and consumes the draft slot.
+	baseFake.createRef = &agents.SessionRef{InstanceID: inst.ID, Backend: agents.BackendPi, SessionID: "native-promoted"}
+	created, err := svc.CreateWithOptions(ctx, CreateOptions{
+		ProjectID: proj.ID,
+		Backend:   agents.BackendPi,
+		DraftID:   out2.DraftID,
+		Message:   "/plan build feature",
+	})
+	if err != nil {
+		t.Fatalf("CreateWithOptions promote: %v", err)
+	}
+	baseFake.mu.Lock()
+	lastCreate := baseFake.createOpts[len(baseFake.createOpts)-1]
+	baseFake.mu.Unlock()
+	if lastCreate.DraftID != "draft-2" {
+		t.Fatalf("CreateSessionOptions.DraftID = %q, want draft-2", lastCreate.DraftID)
+	}
+
+	// ListCommands delegates to SessionCommandLister when implemented.
+	cmds, err := svc.ListCommands(ctx, proj.ID, created.Session.ID)
+	if err != nil || len(cmds) != 1 || cmds[0].Name != "plan" {
+		t.Fatalf("ListCommands = (%+v, %v), want [plan]", cmds, err)
 	}
 }

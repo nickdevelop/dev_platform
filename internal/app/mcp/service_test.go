@@ -15,6 +15,7 @@ import (
 
 	"devplatform/internal/app/database"
 	"devplatform/internal/app/secrets"
+	"devplatform/internal/core/agents"
 	coremcp "devplatform/internal/core/mcp"
 )
 
@@ -460,5 +461,57 @@ func TestEnsureExternalClientConcurrentSingleConnect(t *testing.T) {
 
 	if got := initCount.Load(); got != 1 {
 		t.Fatalf("expected concurrent ensureExternalClient calls to initialize once, got %d", got)
+	}
+}
+
+type fakeAutoInjectAdapter struct {
+	agents.AgentAdapter
+}
+
+func (fakeAutoInjectAdapter) MCPAutoInjected() bool { return true }
+
+func TestListAgentSyncStatusesIncludesAutoInjected(t *testing.T) {
+	db, err := database.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() {
+		sqlDB, _ := db.DB()
+		_ = sqlDB.Close()
+	})
+	if err := database.Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	catalog, err := agents.NewCatalog(
+		agents.BackendDescriptor{ID: agents.BackendAgy, Label: "Antigravity", Binary: "agy", SupportsMCP: true},
+	)
+	if err != nil {
+		t.Fatalf("NewCatalog: %v", err)
+	}
+	registry := agents.NewRegistry()
+	if err := registry.Register(agents.BackendAgy, fakeAutoInjectAdapter{}); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	svc := NewService(db, nil,
+		WithCatalogAndRegistry(catalog, registry),
+		WithListenAddrResolver(func() string { return "127.0.0.1:18080" }),
+	)
+	defer svc.Close()
+
+	statuses := svc.ListAgentSyncStatuses(context.Background())
+	if len(statuses) != 1 {
+		t.Fatalf("expected 1 status item, got %d", len(statuses))
+	}
+	st := statuses[0].Status
+	if !st.Supported || !st.Synced || !st.AutoMounted || st.ConfigPath != "acp (session auto-injected)" {
+		t.Fatalf("unexpected auto-injected status: %+v", st)
+	}
+
+	cfg, enabled, err := svc.GatewayConfig(context.Background())
+	if err != nil || !enabled {
+		t.Fatalf("GatewayConfig = (%+v, %v, %v), want enabled", cfg, enabled, err)
+	}
+	if cfg.URL != "http://127.0.0.1:18080/mcp" || cfg.BearerToken == "" {
+		t.Fatalf("unexpected GatewayConfig: %+v", cfg)
 	}
 }

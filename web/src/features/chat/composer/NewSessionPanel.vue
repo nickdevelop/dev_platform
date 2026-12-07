@@ -9,7 +9,7 @@
 // optional message rides along with the create request and the waiting is
 // visible on this form instead of a frozen composer. On success the shell
 // navigates to the new session.
-import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAgentsStore } from '../../../stores/agents'
 import { useProjectsStore } from '../../../stores/projects'
@@ -19,7 +19,15 @@ import { usePromptsStore } from '../../../stores/prompts'
 import { useDraftsStore } from '../../../stores/drafts'
 import { useGroupsStore } from '../../../stores/groups'
 import { buildPromptMessage, promptKindLabel } from '../../../shared/utils/promptBlock'
-import { getSessionHistory, type BackendId, type ImageAttachment } from '../../../api/sessions'
+import type { ModelInfo } from '../../../api/agents'
+import {
+  discardPrewarmSession,
+  getSessionHistory,
+  prewarmSession,
+  type BackendId,
+  type ImageAttachment,
+  type PlatformCommand,
+} from '../../../api/sessions'
 import type { SelectOption } from '../../../shared/composables/useSearchableOptions'
 import SearchableSelect from '../../../shared/components/SearchableSelect.vue'
 import ModelSelect from './ModelSelect.vue'
@@ -361,10 +369,94 @@ const messageText = ref(initialDraft.messageText ?? '')
 const selectedModel = ref(initialDraft.model ?? '')
 const modelOk = ref(false)
 const modelFailed = ref(false)
+const modelIntersectionEmpty = ref(false)
 const creating = ref(false)
 const composerBox = ref<HTMLElement | null>(null)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const toolNotice = ref('')
+
+// Prewarmed draft session state (Option B: pre-open on capable backends like ACP).
+const prewarmDraftId = ref('')
+const prewarmProjectId = ref<number | null>(null)
+const prewarmModels = ref<ModelInfo[] | undefined>(undefined)
+const prewarmCommands = ref<PlatformCommand[] | undefined>(undefined)
+const prewarmLoading = ref(false)
+let prewarmToken = 0
+
+async function discardActivePrewarm() {
+  const draftId = prewarmDraftId.value
+  const projId = prewarmProjectId.value ?? selectedProjectId.value
+  prewarmDraftId.value = ''
+  prewarmProjectId.value = null
+  if (draftId && projId) {
+    try {
+      await discardPrewarmSession(Number(projId), draftId)
+    } catch {
+      // Best-effort cleanup
+    }
+  }
+}
+
+async function runPrewarmIfSupported() {
+  const token = ++prewarmToken
+  const projId = selectedProjectId.value
+  const backend = selectedBackend.value
+  const wtId = projectIsGit.value && selectedWorktreeId.value > 0 ? selectedWorktreeId.value : 0
+  const caps = selectedCapabilities.value
+
+  if (
+    sessionMode.value !== 'agent' ||
+    projId === null ||
+    backend === '' ||
+    !selectedEnabled.value ||
+    !caps?.sessionPrewarm
+  ) {
+    prewarmModels.value = undefined
+    prewarmCommands.value = undefined
+    prewarmLoading.value = false
+    modelIntersectionEmpty.value = false
+    await discardActivePrewarm()
+    return
+  }
+
+  const prevDraft = prewarmDraftId.value
+  prewarmDraftId.value = ''
+  prewarmProjectId.value = null
+  prewarmLoading.value = true
+  try {
+    const res = await prewarmSession(Number(projId), {
+      backend,
+      worktreeId: wtId,
+      ...(prevDraft ? { previousDraftId: prevDraft } : {}),
+    })
+    if (token !== prewarmToken) {
+      if (res.draftId) {
+        void discardPrewarmSession(Number(projId), res.draftId).catch(() => {})
+      }
+      return
+    }
+    if (res.supported && res.draftId) {
+      prewarmDraftId.value = res.draftId
+      prewarmProjectId.value = Number(projId)
+      prewarmModels.value = res.models ?? []
+      prewarmCommands.value = res.commands ?? []
+      if (selectedModel.value === '' && res.defaultModel) {
+        selectedModel.value = res.defaultModel
+      }
+    } else {
+      prewarmModels.value = undefined
+      prewarmCommands.value = undefined
+    }
+  } catch {
+    if (token !== prewarmToken) return
+    prewarmModels.value = undefined
+    prewarmCommands.value = undefined
+  } finally {
+    if (token === prewarmToken) {
+      prewarmLoading.value = false
+    }
+  }
+}
 
 watch(selectedProjectId, (newId, oldId) => {
   if (oldId && oldId !== newId) {
@@ -455,6 +547,26 @@ const selectedEnabled = computed(
   () => selectedBackend.value !== '' && agents.backendEnabledFor(selectedBackend.value),
 )
 
+watch(
+  () => [
+    sessionMode.value,
+    selectedProjectId.value,
+    selectedWorktreeId.value,
+    selectedBackend.value,
+    selectedCapabilities.value?.sessionPrewarm,
+    selectedEnabled.value,
+  ],
+  () => {
+    void runPrewarmIfSupported()
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  ++prewarmToken
+  void discardActivePrewarm()
+})
+
 // Dropdown autocomplete for slash commands, workspace files (@) and session mentions (@)
 const dropdown = useComposerDropdown({
   sources: [
@@ -463,6 +575,7 @@ const dropdown = useComposerDropdown({
       () => '',
       () => selectedBackend.value || '',
       () => selectedWorktreeId.value,
+      () => prewarmCommands.value,
     ),
     new WorkspaceFileSource(
       () => selectedProjectId.value ?? 0,
@@ -708,15 +821,6 @@ async function createSession() {
   creating.value = true
   toolNotice.value = ''
   const rawText = messageText.value.trim()
-  if (rawText.startsWith('/')) {
-    const spaceIdx = rawText.indexOf(' ')
-    const cmdName = (spaceIdx === -1 ? rawText.slice(1) : rawText.slice(1, spaceIdx)).toLowerCase()
-    if (cmdName === 'compact') {
-      toolNotice.value = '会话尚未创建，无法执行上下文压缩命令'
-      creating.value = false
-      return
-    }
-  }
   const textToSend =
     rawText !== ''
       ? await resolveSessionMentions(targetProjectId, rawText, (targetId, options) =>
@@ -734,6 +838,7 @@ async function createSession() {
     selectedCapabilities.value?.modelSelection === true &&
     modelOk.value &&
     selectedModel.value !== ''
+  const draftToPromote = prewarmDraftId.value
   const created = await sessions.createSession(
     targetProjectId,
     {
@@ -744,6 +849,7 @@ async function createSession() {
       ...(finalMessage !== '' ? { message: finalMessage } : {}),
       ...(withModel ? { model: selectedModel.value } : {}),
       ...(attachedImages.value.length > 0 ? { images: attachedImages.value } : {}),
+      ...(draftToPromote ? { draftId: draftToPromote } : {}),
     },
     // A failed first message re-opens the composer with the user's own text
     // only, never the prompt block that rides in front of it.
@@ -751,6 +857,10 @@ async function createSession() {
   )
   creating.value = false
   if (created) {
+    if (draftToPromote && prewarmDraftId.value === draftToPromote) {
+      prewarmDraftId.value = ''
+      prewarmProjectId.value = null
+    }
     draftsStore.clearNewSessionDraft(targetProjectId)
     resetComposer()
     emit('created', created.id, targetProjectId)
@@ -981,8 +1091,11 @@ async function createSession() {
                 :key="selectedBackend"
                 :backend="selectedBackend"
                 :model-selection="true"
+                :live-models="prewarmModels"
+                :prewarm-loading="prewarmLoading"
                 @status="modelOk = $event"
                 @failed="modelFailed = $event"
+                @intersection-empty="modelIntersectionEmpty = $event"
               />
             </div>
 
@@ -1049,6 +1162,11 @@ async function createSession() {
         <p v-if="toolNotice" class="notice-bar" role="status">{{ toolNotice }}</p>
         <p v-if="hasContent && !firstMessageReady" class="hint" data-test="model-required-hint">
           模型列表尚未就绪，暂时无法发送首条消息。
+        </p>
+        <p v-if="modelIntersectionEmpty" class="hint" data-test="model-intersection-empty-hint">
+          平台已启用模型与后端当前可用模型无交集，请前往
+          <RouterLink :to="{ name: 'agents' }" data-test="model-refresh-link">Agent 设置</RouterLink>
+          刷新或启用模型。
         </p>
 
         <!-- A refused session usually means the machine-wide service is not running.

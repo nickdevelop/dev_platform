@@ -412,13 +412,21 @@ function statusLabel(status: string): string {
               </div>
 
               <p class="agent-sync-detail">
-                {{ agent.status.lastError || agent.status.detail || (agent.supportsMcp ? '准备就绪' : '该后端暂无原生 MCP 配置机制') }}
+                {{
+                  agent.status.lastError ||
+                  agent.status.detail ||
+                  (agent.status.autoMounted
+                    ? '会话创建时自动注入平台统一网关'
+                    : agent.supportsMcp
+                      ? '准备就绪'
+                      : '该后端暂无原生 MCP 配置机制')
+                }}
               </p>
               <p v-if="agent.status.configPath" class="agent-sync-path font-mono" :title="agent.status.configPath">
                 {{ agent.status.configPath }}
               </p>
 
-              <div v-if="agent.supportsMcp" class="agent-sync-actions">
+              <div v-if="agent.supportsMcp && !agent.status.autoMounted" class="agent-sync-actions">
                 <el-button
                   size="small"
                   type="primary"

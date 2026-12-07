@@ -58,6 +58,7 @@ type instance struct {
 	seq      uint64
 	subs     map[*subscriber]struct{}
 	sessions map[string]*acpSession
+	drafts   map[string]*acpSession
 	// aliases maps a pending session id to the native id the ACP agent assigned to it.
 	aliases map[string]string
 	// bindMu serializes child starts so two first turns of one pending session
@@ -81,6 +82,7 @@ func newInstance(backend agents.BackendID, id, directory string, now func() time
 		done:      make(chan struct{}),
 		subs:      make(map[*subscriber]struct{}),
 		sessions:  make(map[string]*acpSession),
+		drafts:    make(map[string]*acpSession),
 		aliases:   make(map[string]string),
 	}
 }
@@ -175,6 +177,22 @@ func (inst *instance) removeSession(sessionID string) {
 	delete(inst.sessions, sessionID)
 }
 
+func (inst *instance) setDraft(draftID string, s *acpSession) {
+	inst.mu.Lock()
+	defer inst.mu.Unlock()
+	inst.drafts[draftID] = s
+}
+
+func (inst *instance) takeDraft(draftID string) *acpSession {
+	inst.mu.Lock()
+	defer inst.mu.Unlock()
+	s := inst.drafts[draftID]
+	if s != nil {
+		delete(inst.drafts, draftID)
+	}
+	return s
+}
+
 func (inst *instance) stop() {
 	inst.mu.Lock()
 	if inst.closed {
@@ -186,15 +204,19 @@ func (inst *instance) stop() {
 	inst.cancel()
 	close(inst.done)
 
-	sessions := make([]*acpSession, 0, len(inst.sessions))
+	sessions := make([]*acpSession, 0, len(inst.sessions)+len(inst.drafts))
 	for _, s := range inst.sessions {
 		sessions = append(sessions, s)
+	}
+	for _, d := range inst.drafts {
+		sessions = append(sessions, d)
 	}
 	subs := make([]*subscriber, 0, len(inst.subs))
 	for s := range inst.subs {
 		subs = append(subs, s)
 	}
 	inst.sessions = make(map[string]*acpSession)
+	inst.drafts = make(map[string]*acpSession)
 	inst.subs = make(map[*subscriber]struct{})
 	inst.mu.Unlock()
 
