@@ -307,6 +307,54 @@ export function mutate<T>(
   })
 }
 
+// streamPost sends a mutating POST request that returns a streaming Response
+// (e.g. SSE) while preserving the transport's CSRF token injection and 401/403
+// handling.
+export async function streamPost(
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const sendOnce = async (token: string): Promise<Response> =>
+    fetch(`/api${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': token,
+      },
+      body: JSON.stringify(body),
+      signal,
+    })
+
+  let response = await sendOnce(await ensureCSRFToken())
+  if (response.status === 403) {
+    let payload: unknown = null
+    try {
+      payload = await response.clone().json()
+    } catch {
+      // Ignore non-JSON body.
+    }
+    if (isCSRFRejection(payload)) {
+      response = await sendOnce(await refreshCSRFToken())
+    }
+  }
+  if (response.status === 401) {
+    unauthorizedHandler?.()
+    throw new UnauthorizedError()
+  }
+  if (!response.ok) {
+    let payload: unknown = null
+    try {
+      payload = await response.json()
+    } catch {
+      // Ignore non-JSON body.
+    }
+    const code = isErrorResponse(payload) ? payload.error : 'unknown_error'
+    throw new ApiError(response.status, code)
+  }
+  return response
+}
+
 const errorMessages: Record<string, string> = {
   invalid_request: '请求格式不正确。',
   invalid_credentials: '密码错误。',

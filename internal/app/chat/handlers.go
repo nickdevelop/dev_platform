@@ -28,6 +28,7 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	{
 		chats.GET("", s.handleList)
 		chats.POST("", s.handleCreate)
+		chats.POST("/ephemeral/stream", s.handleEphemeralStream)
 		chats.GET("/:id", s.handleGet)
 		chats.PUT("/:id", s.handleUpdate)
 		chats.DELETE("/:id", s.handleDelete)

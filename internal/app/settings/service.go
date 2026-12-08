@@ -24,6 +24,10 @@ const appearanceKey = "appearance.config"
 // feature switch never rewrites theme preferences.
 const quickAssistantKey = "quick-assistant.config"
 
+// promptPolishKey is the settings-table key holding the global prompt-polish
+// assistant selection.
+const promptPolishKey = "prompt-polish.config"
+
 // agentGeneralKey is the settings-table key holding the agent general settings JSON.
 const agentGeneralKey = "agent.general.config"
 
@@ -60,6 +64,17 @@ type QuickAssistant struct {
 // DefaultQuickAssistant is the configuration used before the operator saves one.
 func DefaultQuickAssistant() QuickAssistant {
 	return QuickAssistant{Enabled: false}
+}
+
+// PromptPolish selects the global AI assistant (chat group) used to polish
+// user prompts before sending. GroupID 0 means disabled / not configured.
+type PromptPolish struct {
+	GroupID uint `json:"groupId"`
+}
+
+// DefaultPromptPolish is the configuration used before the operator saves one.
+func DefaultPromptPolish() PromptPolish {
+	return PromptPolish{GroupID: 0}
 }
 
 // Allowed values. The frontend's presets mirror these lists.
@@ -245,6 +260,45 @@ func (s *Service) SetQuickAssistant(config QuickAssistant) (QuickAssistant, erro
 	}
 	if err := s.repo.Set(quickAssistantKey, data); err != nil {
 		return QuickAssistant{}, err
+	}
+	return config, nil
+}
+
+// PromptPolish returns the saved prompt-polish assistant selection, or the
+// default (GroupID 0, disabled) when none is saved.
+func (s *Service) PromptPolish() (PromptPolish, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loadPromptPolish()
+}
+
+func (s *Service) loadPromptPolish() (PromptPolish, error) {
+	val, found, err := s.repo.Get(promptPolishKey)
+	if err != nil {
+		return PromptPolish{}, err
+	}
+	if !found {
+		return DefaultPromptPolish(), nil
+	}
+	config := DefaultPromptPolish()
+	if err := jsonUnmarshal(val, &config); err != nil {
+		return PromptPolish{}, fmt.Errorf("settings: decode prompt polish: %w", err)
+	}
+	return config, nil
+}
+
+// SetPromptPolish persists the selected prompt-polish assistant and returns
+// the stored value.
+func (s *Service) SetPromptPolish(config PromptPolish) (PromptPolish, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	data, err := jsonMarshal(config)
+	if err != nil {
+		return PromptPolish{}, fmt.Errorf("settings: encode prompt polish: %w", err)
+	}
+	if err := s.repo.Set(promptPolishKey, data); err != nil {
+		return PromptPolish{}, err
 	}
 	return config, nil
 }

@@ -38,6 +38,22 @@ export function putQuickAssistantSettings(
   return mutate<QuickAssistantSettings>('PUT', '/settings/quick-assistant', settings)
 }
 
+// PromptPolishSettings selects the global AI assistant (chat group) used to
+// polish user prompts before sending. groupId 0 disables the feature.
+export interface PromptPolishSettings {
+  groupId: number
+}
+
+export function getPromptPolishSettings(): Promise<PromptPolishSettings> {
+  return get<PromptPolishSettings>('/settings/prompt-polish')
+}
+
+export function putPromptPolishSettings(
+  settings: PromptPolishSettings,
+): Promise<PromptPolishSettings> {
+  return mutate<PromptPolishSettings>('PUT', '/settings/prompt-polish', settings)
+}
+
 // Agent management DTOs and calls. enabled gates new session creation; pathSource
 // is auto when the executable was found on PATH, manual when the operator set a
 // path, none when neither applies.

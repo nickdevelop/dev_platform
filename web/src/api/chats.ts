@@ -3,7 +3,7 @@
 // get(), writes through mutate(); the EventSource path is a same-origin GET and
 // carries the session cookie.
 
-import { get, mutate } from './client'
+import { get, mutate, streamPost } from './client'
 import { subscribeEventBus, unsubscribeEventBus } from './events'
 import type { ImageAttachment, MessageUsage } from './messageTypes'
 
@@ -245,4 +245,63 @@ export function updateChatGroup(id: number, input: ChatGroupInput): Promise<Chat
 
 export function deleteChatGroup(id: number): Promise<void> {
   return mutate<void>('DELETE', `/chat-groups/${id}`)
+}
+
+export interface EphemeralChatMessage {
+  role: ChatRole
+  text: string
+}
+
+export interface EphemeralStreamHandlers {
+  onDelta: (text: string) => void
+  signal?: AbortSignal
+}
+
+// streamEphemeralChat runs a stateless streaming completion against an
+// assistant without persisting any chat or message records.
+export async function streamEphemeralChat(
+  groupId: number,
+  messages: EphemeralChatMessage[],
+  handlers: EphemeralStreamHandlers,
+): Promise<void> {
+  const response = await streamPost(
+    '/chats/ephemeral/stream',
+    { groupId, messages },
+    handlers.signal,
+  )
+  const reader = response.body?.getReader()
+  if (!reader) {
+    throw new Error('stream response has no readable body')
+  }
+
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const rawLine of lines) {
+      const line = rawLine.trim()
+      if (!line.startsWith('data:')) continue
+      const payloadText = line.slice(5).trim()
+      if (!payloadText) continue
+      let chunk: { text?: string; done?: boolean; error?: string }
+      try {
+        chunk = JSON.parse(payloadText) as { text?: string; done?: boolean; error?: string }
+      } catch {
+        continue
+      }
+      if (chunk.error) {
+        throw new Error(chunk.error)
+      }
+      if (chunk.text) {
+        handlers.onDelta(chunk.text)
+      }
+      if (chunk.done) {
+        return
+      }
+    }
+  }
 }

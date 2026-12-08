@@ -16,6 +16,8 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	r.PUT("/settings/appearance", s.handlePutAppearance)
 	r.GET("/settings/quick-assistant", s.handleGetQuickAssistant)
 	r.PUT("/settings/quick-assistant", s.handlePutQuickAssistant)
+	r.GET("/settings/prompt-polish", s.handleGetPromptPolish)
+	r.PUT("/settings/prompt-polish", s.handlePutPromptPolish)
 	r.GET("/settings/agent-general", s.handleGetAgentGeneral)
 	r.PUT("/settings/agent-general", s.handlePutAgentGeneral)
 	r.GET("/settings/engines", s.handleGetEngines)
@@ -84,6 +86,29 @@ func (s *Service) handlePutQuickAssistant(c *gin.Context) {
 		return
 	}
 	saved, err := s.SetQuickAssistant(request)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "server_error")
+		return
+	}
+	c.JSON(http.StatusOK, saved)
+}
+
+func (s *Service) handleGetPromptPolish(c *gin.Context) {
+	config, err := s.PromptPolish()
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "server_error")
+		return
+	}
+	c.JSON(http.StatusOK, config)
+}
+
+func (s *Service) handlePutPromptPolish(c *gin.Context) {
+	var request PromptPolish
+	if err := c.ShouldBindJSON(&request); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	saved, err := s.SetPromptPolish(request)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "server_error")
 		return

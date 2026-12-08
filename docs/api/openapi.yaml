@@ -3519,6 +3519,66 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/CSRFRejected'
+  /settings/prompt-polish:
+    get:
+      summary: Read the global prompt-polish assistant selection
+      description: Returns the configured chat group ID used for prompt polishing (0 when disabled).
+      operationId: getPromptPolish
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: The saved prompt-polish configuration.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [groupId]
+                properties:
+                  groupId:
+                    type: integer
+                    format: int64
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      summary: Update the global prompt-polish assistant selection
+      description: Saves the chat group ID used for prompt polishing; 0 hides the polish button.
+      operationId: putPromptPolish
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [groupId]
+              properties:
+                groupId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: The saved prompt-polish configuration.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [groupId]
+                properties:
+                  groupId:
+                    type: integer
+                    format: int64
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
   /settings/engines:
     get:
       summary: Read engines configuration
@@ -5332,6 +5392,53 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  /chats/ephemeral/stream:
+    post:
+      summary: Run a stateless streaming completion for an assistant
+      description: Streams assistant responses via SSE using the assistant's default model and system prompt without persisting chat or message records.
+      operationId: streamEphemeralChat
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [groupId, messages]
+              properties:
+                groupId:
+                  type: integer
+                  format: int64
+                messages:
+                  type: array
+                  items:
+                    type: object
+                    required: [role, text]
+                    properties:
+                      role:
+                        type: string
+                        enum: [user, assistant]
+                      text:
+                        type: string
+      responses:
+        '200':
+          description: SSE stream of text deltas and completion markers.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /chats:
     get:

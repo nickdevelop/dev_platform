@@ -8,10 +8,11 @@
 // quick-assistant float is an `el-switch` (the `sr-only peer` hand-rolled toggle
 // it replaces had no focus ring and no aria role). Failures go through
 // `ElMessage` once instead of stacking an inline error banner under the form.
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
 import { useSettingsStore } from '../../stores/settings'
+import { listChatGroups, type ChatGroup } from '../../api/chats'
 import { fontSizes, resolveFontSizeKey, themes } from '../../theme/presets'
 
 const settings = useSettingsStore()
@@ -20,9 +21,15 @@ const {
   quickAssistant,
   quickAssistantSaving,
   quickAssistantLoading,
+  promptPolish,
+  promptPolishSaving,
+  promptPolishLoading,
   error,
   quickAssistantError,
+  promptPolishError,
 } = storeToRefs(settings)
+const chatGroups = ref<ChatGroup[]>([])
+const chatGroupsLoading = ref(false)
 const DEFAULT_PLANTUML_SERVER_URL = 'https://www.plantuml.com/plantuml'
 
 const PLANTUML_MODES = [
@@ -33,7 +40,21 @@ const PLANTUML_MODES = [
 onMounted(() => {
   void settings.loadAppearance()
   void settings.loadQuickAssistant()
+  void settings.loadPromptPolish()
+  void loadChatGroups()
 })
+
+async function loadChatGroups() {
+  chatGroupsLoading.value = true
+  try {
+    const res = await listChatGroups()
+    chatGroups.value = res.groups
+  } catch {
+    // Non-fatal: the dropdown stays empty if groups fail to load.
+  } finally {
+    chatGroupsLoading.value = false
+  }
+}
 
 // The store keeps the last good value on a failed save; the report belongs here
 // rather than in a banner that pushes the rest of the page down (v2 §五).
@@ -41,6 +62,9 @@ watch(error, (message) => {
   if (message) ElMessage.error(message)
 })
 watch(quickAssistantError, (message) => {
+  if (message) ElMessage.error(message)
+})
+watch(promptPolishError, (message) => {
   if (message) ElMessage.error(message)
 })
 
@@ -76,6 +100,19 @@ async function onQuickAssistantChange(checked: boolean) {
     // good value back in or the switch would sit showing a state that never
     // happened.
     ElMessage.error(settings.quickAssistantError || '保存快捷助手设置失败')
+  }
+}
+
+const promptPolishValue = computed(() =>
+  promptPolish.value.groupId > 0 ? promptPolish.value.groupId : undefined,
+)
+
+async function onPromptPolishChange(value: number | undefined) {
+  const nextId = typeof value === 'number' && value > 0 ? value : 0
+  if (nextId === promptPolish.value.groupId) return
+  const ok = await settings.savePromptPolishGroupId(nextId)
+  if (!ok) {
+    ElMessage.error(settings.promptPolishError || '保存提示词润色助手失败')
   }
 }
 </script>
@@ -241,6 +278,34 @@ async function onQuickAssistantChange(checked: boolean) {
               @change="onQuickAssistantChange($event as boolean)"
             />
           </div>
+
+          <div class="inset-switch-row mt-2">
+            <div class="min-w-0">
+              <div class="inset-switch-title">提示词润色助手</div>
+              <p class="inset-switch-desc">
+                选择一个用于润色输入提示词的 AI 助手；未配置时会话输入框上方不显示润色按钮
+              </p>
+            </div>
+
+            <el-select
+              class="polish-assistant-select shrink-0"
+              :model-value="promptPolishValue"
+              :loading="chatGroupsLoading || promptPolishLoading"
+              :disabled="promptPolishSaving"
+              clearable
+              placeholder="未配置（不显示）"
+              aria-label="选择提示词润色助手"
+              data-test="prompt-polish-select"
+              @change="onPromptPolishChange"
+            >
+              <el-option
+                v-for="group in chatGroups"
+                :key="group.id"
+                :label="group.name"
+                :value="group.id"
+              />
+            </el-select>
+          </div>
         </div>
       </section>
     </div>
@@ -366,5 +431,9 @@ async function onQuickAssistantChange(checked: boolean) {
   flex-direction: column;
   gap: 4px;
   border-top: 1px solid var(--color-border);
+}
+
+.polish-assistant-select {
+  width: 200px;
 }
 </style>

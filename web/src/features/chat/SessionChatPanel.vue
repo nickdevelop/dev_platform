@@ -44,6 +44,7 @@ import ModelSelect from './composer/ModelSelect.vue'
 import ContextUsageMeter from './composer/ContextUsageMeter.vue'
 import ComposerImageTray from './composer/ComposerImageTray.vue'
 import ComposerCommentCards from './composer/ComposerCommentCards.vue'
+import PromptPolishButton from './composer/PromptPolishButton.vue'
 import { buildCodeCommentsMessage } from '../../shared/utils/codeCommentBlock'
 import type { CodeCommentCard } from '../files/types'
 import ImagePreviewModal from './rendering/ImagePreviewModal.vue'
@@ -1124,6 +1125,10 @@ async function removeSession() {
                   />
                 </div>
                 <div class="composer-actions">
+                  <PromptPolishButton
+                    :draft-text="messageText"
+                    @confirm="(text) => { messageText = text; textareaRef?.focus() }"
+                  />
                   <div class="send-split-group" data-test="send-split-group">
                     <button
                       type="button"

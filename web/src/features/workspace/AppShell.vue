@@ -460,6 +460,8 @@ onMounted(async () => {
   void settings.loadAppearance()
   // The quick-assistant button is gated by a platform feature toggle.
   void settings.loadQuickAssistant()
+  // The prompt-polish button is gated by whether a global polish assistant is selected.
+  void settings.loadPromptPolish()
   syncTabWithRoute()
 
   // Warm up sessions for open tabs restored from cache so their initial state is known

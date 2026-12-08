@@ -8,10 +8,12 @@ import {
   detectAgent,
   getAppearance,
   getQuickAssistantSettings,
+  getPromptPolishSettings,
   getAgentGeneralSettings,
   listAgents,
   putAppearance,
   putQuickAssistantSettings,
+  putPromptPolishSettings,
   putAgentGeneralSettings,
   setAgentEnabled,
   setAgentIdleTimeout,
@@ -25,6 +27,7 @@ import {
   type AgentGeneralSettings,
   type Appearance,
   type QuickAssistantSettings,
+  type PromptPolishSettings,
 } from '../api/settings'
 import { describeApiError, UnauthorizedError } from '../api/client'
 import { applyAppearance, CACHE_KEY } from '../theme/apply'
@@ -48,6 +51,11 @@ export const useSettingsStore = defineStore('settings', {
     quickAssistantLoading: false,
     quickAssistantSaving: false,
     quickAssistantError: '',
+    promptPolish: { groupId: 0 } as PromptPolishSettings,
+    promptPolishLoaded: false,
+    promptPolishLoading: false,
+    promptPolishSaving: false,
+    promptPolishError: '',
     agents: [] as AgentDto[],
     agentsLoading: false,
     agentsError: '',
@@ -125,6 +133,38 @@ export const useSettingsStore = defineStore('settings', {
         return false
       } finally {
         this.quickAssistantSaving = false
+      }
+    },
+
+    async loadPromptPolish() {
+      this.promptPolishLoading = true
+      try {
+        const config = await getPromptPolishSettings()
+        this.promptPolish = config
+        this.promptPolishLoaded = true
+        this.promptPolishError = ''
+      } catch (error) {
+        if (error instanceof UnauthorizedError) return
+        this.promptPolishError = describeApiError(error)
+      } finally {
+        this.promptPolishLoading = false
+      }
+    },
+
+    async savePromptPolishGroupId(groupId: number): Promise<boolean> {
+      this.promptPolishSaving = true
+      try {
+        const saved = await putPromptPolishSettings({ groupId })
+        this.promptPolish = saved
+        this.promptPolishLoaded = true
+        this.promptPolishError = ''
+        return true
+      } catch (error) {
+        if (error instanceof UnauthorizedError) return false
+        this.promptPolishError = describeApiError(error)
+        return false
+      } finally {
+        this.promptPolishSaving = false
       }
     },
 

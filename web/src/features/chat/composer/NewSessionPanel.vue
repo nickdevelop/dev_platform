@@ -40,6 +40,7 @@ import { SessionMentionSource } from './dropdown/sources/SessionMentionSource'
 import { resolveSessionMentions } from './sessionMentionResolver'
 import ComposerImageTray from './ComposerImageTray.vue'
 import ComposerCommentCards from './ComposerCommentCards.vue'
+import PromptPolishButton from './PromptPolishButton.vue'
 import { useActivityPane } from '../pane/useActivityPane'
 import { useWorkspaceDockStore } from '../../../stores/workspaceDock'
 import { buildCodeCommentsMessage } from '../../../shared/utils/codeCommentBlock'
@@ -1105,6 +1106,10 @@ async function createSession() {
             </div>
 
             <div class="composer-actions">
+              <PromptPolishButton
+                :draft-text="messageText"
+                @confirm="(text) => { messageText = text; textareaRef?.focus() }"
+              />
               <div class="send-split-group" data-test="send-split-group">
                 <button
                   type="submit"
