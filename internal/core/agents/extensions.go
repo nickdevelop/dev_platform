@@ -56,15 +56,14 @@ type RawEventOpener interface {
 	OpenRawEvents(ctx context.Context) (io.ReadCloser, error)
 }
 
-// CommandCategory describes the nature of a platform-designed command.
+// CommandCategory describes the nature of a platform-advertised slash command.
+// Platform-owned action commands have been retired: the platform only advertises
+// prompt/skill style entries (its own discovered skills or backend-native commands).
 type CommandCategory string
 
 const (
-	// CommandCategoryAction indicates a functional command (e.g. compact) that triggers
-	// a dedicated session capability rather than sending a prompt to the LLM.
-	CommandCategoryAction CommandCategory = "action"
-	// CommandCategoryPrompt indicates a prompt injection command that injects a
-	// prompt template into the conversation turn loop.
+	// CommandCategoryPrompt indicates a prompt/skill style entry whose input is
+	// handed to the agent as conversation text rather than a dedicated capability call.
 	CommandCategoryPrompt CommandCategory = "prompt"
 )
 
@@ -80,26 +79,6 @@ type PlatformCommand struct {
 
 // AgentCommand is an alias for PlatformCommand for compatibility across the codebase.
 type AgentCommand = PlatformCommand
-
-// CommandInvocation specifies a slash command invocation dispatched to a backend.
-type CommandInvocation struct {
-	Name      string `json:"name"`
-	RawInput  string `json:"rawInput"`
-	Arguments string `json:"arguments"`
-}
-
-// CommandExecutionResult holds the immediate outcome of a non-streaming command execution.
-type CommandExecutionResult struct {
-	Handled bool   `json:"handled"`
-	Output  string `json:"output,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
-
-// SessionCompactor is the extension for agent backends that support
-// manual context compaction.
-type SessionCompactor interface {
-	CompactSession(ctx context.Context, ref SessionRef, instructions string) error
-}
 
 // SessionTurnDetector is the optional extension for agent backends that can
 // actively check whether an agent-native session is running a turn.

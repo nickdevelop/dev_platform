@@ -3,7 +3,6 @@ package skills
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -125,62 +124,6 @@ func TestLoadSkillsTiersAndPrecedence(t *testing.T) {
 	}
 	if byName["project-only"].Description != "only in project" {
 		t.Errorf("expected project-only skill")
-	}
-
-	// Test ResolveSkill & FindSkillByName
-	resolved, err := ResolveSkill(paths, "shared-tool")
-	if err != nil {
-		t.Fatalf("ResolveSkill shared-tool: %v", err)
-	}
-	if resolved.Description != "shared tool from project" {
-		t.Errorf("expected resolved skill description from project, got %q", resolved.Description)
-	}
-
-	if _, err := ResolveSkill(paths, "nonexistent"); err == nil {
-		t.Errorf("expected error for nonexistent skill")
-	}
-}
-
-func TestReadInstructionsAndBuildInvocation(t *testing.T) {
-	tmpDir := t.TempDir()
-	skillPath := filepath.Join(tmpDir, "SKILL.md")
-	content := `---
-name: test-skill
-description: A test skill
----
-# Main Instructions
-Line 1
-Line 2`
-	if err := os.WriteFile(skillPath, []byte(content), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	instructions, err := ReadSkillInstructions(skillPath)
-	if err != nil {
-		t.Fatalf("ReadSkillInstructions failed: %v", err)
-	}
-	if !strings.Contains(instructions, "# Main Instructions") || !strings.Contains(instructions, "Line 2") {
-		t.Errorf("instructions missing expected content: %q", instructions)
-	}
-	if strings.Contains(instructions, "name: test-skill") {
-		t.Errorf("instructions should have stripped YAML frontmatter: %q", instructions)
-	}
-
-	skill := &Skill{
-		Name:     "test-skill",
-		FilePath: skillPath,
-	}
-
-	promptWithArgs := BuildSkillInvocationPrompt(skill, instructions, "do something cool")
-	if !strings.Contains(promptWithArgs, `<invoked_skill name="test-skill"`) ||
-		!strings.Contains(promptWithArgs, "<instructions>\n# Main Instructions") ||
-		!strings.Contains(promptWithArgs, "<task>\ndo something cool\n</task>") {
-		t.Errorf("BuildSkillInvocationPrompt output unexpected:\n%s", promptWithArgs)
-	}
-
-	promptEmptyArgs := BuildSkillInvocationPrompt(skill, instructions, "")
-	if !strings.Contains(promptEmptyArgs, "请激活并根据该技能的指导原则开展工作。") {
-		t.Errorf("expected default task prompt, got:\n%s", promptEmptyArgs)
 	}
 }
 

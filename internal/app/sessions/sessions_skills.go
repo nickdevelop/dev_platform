@@ -2,7 +2,6 @@ package sessions
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,9 +32,10 @@ func (s *Service) discoveryPathsForProject(projectID uint, worktreeID uint) skil
 	if home, err := userHomeFn(); err == nil && home != "" {
 		paths.UserSkillsDir = filepath.Join(home, ".agents", "skills")
 	}
-	if s.dataDir != "" {
-		paths.DataSkillsDir = filepath.Join(s.dataDir, "skills")
-	}
+	// The platform tier (<dataDir>/skills) is intentionally excluded from slash
+	// command discovery: only the embedded agent reads that directory (through its
+	// system prompt skill list), so advertising it as a slash entry would offer
+	// commands that external agent backends can never resolve.
 	return paths
 }
 
@@ -108,62 +108,4 @@ func (s *Service) ListCommands(ctx context.Context, projectID uint, sessionID st
 
 	paths := s.discoveryPathsForInstance(row.InstanceID, row.ProjectID, row.WorktreeID)
 	return skillCommandsFromPaths(paths), nil
-}
-
-// ExecuteCommand dispatches a platform-level command invocation for the session.
-func (s *Service) ExecuteCommand(ctx context.Context, projectID uint, sessionID string, invocation agents.CommandInvocation) (*agents.CommandExecutionResult, error) {
-	row, err := s.store.GetByID(sessionID)
-	if err != nil {
-		return nil, err
-	}
-	if row.ProjectID != projectID {
-		return nil, ErrSessionNotFound
-	}
-
-	switch strings.ToLower(invocation.Name) {
-	case "compact":
-		if err := s.CompactSession(ctx, projectID, sessionID, invocation.Arguments); err != nil {
-			return &agents.CommandExecutionResult{
-				Handled: false,
-				Error:   err.Error(),
-			}, err
-		}
-		return &agents.CommandExecutionResult{
-			Handled: true,
-			Output:  "会话上下文已成功压缩。",
-		}, nil
-	default:
-		return nil, fmt.Errorf("%w: unknown or unsupported command %q", ErrUnsupportedCapability, invocation.Name)
-	}
-}
-
-// CompactSession requests manual context compaction on the session's agent backend.
-func (s *Service) CompactSession(ctx context.Context, projectID uint, sessionID string, instructions string) error {
-	row, err := s.store.GetByID(sessionID)
-	if err != nil {
-		return err
-	}
-	if row.ProjectID != projectID {
-		return ErrSessionNotFound
-	}
-
-	backendID := agents.BackendID(row.Backend)
-	adapter, err := s.adapter(backendID)
-	if err != nil {
-		return err
-	}
-
-	compactor, ok := adapter.(agents.SessionCompactor)
-	if !ok {
-		return fmt.Errorf("%w: session compaction", ErrUnsupportedCapability)
-	}
-
-	ref := agents.SessionRef{
-		InstanceID: row.InstanceID,
-		Backend:    backendID,
-		SessionID:  row.NativeSessionID,
-		Title:      row.Title,
-	}
-
-	return compactor.CompactSession(ctx, ref, instructions)
 }

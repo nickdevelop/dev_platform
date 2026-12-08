@@ -111,10 +111,6 @@ describe('ProviderSlashSource', () => {
     expect(items.length).toBe(1)
     expect(items[0].label).toBe('/plantuml')
     expect(items[0].badge).toBe('技能')
-
-    // findCommand should also work in new session
-    const found = newSessionSource.findCommand('plantuml')
-    expect(found?.name).toBe('plantuml')
   })
 
   it('prefers prewarmed backend commands when available in new session', async () => {
@@ -143,7 +139,7 @@ describe('ProviderSlashSource', () => {
       .mockRejectedValueOnce(new Error('temporary disconnect'))
       .mockResolvedValueOnce({ commands: [] })
       .mockResolvedValueOnce({
-        commands: [{ name: 'review', description: 'Code review', category: 'action' }],
+        commands: [{ name: 'review', description: 'Code review', category: 'prompt' }],
       })
 
     const ac = new AbortController()

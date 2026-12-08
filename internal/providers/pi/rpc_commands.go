@@ -19,8 +19,6 @@ const (
 	rpcCommandSetSessionName     = "set_session_name"
 	rpcCommandGetAvailableModels = "get_available_models"
 	rpcCommandGetCommands        = "get_commands"
-	rpcCommandCompact            = "compact"
-	rpcCommandSetThinkingLevel   = "set_thinking_level"
 )
 
 // rpcCommand is the wire shape of every command the adapter sends. The
@@ -44,12 +42,6 @@ type rpcCommand struct {
 	// set_model: the provider and model id to switch to.
 	Provider string `json:"provider,omitempty"`
 	ModelID  string `json:"modelId,omitempty"`
-
-	// compact: custom instructions for manual compaction.
-	CustomInstructions string `json:"customInstructions,omitempty"`
-
-	// set_thinking_level: thinking / reasoning level.
-	Level string `json:"level,omitempty"`
 }
 
 // rpcResponse is one stdout response record. A successful response repeats the

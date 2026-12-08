@@ -349,10 +349,12 @@ export function deleteProjectSession(projectId: number, sessionId: string): Prom
   )
 }
 
-export type CommandCategory = 'action' | 'prompt'
+export type CommandCategory = 'prompt'
 
-// PlatformCommand defines a command designed and managed by the platform.
-// Commands are categorized into action (functional, e.g. compact) and prompt (prompt injection).
+// PlatformCommand is one slash completion entry advertised for a session or
+// project: either a backend-native command or a platform-discovered skill.
+// The platform owns no executable slash commands; every entry only contributes
+// `/<name> ` text into the composer and is passed through to the agent as-is.
 export interface PlatformCommand {
   name: string
   description: string
@@ -400,44 +402,6 @@ export function listProjectCommands(
 ): Promise<SessionCommandsResponse> {
   const query = worktreeId ? `?worktreeId=${worktreeId}` : ''
   return get<SessionCommandsResponse>(`/projects/${projectId}/commands${query}`)
-}
-
-export interface CommandExecutionResult {
-  handled: boolean
-  output?: string
-  error?: string
-}
-
-export interface ExecuteCommandPayload {
-  name: string
-  rawInput?: string
-  arguments?: string
-}
-
-// POST /api/projects/{id}/sessions/{sessionId}/command
-export function executeCommand(
-  projectId: number,
-  sessionId: string,
-  payload: ExecuteCommandPayload,
-): Promise<CommandExecutionResult> {
-  return mutate<CommandExecutionResult>(
-    'POST',
-    `/projects/${projectId}/sessions/${encodeURIComponent(sessionId)}/command`,
-    payload,
-  )
-}
-
-// POST /api/projects/{id}/sessions/{sessionId}/compact
-export function compactSession(
-  projectId: number,
-  sessionId: string,
-  instructions?: string,
-): Promise<{ ok: boolean }> {
-  return mutate<{ ok: boolean }>(
-    'POST',
-    `/projects/${projectId}/sessions/${encodeURIComponent(sessionId)}/compact`,
-    { instructions: instructions || '' },
-  )
 }
 
 export type ToolAction =

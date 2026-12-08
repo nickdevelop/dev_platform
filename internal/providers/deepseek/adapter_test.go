@@ -601,16 +601,7 @@ func TestAdapterPermissionsAndCommands(t *testing.T) {
 		t.Fatalf("expected ErrReplyExpired, got %v", err)
 	}
 
-	// 2. Session compactor
-	compactor, ok := any(adapter).(agents.SessionCompactor)
-	if !ok {
-		t.Fatalf("adapter does not implement agents.SessionCompactor")
-	}
-	if err := compactor.CompactSession(context.Background(), ref, "summarize history"); err != nil {
-		t.Fatalf("CompactSession failed: %v", err)
-	}
-
-	// 3. ListModels
+	// 2. ListModels
 	models, err := adapter.ListModels(context.Background(), "/data/projects/project1")
 	if err != nil {
 		t.Fatalf("ListModels failed: %v", err)

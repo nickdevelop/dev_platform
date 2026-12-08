@@ -2,11 +2,6 @@ import type { PlatformCommand } from '../../../../../api/sessions'
 import { listProjectCommands, listSessionCommands } from '../../../../../api/sessions'
 import type { DropdownItem, DropdownSource, TriggerMatch } from '../types'
 
-// Kept empty after removing platform-owned slash commands.
-export const DEFAULT_PLATFORM_COMMANDS: PlatformCommand[] = []
-
-export const DEFAULT_BACKEND_COMMANDS: Record<string, PlatformCommand[]> = {}
-
 export interface SessionCommandCacheAdapter {
   get: (sessionId: string) => PlatformCommand[] | undefined
   load: (projectId: number, sessionId: string, force?: boolean) => Promise<PlatformCommand[]>
@@ -120,7 +115,6 @@ export class ProviderSlashSource implements DropdownSource {
         )
       })
       .map((cmd): DropdownItem => {
-        const badge = cmd.category === 'prompt' ? '技能' : '命令'
         const detail = cmd.argumentHint
           ? `${cmd.description} · ${cmd.argumentHint}`
           : cmd.description
@@ -130,7 +124,7 @@ export class ProviderSlashSource implements DropdownSource {
           label: `/${cmd.name}`,
           detail,
           kind: 'command',
-          badge,
+          badge: '技能',
           replacement: `/${cmd.name} `,
         }
       })
@@ -138,26 +132,6 @@ export class ProviderSlashSource implements DropdownSource {
 
   select(item: DropdownItem, _match: TriggerMatch): string {
     return item.replacement
-  }
-
-  findCommand(name: string): PlatformCommand | undefined {
-    const cleanName = name.toLowerCase()
-    const projectId = this.getProjectId()
-    const sessionId = this.getSessionId()
-    const backend = this.getBackend?.() || ''
-    const worktreeId = this.getWorktreeId?.()
-
-    let list: PlatformCommand[] | undefined
-    if (projectId && sessionId) {
-      list = this.externalSessionCache?.get(sessionId) ?? this.cache.get(`${projectId}:${sessionId}`)
-    } else if (projectId) {
-      list = this.getPrewarmCommands?.() ?? this.cache.get(`project:${projectId}:${backend}:${worktreeId ?? 0}`)
-    }
-    if (!list) {
-      list = []
-    }
-
-    return list.find((c) => c.name.toLowerCase() === cleanName)
   }
 
   clearCache(sessionId?: string): void {
@@ -173,5 +147,3 @@ export class ProviderSlashSource implements DropdownSource {
     }
   }
 }
-
-export const PlatformSlashSource = ProviderSlashSource

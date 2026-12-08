@@ -227,7 +227,11 @@ func (h *chatMemoryHook) OnTurnCompleted(chatID uint, userText, assistantText st
 }
 
 // seedMemorySkill writes a built-in /memory skill guide into dataDir/skills/memory/SKILL.md
-// when absent, so all agent backends share consistent memory usage instructions.
+// when absent. Only the embedded agent consumes this tier: it lists the skill in
+// its system prompt (name, description and file location) and reads the body on
+// demand. External agent backends never scan <dataDir>/skills, and the session
+// slash-command discovery deliberately omits this tier, so the guide is not
+// advertised to them as a command they cannot resolve.
 func seedMemorySkill(dataDir string) {
 	if strings.TrimSpace(dataDir) == "" {
 		return
