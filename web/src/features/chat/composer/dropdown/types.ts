@@ -11,7 +11,9 @@ export interface TriggerMatch {
   atLineStart: boolean
 }
 
-export type DropdownItemKind = 'command' | 'file' | 'folder' | 'session' | 'status'
+export type DropdownItemKind = 'command' | 'file' | 'folder' | 'prompt' | 'session' | 'category' | 'status'
+
+export type MentionSubMode = 'default' | 'prompt' | 'session'
 
 export interface DropdownItem {
   id: string

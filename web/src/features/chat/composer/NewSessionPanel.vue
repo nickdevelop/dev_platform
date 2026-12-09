@@ -18,7 +18,11 @@ import { useWorktreesStore } from '../../../stores/worktrees'
 import { usePromptsStore } from '../../../stores/prompts'
 import { useDraftsStore } from '../../../stores/drafts'
 import { useGroupsStore } from '../../../stores/groups'
-import { buildPromptMessage, promptKindLabel } from '../../../shared/utils/promptBlock'
+import {
+  assembleComposerMessage,
+  isSlashCommandInput,
+} from '../../../shared/utils/promptBlock'
+import ComposerAttachmentTags, { type AttachedPromptTag, type AttachedSessionTag } from './ComposerAttachmentTags.vue'
 import type { ModelInfo } from '../../../api/agents'
 import {
   discardPrewarmSession,
@@ -36,8 +40,9 @@ import ComposerDropdown from './dropdown/ComposerDropdown.vue'
 import { useComposerDropdown } from './dropdown/useComposerDropdown'
 import { ProviderSlashSource } from './dropdown/sources/ProviderSlashSource'
 import { WorkspaceFileSource } from './dropdown/sources/WorkspaceFileSource'
+import { PromptMentionSource } from './dropdown/sources/PromptMentionSource'
 import { SessionMentionSource } from './dropdown/sources/SessionMentionSource'
-import { resolveSessionMentions } from './sessionMentionResolver'
+import { fetchReferencedSessionContexts, resolveSessionMentions } from './sessionMentionResolver'
 import ComposerImageTray from './ComposerImageTray.vue'
 import ComposerCommentCards from './ComposerCommentCards.vue'
 import PromptPolishButton from './PromptPolishButton.vue'
@@ -113,13 +118,43 @@ const selectedGroup = computed(() => {
   return groupsStore.groupById(selectedGroupId.value) ?? null
 })
 
-const selectedPromptId = ref<number | ''>(initialDraft.promptId ?? '')
-// Both prompt kinds are valid here: a role prompt becomes a <Role> block and a
-// flow prompt a <Flow> block, with the user's own message after it.
-const selectedPrompt = computed(() => {
-  if (selectedPromptId.value === '') return null
-  return promptsStore.byId(Number(selectedPromptId.value)) ?? null
-})
+const attachedRolePrompt = ref<AttachedPromptTag | null>(initialDraft.attachedRolePrompt ?? null)
+const attachedFlowPrompt = ref<AttachedPromptTag | null>(initialDraft.attachedFlowPrompt ?? null)
+const attachedSessions = ref<AttachedSessionTag[]>(
+  Array.isArray(initialDraft.attachedSessions) ? [...initialDraft.attachedSessions] : [],
+)
+const isSlashMode = computed(() => isSlashCommandInput(messageText.value))
+
+function attachPromptTag(prompt: { id: number; name: string; type: 'role' | 'flow'; content: string }) {
+  const tag: AttachedPromptTag = {
+    id: prompt.id,
+    name: prompt.name,
+    type: prompt.type,
+    content: prompt.content,
+  }
+  if (prompt.type === 'role') {
+    attachedRolePrompt.value = tag
+  } else {
+    attachedFlowPrompt.value = tag
+  }
+}
+
+function removeRoleTag() {
+  attachedRolePrompt.value = null
+}
+
+function removeFlowTag() {
+  attachedFlowPrompt.value = null
+}
+
+function attachSessionTag(session: { id: string; title: string }) {
+  if (attachedSessions.value.some((s) => s.id === session.id)) return
+  attachedSessions.value = [...attachedSessions.value, { id: session.id, title: session.title }]
+}
+
+function removeSessionTag(id: string) {
+  attachedSessions.value = attachedSessions.value.filter((s) => s.id !== id)
+}
 
 const {
   sendShortcut,
@@ -138,7 +173,7 @@ const textareaPlaceholder = computed(() => {
   if (sessionMode.value === 'collab') {
     return `输入协同任务目标与需求描述，将自动交由中控调度大脑分解并分派各专家协同推进… (${sendShortcutHint.value})`
   }
-  if (selectedPrompt.value) {
+  if (attachedRolePrompt.value !== null || attachedFlowPrompt.value !== null) {
     return `输入的内容将追加在所选提示词之后发送给 Agent… (可选；${composerHint.value})`
   }
   return `描述会话，例如：帮我检查构建失败的原因… (${composerHint.value})`
@@ -289,41 +324,9 @@ const projectOptions = computed<SelectOption<number>[]>(() => {
   }))
 })
 
-const promptOptions = computed<SelectOption<number | ''>[]>(() => {
-  const items: SelectOption<number | ''>[] = [
-    { value: '', label: '不使用提示词（默认）' },
-  ]
-  for (const p of promptsStore.prompts ?? []) {
-    items.push({
-      value: p.id,
-      label: p.name,
-      sublabel: p.description || undefined,
-      tag: promptKindLabel(p.type),
-      kind: p.type,
-    })
-  }
-  return items
-})
-
-// 四个下拉的「输入即过滤 + 命中高亮 + 两行选项 + 触发器次级说明」整套契约由
+// 三个下拉的「输入即过滤 + 命中高亮 + 两行选项 + 触发器次级说明」整套契约由
 // shared/components/SearchableSelect.vue 负责（关键词一份一射，状态在组件内部），
 // 这里只准备各自的 SelectOption 列表。
-
-// Drops a restored draft selection whose prompt was deleted. A list that has
-// not loaded yet is left alone so a valid draft is never cleared prematurely.
-function clearMissingPromptSelection() {
-  if (selectedPromptId.value === '') return
-  const list = promptsStore.prompts
-  if (!Array.isArray(list) || list.length === 0) return
-  if (list.some((p) => p.id === Number(selectedPromptId.value))) return
-  selectedPromptId.value = ''
-  draftsStore.setNewSessionDraft({ promptId: '' }, selectedProjectId.value)
-}
-
-watch(
-  () => promptsStore.prompts,
-  () => clearMissingPromptSelection(),
-)
 
 // A kept-alive panel keeps its watchers while another page is shown; it must
 // not follow route changes made for that page.
@@ -466,11 +469,13 @@ watch(selectedProjectId, (newId, oldId) => {
         projectId: oldId,
         backend: selectedBackend.value,
         model: selectedModel.value,
-        promptId: selectedPromptId.value,
         messageText: messageText.value,
         attachedImages: attachedImages.value,
         worktreeId: selectedWorktreeId.value,
         commentCards: commentCards.value,
+        attachedRolePrompt: attachedRolePrompt.value,
+        attachedFlowPrompt: attachedFlowPrompt.value,
+        attachedSessions: attachedSessions.value,
       },
       oldId,
     )
@@ -491,14 +496,17 @@ watch(selectedProjectId, (newId, oldId) => {
       ? preferredBackend
       : firstSelectableBackend()
     selectedModel.value = targetDraft.model || ''
-    selectedPromptId.value = targetDraft.promptId || ''
+    attachedRolePrompt.value = targetDraft.attachedRolePrompt ?? null
+    attachedFlowPrompt.value = targetDraft.attachedFlowPrompt ?? null
+    attachedSessions.value = Array.isArray(targetDraft.attachedSessions)
+      ? [...targetDraft.attachedSessions]
+      : []
     selectedWorktreeId.value = targetDraft.worktreeId ?? 0
     if (projectsStore.byId(Number(newId))?.isGit) {
       void worktreesStore.load(Number(newId)).then(clampWorktreeSelection)
     } else {
       selectedWorktreeId.value = 0
     }
-    clearMissingPromptSelection()
     attachedImages.value = Array.isArray(targetDraft.attachedImages) ? [...targetDraft.attachedImages] : []
     void nextTick(() => {
       isRestoringDraft = false
@@ -530,10 +538,21 @@ watch(selectedModel, (val) => {
   draftsStore.setNewSessionDraft({ model: val }, selectedProjectId.value)
 })
 
-watch(selectedPromptId, (val) => {
-  if (isRestoringDraft) return
-  draftsStore.setNewSessionDraft({ promptId: val }, selectedProjectId.value)
-})
+watch(
+  [attachedRolePrompt, attachedFlowPrompt, attachedSessions],
+  ([role, flow, refs]) => {
+    if (isRestoringDraft) return
+    draftsStore.setNewSessionDraft(
+      {
+        attachedRolePrompt: role,
+        attachedFlowPrompt: flow,
+        attachedSessions: refs,
+      },
+      selectedProjectId.value,
+    )
+  },
+  { deep: true },
+)
 
 watch(selectedWorktreeId, (val) => {
   if (isRestoringDraft) return
@@ -582,11 +601,17 @@ const dropdown = useComposerDropdown({
       () => selectedProjectId.value ?? 0,
       () => selectedWorktreeId.value,
     ),
+    new PromptMentionSource(
+      () => promptsStore.prompts ?? [],
+      () => true,
+      attachPromptTag,
+    ),
     // The panel has no open session yet, so mentions resolve against the
     // project's previously loaded session index.
     new SessionMentionSource(
       () => (selectedProjectId.value ? sessions.sessionsByProject[selectedProjectId.value] ?? [] : []),
       () => '',
+      attachSessionTag,
     ),
   ],
   text: messageText,
@@ -664,8 +689,11 @@ const hasContent = computed(
   () =>
     messageText.value.trim() !== '' ||
     attachedImages.value.length > 0 ||
-    selectedPrompt.value !== null ||
-    commentCards.value.length > 0,
+    commentCards.value.length > 0 ||
+    (!isSlashMode.value &&
+      (attachedRolePrompt.value !== null ||
+        attachedFlowPrompt.value !== null ||
+        attachedSessions.value.length > 0)),
 )
 
 // A first message that needs a model (the backend supports choosing one) waits
@@ -723,11 +751,7 @@ const createLabel = computed(() => {
 })
 
 onMounted(async () => {
-  void promptsStore.loadPrompts().then(() => {
-    // The prompt list arrives asynchronously; a draft naming a prompt since
-    // deleted can only be recognised here.
-    clearMissingPromptSelection()
-  })
+  void promptsStore.loadPrompts()
   void groupsStore.loadGroups().then(() => {
     if (!selectedGroupId.value && (groupsStore.groups ?? []).length > 0) {
       selectedGroupId.value = groupsStore.groups[0].id
@@ -764,7 +788,9 @@ function resetComposer() {
   messageText.value = ''
   attachedImages.value = []
   commentCards.value = []
-  selectedPromptId.value = ''
+  attachedRolePrompt.value = null
+  attachedFlowPrompt.value = null
+  attachedSessions.value = []
   void nextTick(() => {
     isRestoringDraft = false
   })
@@ -790,13 +816,27 @@ async function createSession() {
     creating.value = true
     toolNotice.value = ''
     try {
-      const textToSend = await resolveSessionMentions(targetProjectId, rawText, (targetId, options) =>
-        getSessionHistory(targetProjectId, targetId, options),
-      )
-      const textWithCards = buildCodeCommentsMessage(commentCards.value, textToSend)
-      const finalPrompt = selectedPrompt.value
-        ? buildPromptMessage(selectedPrompt.value, textWithCards)
-        : textWithCards
+      let finalPrompt: string
+      if (isSlashCommandInput(rawText)) {
+        finalPrompt = messageText.value
+      } else {
+        const textToSend = await resolveSessionMentions(targetProjectId, rawText, (targetId, options) =>
+          getSessionHistory(targetProjectId, targetId, options),
+        )
+        const textWithCards = buildCodeCommentsMessage(commentCards.value, textToSend)
+        const sessionContexts =
+          attachedSessions.value.length > 0
+            ? await fetchReferencedSessionContexts(attachedSessions.value, (targetId, options) =>
+                getSessionHistory(targetProjectId, targetId, options),
+              )
+            : []
+        finalPrompt = assembleComposerMessage({
+          role: attachedRolePrompt.value,
+          flow: attachedFlowPrompt.value,
+          userText: textWithCards,
+          sessionContexts,
+        })
+      }
 
       const res = await groupsStore.createCollabSession(selectedGroupId.value, {
         projectId: targetProjectId,
@@ -822,16 +862,32 @@ async function createSession() {
   creating.value = true
   toolNotice.value = ''
   const rawText = messageText.value.trim()
-  const textToSend =
-    rawText !== ''
-      ? await resolveSessionMentions(targetProjectId, rawText, (targetId, options) =>
-          getSessionHistory(targetProjectId, targetId, options),
-        )
-      : ''
-  const textWithCards = buildCodeCommentsMessage(commentCards.value, textToSend)
-  const finalMessage = selectedPrompt.value
-    ? buildPromptMessage(selectedPrompt.value, textWithCards)
-    : textWithCards
+  let textToSend = ''
+  let finalMessage = ''
+  if (isSlashCommandInput(rawText)) {
+    textToSend = messageText.value
+    finalMessage = messageText.value
+  } else {
+    textToSend =
+      rawText !== ''
+        ? await resolveSessionMentions(targetProjectId, rawText, (targetId, options) =>
+            getSessionHistory(targetProjectId, targetId, options),
+          )
+        : ''
+    const textWithCards = buildCodeCommentsMessage(commentCards.value, textToSend)
+    const sessionContexts =
+      attachedSessions.value.length > 0
+        ? await fetchReferencedSessionContexts(attachedSessions.value, (targetId, options) =>
+            getSessionHistory(targetProjectId, targetId, options),
+          )
+        : []
+    finalMessage = assembleComposerMessage({
+      role: attachedRolePrompt.value,
+      flow: attachedFlowPrompt.value,
+      userText: textWithCards,
+      sessionContexts,
+    })
+  }
   // The model is part of the session's identity, not only of its first turn, so
   // it rides the create request even when no message is sent: the session is
   // created on the model the user saw, and the conversation opens on it.
@@ -999,42 +1055,6 @@ async function createSession() {
           </template>
         </div>
 
-        <div class="prompt-selector-group">
-          <div class="prompt-selector-header">
-            <label for="prompt-select" class="prompt-label">提示词</label>
-          </div>
-          <div class="prompt-select-row">
-            <SearchableSelect
-              id="prompt-select"
-              v-model="selectedPromptId"
-              class="prompt-select"
-              data-test="prompt-select"
-              placeholder="不使用提示词（默认）"
-              no-data-text="没有匹配的提示词"
-              clearable
-              :value-on-clear="() => ''"
-              :options="promptOptions"
-            />
-            <button
-              v-if="selectedPromptId !== ''"
-              type="button"
-              class="btn-clear-prompt"
-              title="清除选择"
-              data-test="btn-clear-prompt"
-              @click="selectedPromptId = ''"
-            >
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8">
-                <line x1="3" y1="3" x2="13" y2="13" />
-                <line x1="13" y1="3" x2="3" y2="13" />
-              </svg>
-            </button>
-          </div>
-          <div v-if="selectedPrompt" class="prompt-preview-snippet" data-test="prompt-preview-snippet">
-            <div class="snippet-title">提示词预览：</div>
-            <pre class="snippet-text">{{ selectedPrompt.content }}</pre>
-          </div>
-        </div>
-
         <div
           ref="composerBox"
           class="composer-box"
@@ -1046,7 +1066,18 @@ async function createSession() {
             :items="dropdown.items.value"
             :selected-index="dropdown.selectedIndex.value"
             :loading="dropdown.loading.value"
+            :sub-mode="dropdown.mentionSubMode.value"
             @select="dropdown.selectItem"
+            @exit-sub-mode="dropdown.exitSubMode"
+          />
+          <ComposerAttachmentTags
+            :role-prompt="attachedRolePrompt"
+            :flow-prompt="attachedFlowPrompt"
+            :sessions="attachedSessions"
+            :disabled-by-slash="isSlashMode"
+            @remove-role="removeRoleTag"
+            @remove-flow="removeFlowTag"
+            @remove-session="removeSessionTag"
           />
           <ComposerCommentCards
             :cards="commentCards"
@@ -1340,82 +1371,6 @@ async function createSession() {
 
 .btn-proj-link:hover {
   color: var(--color-primary-hover);
-}
-
-.prompt-selector-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.5rem 0.75rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-}
-
-.prompt-selector-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.prompt-label {
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--color-text-muted);
-}
-
-.prompt-select-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.prompt-select {
-  /* 同 project-select：只接手布局，不再给控件本体描边。 */
-  flex: 1;
-  min-width: 0;
-}
-
-.btn-clear-prompt {
-  background: transparent;
-  border: none;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  padding: 0.2rem 0.4rem;
-  font-size: 0.85rem;
-  border-radius: 4px;
-}
-
-.btn-clear-prompt:hover {
-  color: var(--color-danger);
-  background: var(--color-surface-muted);
-}
-
-.prompt-preview-snippet {
-  margin-top: 0.25rem;
-  padding: 0.4rem 0.6rem;
-  background: var(--color-bg);
-  border: 1px dashed var(--color-border);
-  border-radius: 6px;
-}
-
-.snippet-title {
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--color-text-muted);
-  margin-bottom: 0.2rem;
-}
-
-.snippet-text {
-  margin: 0;
-  font-size: 0.8rem;
-  font-family: var(--font-mono);
-  line-height: 1.4;
-  color: var(--color-text);
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 6rem;
-  overflow-y: auto;
 }
 
 .create-session {

@@ -36,7 +36,11 @@ import EditToolBlock from './EditToolBlock.vue'
 import ToolOutput from './ToolOutput.vue'
 import ImagePreviewModal from './ImagePreviewModal.vue'
 import RunningIndicator from '../../../shared/components/RunningIndicator.vue'
-import { parsePromptMessage, promptBlockLabel, type PromptBlock } from '../../../shared/utils/promptBlock'
+import {
+  parseUserMessageBlocks,
+  promptBlockLabel,
+  type ParsedUserMessage,
+} from '../../../shared/utils/promptBlock'
 import type { Capabilities, TurnProgress } from '../../../api/sessions'
 import type { ImageAttachment } from '../../../api/messageTypes'
 import type { ChatEntry } from '../state/entry'
@@ -105,16 +109,19 @@ const pendingToolLabel = () => log.pendingToolLabel(props.running === true)
 // A user message may open with a Role/Flow prompt block. Parsing is done once
 // per entry so the template can ask for the block without re-parsing the full
 // message on every expression.
-const promptBlocks = computed(() => {
-  const map = new Map<string, PromptBlock>()
+const parsedUserMessages = computed(() => {
+  const map = new Map<string, ParsedUserMessage>()
   for (const entry of props.messages) {
     if (entry.kind !== 'message' || entry.role !== 'user') continue
-    const block = parsePromptMessage(entry.text)
-    if (block) map.set(entry.id, block)
+    const parsed = parseUserMessageBlocks(entry.text)
+    if (parsed.role || parsed.flow || parsed.sessions.length > 0) {
+      map.set(entry.id, parsed)
+    }
   }
   return map
 })
-const promptBlockFor = (entry: ChatEntry): PromptBlock | null => promptBlocks.value.get(entry.id) ?? null
+const parsedUserMessageFor = (entry: ChatEntry): ParsedUserMessage | null =>
+  parsedUserMessages.value.get(entry.id) ?? null
 
 // Template-facing helpers: same names the template already uses, each backed
 // by the pure model. The lookup-carrying ones (subagent facts, step summary,
@@ -299,51 +306,88 @@ async function copyMessage(entry: ChatEntry) {
                     />
                   </div>
                 </div>
-                <template v-if="promptBlockFor(block.entry)">
-                  <details class="prompt-block" data-test="prompt-block">
-                    <summary
-                      class="prompt-block-head"
-                      data-test="prompt-block-head"
-                      title="点击展开或收起提示词"
+                <template v-if="parsedUserMessageFor(block.entry)">
+                  <div class="user-attachment-blocks" data-test="user-attachment-blocks">
+                    <details
+                      v-for="pBlock in [parsedUserMessageFor(block.entry)!.role, parsedUserMessageFor(block.entry)!.flow].filter(Boolean)"
+                      :key="`${pBlock!.kind}:${pBlock!.name}`"
+                      class="prompt-block"
+                      data-test="prompt-block"
                     >
-                      <span class="prompt-block-icon" aria-hidden="true">
-                        <svg
-                          v-if="promptBlockFor(block.entry)?.kind === 'role'"
-                          class="glyph-svg"
-                          viewBox="0 0 16 16"
-                          width="13"
-                          height="13"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="1.8"
-                        >
-                          <circle cx="8" cy="5" r="2.5" />
-                          <path d="M3 13c0-2.2 2.2-4 5-4s5 1.8 5 4" />
-                        </svg>
-                        <svg
-                          v-else
-                          class="glyph-svg"
-                          viewBox="0 0 16 16"
-                          width="13"
-                          height="13"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="1.8"
-                        >
-                          <rect x="2.5" y="2.5" width="4" height="4" rx="1" />
-                          <rect x="9.5" y="9.5" width="4" height="4" rx="1" />
-                          <path d="M6.5 4.5h4a2 2 0 0 1 2 2v3" />
-                        </svg>
-                      </span>
-                      <span class="prompt-block-label" data-test="prompt-block-label">
-                        {{ promptBlockLabel(promptBlockFor(block.entry)!) }}
-                      </span>
-                    </summary>
-                    <pre class="prompt-block-body" data-test="prompt-block-body">{{ promptBlockFor(block.entry)!.body }}</pre>
-                  </details>
+                      <summary
+                        class="prompt-block-head"
+                        data-test="prompt-block-head"
+                        title="点击展开或收起提示词"
+                      >
+                        <span class="prompt-block-icon" aria-hidden="true">
+                          <svg
+                            v-if="pBlock!.kind === 'role'"
+                            class="glyph-svg"
+                            viewBox="0 0 16 16"
+                            width="13"
+                            height="13"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                          >
+                            <circle cx="8" cy="5" r="2.5" />
+                            <path d="M3 13c0-2.2 2.2-4 5-4s5 1.8 5 4" />
+                          </svg>
+                          <svg
+                            v-else
+                            class="glyph-svg"
+                            viewBox="0 0 16 16"
+                            width="13"
+                            height="13"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                          >
+                            <rect x="2.5" y="2.5" width="4" height="4" rx="1" />
+                            <rect x="9.5" y="9.5" width="4" height="4" rx="1" />
+                            <path d="M6.5 4.5h4a2 2 0 0 1 2 2v3" />
+                          </svg>
+                        </span>
+                        <span class="prompt-block-label" data-test="prompt-block-label">
+                          {{ promptBlockLabel(pBlock!) }}
+                        </span>
+                      </summary>
+                      <pre class="prompt-block-body" data-test="prompt-block-body">{{ pBlock!.body }}</pre>
+                    </details>
+                    <details
+                      v-for="sBlock in parsedUserMessageFor(block.entry)!.sessions"
+                      :key="sBlock.id"
+                      class="prompt-block session-ref-block"
+                      data-test="session-ref-block"
+                    >
+                      <summary
+                        class="prompt-block-head"
+                        data-test="session-ref-head"
+                        title="点击展开或收起引用会话"
+                      >
+                        <span class="prompt-block-icon" aria-hidden="true">
+                          <svg
+                            class="glyph-svg"
+                            viewBox="0 0 16 16"
+                            width="13"
+                            height="13"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                          >
+                            <path d="M2 4h12v7H5l-3 3V4z" />
+                          </svg>
+                        </span>
+                        <span class="prompt-block-label" data-test="session-ref-label">
+                          会话 | {{ sBlock.title }}
+                        </span>
+                      </summary>
+                      <pre class="prompt-block-body" data-test="session-ref-body">{{ sBlock.body || '暂无会话摘要内容' }}</pre>
+                    </details>
+                  </div>
                   <FoldableUserText
-                    v-if="promptBlockFor(block.entry)!.rest"
-                    :text="promptBlockFor(block.entry)!.rest"
+                    v-if="parsedUserMessageFor(block.entry)!.rest"
+                    :text="parsedUserMessageFor(block.entry)!.rest"
                     data-test="prompt-block-rest"
                     @open-file="handleFoldableOpenFile"
                   />
@@ -855,10 +899,17 @@ async function copyMessage(entry: ChatEntry) {
   white-space: pre-wrap;
 }
 
+.user-attachment-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.4rem;
+}
+
 /* A Role/Flow prompt block rides in front of the user's own text. Its body is
    folded by default so a long prompt never dominates the conversation. */
 .prompt-block {
-  margin: 0 0 0.4rem;
+  margin: 0;
 }
 
 .prompt-block-head {

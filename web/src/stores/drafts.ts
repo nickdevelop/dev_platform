@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import type { BackendId, ImageAttachment } from '../api/sessions'
 import type { ScheduleType, TaskType } from '../api/tasks'
 import type { CodeCommentCard } from '../features/files/types'
+import type { AttachedPromptTag, AttachedSessionTag } from '../features/chat/composer/ComposerAttachmentTags.vue'
 
 export interface NewSessionDraft {
   projectId: number | null
@@ -13,12 +14,18 @@ export interface NewSessionDraft {
   // Selected git worktree; 0 means the project's main working directory.
   worktreeId: number
   commentCards?: CodeCommentCard[]
+  attachedRolePrompt?: AttachedPromptTag | null
+  attachedFlowPrompt?: AttachedPromptTag | null
+  attachedSessions?: AttachedSessionTag[]
 }
 
 export interface SessionDraft {
   messageText: string
   attachedImages: ImageAttachment[]
   commentCards?: CodeCommentCard[]
+  attachedRolePrompt?: AttachedPromptTag | null
+  attachedFlowPrompt?: AttachedPromptTag | null
+  attachedSessions?: AttachedSessionTag[]
 }
 
 export interface TaskCreateDraft {

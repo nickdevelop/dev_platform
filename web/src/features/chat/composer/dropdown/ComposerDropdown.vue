@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { nextTick, watch, ref } from 'vue'
-import type { DropdownItem } from './types'
+import type { DropdownItem, MentionSubMode } from './types'
 
 const props = defineProps<{
   items: readonly DropdownItem[]
   selectedIndex: number
   loading?: boolean
+  subMode?: MentionSubMode
 }>()
 
 const emit = defineEmits<{
   select: [index: number]
+  'exit-sub-mode': []
 }>()
 
 const listRef = ref<HTMLElement | null>(null)
@@ -29,7 +31,25 @@ watch(
 
 <template>
   <div class="composer-dropdown" role="listbox" aria-label="自动补全建议">
+    <div
+      v-if="subMode && subMode !== 'default'"
+      class="dropdown-submode-bar"
+      data-test="mention-submode-bar"
+    >
+      <button
+        type="button"
+        class="submode-back-btn"
+        data-test="mention-submode-back"
+        @mousedown.prevent="emit('exit-sub-mode')"
+      >
+        ← 返回
+      </button>
+      <span class="submode-title">
+        {{ subMode === 'prompt' ? '选择提示词' : '选择引用会话' }}
+      </span>
+    </div>
     <div v-if="loading && items.length === 0" class="dropdown-loading">正在加载建议…</div>
+    <div v-else-if="items.length === 0" class="dropdown-loading">暂无匹配项</div>
     <div v-else ref="listRef" class="dropdown-list">
       <div
         v-for="(item, index) in items"
@@ -58,6 +78,17 @@ watch(
             <template v-else-if="item.kind === 'folder'">
               <svg class="glyph-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
                 <path d="M2 3h4l2 2h6v8H2V3z" />
+              </svg>
+            </template>
+            <template v-else-if="item.kind === 'category'">
+              <svg class="glyph-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
+                <circle cx="8" cy="8" r="5" />
+                <path d="M7 5.5l2.5 2.5L7 10.5" />
+              </svg>
+            </template>
+            <template v-else-if="item.kind === 'prompt'">
+              <svg class="glyph-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M3 3h10v2H3zM3 7h7M3 11h10" />
               </svg>
             </template>
             <template v-else-if="item.kind === 'session'">
@@ -89,6 +120,37 @@ watch(
   border-radius: var(--radius, 4px);
   overflow-y: auto;
   padding: 0.25rem;
+}
+
+.dropdown-submode-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.4rem 0.35rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.submode-back-btn {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-size: var(--text-size-11);
+  cursor: pointer;
+  transition: border-color 0.12s ease-out, color 0.12s ease-out;
+}
+
+.submode-back-btn:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.submode-title {
+  font-size: var(--text-size-11);
+  font-weight: 500;
+  color: var(--color-text-muted);
 }
 
 .dropdown-loading {

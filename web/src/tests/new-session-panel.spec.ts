@@ -151,7 +151,8 @@ describe('NewSessionPanel', () => {
       .map((element) => element.className)
     expect(groups[0]).toContain('project-selector-group')
     expect(groups[1]).toContain('agent-selector-group')
-    expect(groups[2]).toContain('prompt-selector-group')
+    expect(groups[2]).toContain('composer-box')
+    expect(wrapper.find('[data-test="prompt-select"]').exists()).toBe(false)
     expect(form.find('.agent-selector-group [data-test="agent-switch"]').exists()).toBe(true)
     // The agent switch is not part of the composer toolbar any more.
     expect(form.find('.composer-tools [data-test="agent-switch"]').exists()).toBe(false)
@@ -484,7 +485,29 @@ describe('NewSessionPanel', () => {
     expect(selectedValue(wrapper, 'project-select')).toBe(3)
   })
 
-  it('wraps a role prompt and keeps the user message after it', async () => {
+  async function pickMentionPrompt(wrapper: ReturnType<typeof mount>, promptName: string) {
+    const textarea = wrapper.find('#first-message')
+    const el = textarea.element as HTMLTextAreaElement
+    el.value = '@'
+    el.selectionStart = 1
+    await textarea.setValue('@')
+    await textarea.trigger('input')
+    await flushPromises()
+
+    const items = wrapper.findAll('.composer-dropdown .dropdown-item')
+    const promptEntryIdx = items.findIndex((i) => i.text().includes('@提示词'))
+    expect(promptEntryIdx).toBeGreaterThanOrEqual(0)
+    await items[promptEntryIdx].trigger('mousedown')
+    await flushPromises()
+
+    const promptItems = wrapper.findAll('.composer-dropdown .dropdown-item')
+    const target = promptItems.find((i) => i.text().includes(promptName))
+    expect(target).toBeDefined()
+    await target!.trigger('mousedown')
+    await flushPromises()
+  }
+
+  it('wraps a role prompt attached via @提示词 and keeps the user message after it', async () => {
     const { wrapper, createSpy } = setup()
     const promptsStore = usePromptsStore()
     promptsStore.prompts = [
@@ -500,9 +523,9 @@ describe('NewSessionPanel', () => {
     ]
     await flushPromises()
 
-    await pickOption(wrapper, 'prompt-select', 10)
+    await pickMentionPrompt(wrapper, '代码审查')
 
-    expect(wrapper.find('[data-test="prompt-preview-snippet"]').text()).toContain('请审查')
+    expect(wrapper.find('[data-test="attachment-tag-role"]').text()).toContain('角色|代码审查')
     await wrapper.find('#first-message').setValue('function add(a, b) { return a + b }')
     await wrapper.find('form.create-session').trigger('submit')
     await flushPromises()
@@ -515,7 +538,7 @@ describe('NewSessionPanel', () => {
     expect(createSpy.mock.calls[0][2]).toEqual({ userMessage: 'function add(a, b) { return a + b }' })
   })
 
-  it('wraps a flow prompt and sends the block alone without user input', async () => {
+  it('wraps a flow prompt attached via @提示词 and sends the block alone without user input', async () => {
     const { wrapper, createSpy } = setup()
     const promptsStore = usePromptsStore()
     promptsStore.prompts = [
@@ -531,9 +554,10 @@ describe('NewSessionPanel', () => {
     ]
     await flushPromises()
 
-    await pickOption(wrapper, 'prompt-select', 20)
+    await pickMentionPrompt(wrapper, '系统自检')
 
-    // Even without user input, hasContent is true because prompt is selected
+    // Even without user input, hasContent is true because prompt tag is attached
+    expect(wrapper.find('[data-test="attachment-tag-flow"]').text()).toContain('流程|系统自检')
     expect(wrapper.find('button.create').text()).toBe('发送')
 
     await wrapper.find('form.create-session').trigger('submit')
@@ -545,7 +569,7 @@ describe('NewSessionPanel', () => {
     expect(createSpy.mock.calls[0][2]).toEqual({ userMessage: '' })
   })
 
-  it('allows clearing the selected prompt via clear button', async () => {
+  it('allows removing an attached prompt tag via × button', async () => {
     const { wrapper } = setup()
     const promptsStore = usePromptsStore()
     promptsStore.prompts = [
@@ -561,17 +585,16 @@ describe('NewSessionPanel', () => {
     ]
     await flushPromises()
 
-    await pickOption(wrapper, 'prompt-select', 10)
+    await pickMentionPrompt(wrapper, '代码审查')
 
-    expect(wrapper.find('[data-test="btn-clear-prompt"]').exists()).toBe(true)
-    await wrapper.find('[data-test="btn-clear-prompt"]').trigger('click')
+    expect(wrapper.find('[data-test="remove-flow-tag"]').exists()).toBe(true)
+    await wrapper.find('[data-test="remove-flow-tag"]').trigger('click')
     await flushPromises()
 
-    expect(selectedValue(wrapper, 'prompt-select')).toBe('')
-    expect(wrapper.find('[data-test="prompt-preview-snippet"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="attachment-tag-flow"]').exists()).toBe(false)
   })
 
-  it('offers both role and flow prompts to a new project session', async () => {
+  it('offers both role and flow prompts under @提示词 for a new project session', async () => {
     const { wrapper } = setup()
     const promptsStore = usePromptsStore()
     promptsStore.prompts = [
@@ -596,12 +619,25 @@ describe('NewSessionPanel', () => {
     ]
     await flushPromises()
 
-    const labels = optionLabels(wrapper, 'prompt-select')
+    const textarea = wrapper.find('#first-message')
+    const el = textarea.element as HTMLTextAreaElement
+    el.value = '@'
+    el.selectionStart = 1
+    await textarea.setValue('@')
+    await textarea.trigger('input')
+    await flushPromises()
+
+    const items = wrapper.findAll('.composer-dropdown .dropdown-item')
+    const promptEntryIdx = items.findIndex((i) => i.text().includes('@提示词'))
+    await items[promptEntryIdx].trigger('mousedown')
+    await flushPromises()
+
+    const labels = wrapper.findAll('.composer-dropdown .dropdown-item .item-label').map((n) => n.text())
     expect(labels).toContain('角色：代码审查')
     expect(labels).toContain('流程：并行评审')
   })
 
-  it('restores a role prompt draft instead of clearing it', async () => {
+  it('restores attached role prompt draft across remounts', async () => {
     setActivePinia(createPinia())
     const agents = useAgentsStore()
     agents.backends = [
@@ -635,14 +671,24 @@ describe('NewSessionPanel', () => {
     vi.spyOn(promptsStore, 'loadPrompts').mockResolvedValue(undefined as never)
 
     const draftsStore = useDraftsStore()
-    draftsStore.setNewSessionDraft({ promptId: 10 }, 1)
+    draftsStore.setNewSessionDraft(
+      {
+        attachedRolePrompt: {
+          id: 10,
+          name: '角色：代码审查',
+          type: 'role',
+          content: '角色提示词。',
+        },
+      },
+      1,
+    )
 
     const wrapper = mountPanel({ props: { projectId: 1 } })
     await flushPromises()
 
-    expect(wrapper.find('[data-test="prompt-preview-snippet"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="prompt-preview-snippet"]').text()).toContain('角色提示词。')
-    expect(draftsStore.getNewSessionDraft(1).promptId).toBe(10)
+    expect(wrapper.find('[data-test="attachment-tag-role"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="attachment-tag-role"]').text()).toContain('角色：代码审查')
+    expect(draftsStore.getNewSessionDraft(1).attachedRolePrompt?.id).toBe(10)
   })
 
   it('preserves user input and selected project across remounts via draftsStore (prevents resetting to first project)', async () => {

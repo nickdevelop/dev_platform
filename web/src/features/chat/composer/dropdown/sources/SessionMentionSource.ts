@@ -9,6 +9,7 @@ export class SessionMentionSource implements DropdownSource {
   constructor(
     private readonly getSessions: () => AgentSession[],
     private readonly getCurrentSessionId: () => string,
+    private readonly onSelectSession?: (session: { id: string; title: string }) => void,
   ) {}
 
   match(text: string, cursor: number): TriggerMatch | null {
@@ -54,11 +55,14 @@ export class SessionMentionSource implements DropdownSource {
         const title = s.title || `会话 ${s.id.slice(0, 8)}`
         return {
           id: `session:${s.id}`,
-          label: `@${title}`,
+          label: this.onSelectSession ? title : `@${title}`,
           detail: `ID: ${s.id.slice(0, 8)} · ${s.backend}`,
           kind: 'session',
           badge: '会话',
-          replacement: formatSessionMention(title, s.id),
+          replacement: this.onSelectSession ? '' : formatSessionMention(title, s.id),
+          action: this.onSelectSession
+            ? () => this.onSelectSession!({ id: s.id, title })
+            : undefined,
         }
       })
   }

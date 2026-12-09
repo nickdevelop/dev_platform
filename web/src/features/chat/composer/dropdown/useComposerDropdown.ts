@@ -1,5 +1,5 @@
 import { ref, type Ref } from 'vue'
-import type { DropdownItem, DropdownSource, TriggerMatch } from './types'
+import type { DropdownItem, DropdownSource, MentionSubMode, TriggerKind, TriggerMatch } from './types'
 
 export interface UseComposerDropdownOptions {
   sources: DropdownSource[]
@@ -7,9 +7,14 @@ export interface UseComposerDropdownOptions {
   onApplyText: (newText: string, newCursor: number) => void
 }
 
+const ENTRY_PROMPT_ID = '__entry:prompt'
+const ENTRY_SESSION_ID = '__entry:session'
+
 export function useComposerDropdown(options: UseComposerDropdownOptions) {
   const isOpen = ref(false)
   const items = ref<readonly DropdownItem[]>([])
+  const activeTrigger = ref<TriggerKind | null>(null)
+  const mentionSubMode = ref<MentionSubMode>('default')
   const selectedIndex = ref(0)
   const loading = ref(false)
 
@@ -29,14 +34,38 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
     return onInput(textarea)
   }
 
-  async function onInput(textarea: HTMLTextAreaElement) {
-    if (isComposing) return
+  function buildMentionEntries(query: string, hasPromptSource: boolean, hasSessionSource: boolean): DropdownItem[] {
+    const q = query.trim().toLowerCase()
+    const entries: DropdownItem[] = []
+    if (hasPromptSource && (!q || '提示词'.includes(q) || 'prompt'.includes(q))) {
+      entries.push({
+        id: ENTRY_PROMPT_ID,
+        label: '@提示词',
+        detail: '选择角色或流程提示词',
+        kind: 'category',
+        badge: '入口',
+        replacement: '',
+      })
+    }
+    if (hasSessionSource && (!q || '会话'.includes(q) || 'session'.includes(q))) {
+      entries.push({
+        id: ENTRY_SESSION_ID,
+        label: '@会话',
+        detail: '引用历史会话上下文',
+        kind: 'category',
+        badge: '入口',
+        replacement: '',
+      })
+    }
+    return entries
+  }
 
-    const cursor = textarea.selectionStart ?? 0
-    const textVal = textarea.value
-
+  async function loadMatched(
+    textVal: string,
+    cursor: number,
+  ) {
     const matched: Array<{ source: DropdownSource; match: TriggerMatch }> = []
-    let primaryTrigger: string | null = null
+    let primaryTrigger: TriggerKind | null = null
 
     for (const source of options.sources) {
       const match = source.match(textVal, cursor)
@@ -55,8 +84,29 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
       return
     }
 
-    activeSource.value = matched[0].source
-    activeMatch.value = matched[0].match
+    if (activeTrigger.value !== primaryTrigger) {
+      mentionSubMode.value = 'default'
+    }
+    activeTrigger.value = primaryTrigger
+
+    const hasPromptSource = matched.some((m) => m.source.id === 'prompt-mention')
+    const hasSessionSource = matched.some((m) => m.source.id === 'session-mention')
+
+    let activeMatched = matched
+    if (primaryTrigger === '@') {
+      if (mentionSubMode.value === 'prompt') {
+        activeMatched = matched.filter((m) => m.source.id === 'prompt-mention')
+      } else if (mentionSubMode.value === 'session') {
+        activeMatched = matched.filter((m) => m.source.id === 'session-mention')
+      } else {
+        activeMatched = matched.filter(
+          (m) => m.source.id !== 'prompt-mention' && m.source.id !== 'session-mention',
+        )
+      }
+    }
+
+    activeSource.value = activeMatched[0]?.source ?? matched[0].source
+    activeMatch.value = activeMatched[0]?.match ?? matched[0].match
 
     abortController?.abort()
     const ac = new AbortController()
@@ -65,7 +115,7 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
     loading.value = true
     try {
       const results = await Promise.all(
-        matched.map(async ({ source, match }) => {
+        activeMatched.map(async ({ source, match }) => {
           try {
             const loaded = await source.load(match, ac.signal)
             return { source, items: loaded }
@@ -79,6 +129,18 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
       const combined: DropdownItem[] = []
       const map = new Map<string, DropdownSource>()
 
+      if (primaryTrigger === '@' && mentionSubMode.value === 'default') {
+        const entries = buildMentionEntries(
+          matched[0].match.query,
+          hasPromptSource,
+          hasSessionSource,
+        )
+        for (const entry of entries) {
+          map.set(entry.id, matched[0].source)
+          combined.push(entry)
+        }
+      }
+
       for (const res of results) {
         for (const item of res.items) {
           if (!map.has(item.id)) {
@@ -91,7 +153,7 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
       itemSourceMap = map
       items.value = combined
       selectedIndex.value = 0
-      isOpen.value = combined.length > 0
+      isOpen.value = combined.length > 0 || mentionSubMode.value !== 'default'
     } catch {
       if (!ac.signal.aborted) {
         items.value = []
@@ -104,11 +166,35 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
     }
   }
 
+  async function onInput(textarea: HTMLTextAreaElement) {
+    if (isComposing) return
+    const cursor = textarea.selectionStart ?? 0
+    const textVal = textarea.value
+    await loadMatched(textVal, cursor)
+  }
+
+  function exitSubMode() {
+    if (mentionSubMode.value === 'default') return
+    mentionSubMode.value = 'default'
+    const match = activeMatch.value
+    if (!match) {
+      close()
+      return
+    }
+    const currentText = options.text.value
+    const newText = currentText.slice(0, match.start) + '@' + currentText.slice(match.end)
+    const newCursor = match.start + 1
+    options.onApplyText(newText, newCursor)
+    void loadMatched(newText, newCursor)
+  }
+
   function close() {
     abortController?.abort()
     abortController = null
     isOpen.value = false
     items.value = []
+    activeTrigger.value = null
+    mentionSubMode.value = 'default'
     itemSourceMap = new Map()
     selectedIndex.value = 0
     activeMatch.value = null
@@ -120,6 +206,16 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
     const item = items.value[index]
     const match = activeMatch.value
     if (!item || !match) return
+
+    if (item.id === ENTRY_PROMPT_ID || item.id === ENTRY_SESSION_ID) {
+      mentionSubMode.value = item.id === ENTRY_PROMPT_ID ? 'prompt' : 'session'
+      const currentText = options.text.value
+      const newText = currentText.slice(0, match.start) + '@' + currentText.slice(match.end)
+      const newCursor = match.start + 1
+      options.onApplyText(newText, newCursor)
+      void loadMatched(newText, newCursor)
+      return
+    }
 
     const source = itemSourceMap.get(item.id) || activeSource.value
     if (!source) return
@@ -142,7 +238,31 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
   }
 
   function onKeydown(event: KeyboardEvent): boolean {
-    if (!isOpen.value || items.value.length === 0) return false
+    if (!isOpen.value) return false
+
+    if (
+      event.key === 'Backspace' &&
+      activeTrigger.value === '@' &&
+      mentionSubMode.value !== 'default' &&
+      activeMatch.value?.query === ''
+    ) {
+      event.preventDefault()
+      exitSubMode()
+      return true
+    }
+
+    if (items.value.length === 0) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        if (mentionSubMode.value !== 'default') {
+          exitSubMode()
+        } else {
+          close()
+        }
+        return true
+      }
+      return false
+    }
 
     if (event.key === 'ArrowDown') {
       event.preventDefault()
@@ -164,7 +284,11 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
 
     if (event.key === 'Escape') {
       event.preventDefault()
-      close()
+      if (mentionSubMode.value !== 'default') {
+        exitSubMode()
+      } else {
+        close()
+      }
       return true
     }
 
@@ -174,8 +298,11 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
   return {
     isOpen,
     items,
+    activeTrigger,
+    mentionSubMode,
     selectedIndex,
     loading,
+    exitSubMode,
     onInput,
     onKeydown,
     onCompositionStart,

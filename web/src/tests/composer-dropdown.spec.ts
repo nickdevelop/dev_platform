@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { ProviderSlashSource } from '../features/chat/composer/dropdown/sources/ProviderSlashSource'
+import { PromptMentionSource } from '../features/chat/composer/dropdown/sources/PromptMentionSource'
 import { useComposerDropdown } from '../features/chat/composer/dropdown/useComposerDropdown'
 import type { DropdownSource, DropdownItem } from '../features/chat/composer/dropdown/types'
 import ComposerDropdown from '../features/chat/composer/dropdown/ComposerDropdown.vue'
@@ -202,5 +203,50 @@ describe('ComposerDropdown component', () => {
 
     await renderedItems[0].trigger('mousedown')
     expect(wrapper.emitted('select')?.[0]).toEqual([0])
+  })
+
+  it('defaults @ to workspace files with @提示词/@会话 entries and drills down on selection', async () => {
+    const picked: string[] = []
+    const prompts = [
+      { id: 1, name: '架构师', type: 'role' as const, content: '架构视角', description: '', createdAt: '', updatedAt: '' },
+      { id: 2, name: '代码审查', type: 'flow' as const, content: '逐步审查', description: '', createdAt: '', updatedAt: '' },
+    ]
+    const promptSource = new PromptMentionSource(
+      () => prompts,
+      () => false,
+      (p) => picked.push(p.name),
+    )
+    const fileSource: DropdownSource = {
+      id: 'files',
+      trigger: '@',
+      match: (t, c) => promptSource.match(t, c),
+      load: () => [{ id: 'file:a.ts', label: '@a.ts', kind: 'file', replacement: '@a.ts ', badge: '文件' }],
+      select: (item) => item.replacement,
+    }
+    const text = ref('检查 @')
+    const dropdown = useComposerDropdown({
+      sources: [fileSource, promptSource],
+      text,
+      onApplyText: (newText) => {
+        text.value = newText
+      },
+    })
+
+    await dropdown.onInput({ value: '检查 @', selectionStart: 4 } as unknown as HTMLTextAreaElement)
+    expect(dropdown.activeTrigger.value).toBe('@')
+    expect(dropdown.mentionSubMode.value).toBe('default')
+    // Default @ shows @提示词 entry + file items, not prompt items directly
+    expect(dropdown.items.value.map((i) => i.label)).toEqual(['@提示词', '@a.ts'])
+
+    // Select @提示词 entry -> drills down into prompt list (allowRole = false hides 架构师)
+    dropdown.selectItem(0)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(dropdown.mentionSubMode.value).toBe('prompt')
+    expect(dropdown.items.value.map((i) => i.label)).toEqual(['代码审查'])
+
+    // Select prompt -> attaches without inserting text
+    dropdown.selectItem(0)
+    expect(picked).toEqual(['代码审查'])
+    expect(text.value).toBe('检查 ')
   })
 })

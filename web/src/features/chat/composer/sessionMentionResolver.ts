@@ -69,33 +69,42 @@ export interface SessionHistoryFetchOptions {
   includeImages?: boolean
 }
 
-export async function resolveSessionMentions(
-  projectId: number,
-  text: string,
-  fetchHistory: (sessionId: string, options?: SessionHistoryFetchOptions) => Promise<SessionHistory>,
-): Promise<string> {
-  const mentions = parseSessionMentions(text)
-  if (mentions.length === 0) return text
+export interface ReferencedSessionItem {
+  id: string
+  title: string
+}
 
+function escapeSessionAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/[\r\n\t]/g, ' ')
+}
+
+export async function fetchReferencedSessionContexts(
+  sessions: readonly ReferencedSessionItem[],
+  fetchHistory: (sessionId: string, options?: SessionHistoryFetchOptions) => Promise<SessionHistory>,
+): Promise<string[]> {
   const sessionContexts: string[] = []
   const seenSessions = new Set<string>()
 
-  for (const mention of mentions) {
-    if (seenSessions.has(mention.sessionId)) continue
-    seenSessions.add(mention.sessionId)
+  for (const session of sessions) {
+    if (!session.id || seenSessions.has(session.id)) continue
+    seenSessions.add(session.id)
+    const safeId = escapeSessionAttr(session.id)
+    const safeTitle = escapeSessionAttr(session.title || `会话 ${session.id.slice(0, 8)}`)
 
     try {
-      // A mention only needs the last few messages, not the whole transcript.
-      // Start from a bounded tail and walk backwards only when the window did
-      // not contain enough messages.
-      let history = await fetchHistory(mention.sessionId, {
+      let history = await fetchHistory(session.id, {
         limit: 100,
         includeImages: false,
       })
       let entries = historyEntries(history)
       for (let page = 1; page < 3 && relevantCount(entries) < 4 && history?.hasMore && history?.nextCursor; page += 1) {
         try {
-          history = await fetchHistory(mention.sessionId, {
+          history = await fetchHistory(session.id, {
             limit: 100,
             before: history.nextCursor,
             includeImages: false,
@@ -107,7 +116,6 @@ export async function resolveSessionMentions(
       }
 
       if (entries.length > 0) {
-        // Extract up to the last 4 user/agent messages as summary context
         const relevantEntries = entries
           .filter((e) => e.kind === 'user' || e.kind === 'agent' || e.role === 'user' || e.role === 'assistant')
           .slice(-4)
@@ -118,17 +126,32 @@ export async function resolveSessionMentions(
             .join('\n')
 
           sessionContexts.push(
-            `<referenced_session id="${mention.sessionId}" title="${mention.title}">\n${dialogue}\n</referenced_session>`,
+            `<referenced_session id="${safeId}" title="${safeTitle}">\n${dialogue}\n</referenced_session>`,
           )
         }
       }
     } catch {
-      // If fetching fails, still keep basic mention indicator without breaking sending
       sessionContexts.push(
-        `<referenced_session id="${mention.sessionId}" title="${mention.title}" unavailable="true" />`,
+        `<referenced_session id="${safeId}" title="${safeTitle}" unavailable="true" />`,
       )
     }
   }
+
+  return sessionContexts
+}
+
+export async function resolveSessionMentions(
+  projectId: number,
+  text: string,
+  fetchHistory: (sessionId: string, options?: SessionHistoryFetchOptions) => Promise<SessionHistory>,
+): Promise<string> {
+  const mentions = parseSessionMentions(text)
+  if (mentions.length === 0) return text
+
+  const sessionContexts = await fetchReferencedSessionContexts(
+    mentions.map((m) => ({ id: m.sessionId, title: m.title })),
+    fetchHistory,
+  )
 
   // Rewrite mentions backwards so character indexes remain valid
   let rewritten = text

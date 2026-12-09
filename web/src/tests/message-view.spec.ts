@@ -78,7 +78,7 @@ describe('MessageView prompt blocks', () => {
     })
 
     expect(wrapper.find('[data-test="prompt-block"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="prompt-block-label"]').text()).toBe('启用角色：代码审查')
+    expect(wrapper.find('[data-test="prompt-block-label"]').text()).toBe('角色 | 代码审查')
     expect(wrapper.find('[data-test="prompt-block-body"]').text()).toBe('请审查以下代码')
     expect(wrapper.find('[data-test="prompt-block-rest"]').text()).toBe('修复登录问题')
     expect(wrapper.text()).not.toContain('查看提示词')
@@ -95,8 +95,22 @@ describe('MessageView prompt blocks', () => {
       props: { messages: [message('user', text)], capabilities: capabilities() },
     })
 
-    expect(wrapper.find('[data-test="prompt-block-label"]').text()).toBe('启用流程：并行评审')
+    expect(wrapper.find('[data-test="prompt-block-label"]').text()).toBe('流程 | 并行评审')
     expect(wrapper.find('[data-test="prompt-block-rest"]').text()).toBe('开始')
+  })
+
+  it('renders role, flow, and referenced session blocks together', () => {
+    const text =
+      '<Role name="架构师">\n架构视角\n</Role>\n<Flow name="评审">\n逐项检查\n</Flow>\n\n请审阅\n\n---\n\n<referenced_session id="s-1" title="上次排查">\n[用户]: 报错\n</referenced_session>'
+    const wrapper = mount(MessageView, {
+      props: { messages: [message('user', text)], capabilities: capabilities() },
+    })
+
+    const promptLabels = wrapper.findAll('[data-test="prompt-block-label"]').map((n) => n.text())
+    expect(promptLabels).toEqual(['角色 | 架构师', '流程 | 评审'])
+    expect(wrapper.find('[data-test="session-ref-label"]').text()).toBe('会话 | 上次排查')
+    expect(wrapper.find('[data-test="session-ref-body"]').text()).toBe('[用户]: 报错')
+    expect(wrapper.find('[data-test="prompt-block-rest"]').text()).toBe('请审阅')
   })
 
   it('leaves an ordinary user message unchanged', () => {

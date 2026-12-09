@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  assembleComposerMessage,
   buildPromptMessage,
+  isSlashCommandInput,
   parsePromptMessage,
+  parseUserMessageBlocks,
   promptBlockLabel,
   promptKindLabel,
-} from '../features/prompts/promptBlock'
+} from '../shared/utils/promptBlock'
 
 describe('promptBlock utility', () => {
   it('builds a role block followed by the user message', () => {
@@ -59,13 +62,46 @@ describe('promptBlock utility', () => {
   })
 
   it('labels parsed blocks and prompt kinds', () => {
-    expect(promptBlockLabel({ kind: 'role', name: '代码审查', body: '', rest: '' })).toBe(
-      '启用角色：代码审查',
+    expect(promptBlockLabel({ kind: 'role', name: '代码审查' })).toBe(
+      '角色 | 代码审查',
     )
-    expect(promptBlockLabel({ kind: 'flow', name: '并行评审', body: '', rest: '' })).toBe(
-      '启用流程：并行评审',
+    expect(promptBlockLabel({ kind: 'flow', name: '并行评审' })).toBe(
+      '流程 | 并行评审',
     )
     expect(promptKindLabel('role')).toBe('角色')
     expect(promptKindLabel('flow')).toBe('流程')
+  })
+
+  it('assembles role, flow, user text, and referenced sessions, and passes slash commands raw', () => {
+    expect(isSlashCommandInput('  /compact')).toBe(true)
+    expect(isSlashCommandInput('hello')).toBe(false)
+
+    const rawSlash = assembleComposerMessage({
+      role: { name: '架构师', type: 'role', content: '系统分析' },
+      flow: { name: '代码审查', type: 'flow', content: '逐步检查' },
+      userText: '/plan 重构认证模块',
+      sessionContexts: ['<referenced_session id="s1" title="历史">\nhi\n</referenced_session>'],
+    })
+    expect(rawSlash).toBe('/plan 重构认证模块')
+
+    const assembled = assembleComposerMessage({
+      role: { name: '架构师', type: 'role', content: '系统分析' },
+      flow: { name: '代码审查', type: 'flow', content: '逐步检查' },
+      userText: '帮我检查 @main.go',
+      sessionContexts: ['<referenced_session id="s1" title="历史会话">\n[用户]: hi\n</referenced_session>'],
+    })
+    expect(assembled).toBe(
+      '<Role name="架构师">\n系统分析\n</Role>\n<Flow name="代码审查">\n逐步检查\n</Flow>\n\n帮我检查 @main.go\n\n---\n\n<referenced_session id="s1" title="历史会话">\n[用户]: hi\n</referenced_session>',
+    )
+
+    const parsed = parseUserMessageBlocks(assembled)
+    expect(parsed.role?.name).toBe('架构师')
+    expect(parsed.role?.body).toBe('系统分析')
+    expect(parsed.flow?.name).toBe('代码审查')
+    expect(parsed.flow?.body).toBe('逐步检查')
+    expect(parsed.rest).toBe('帮我检查 @main.go')
+    expect(parsed.sessions).toEqual([
+      { id: 's1', title: '历史会话', body: '[用户]: hi', unavailable: false },
+    ])
   })
 })

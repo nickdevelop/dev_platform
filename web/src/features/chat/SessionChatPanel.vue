@@ -44,9 +44,12 @@ import ModelSelect from './composer/ModelSelect.vue'
 import ContextUsageMeter from './composer/ContextUsageMeter.vue'
 import ComposerImageTray from './composer/ComposerImageTray.vue'
 import ComposerCommentCards from './composer/ComposerCommentCards.vue'
+import ComposerAttachmentTags, { type AttachedPromptTag, type AttachedSessionTag } from './composer/ComposerAttachmentTags.vue'
 import PromptPolishButton from './composer/PromptPolishButton.vue'
 import { buildPolishConversationContext } from './composer/polishContext'
 import { buildCodeCommentsMessage } from '../../shared/utils/codeCommentBlock'
+import { assembleComposerMessage, isSlashCommandInput } from '../../shared/utils/promptBlock'
+import { usePromptsStore } from '../../stores/prompts'
 import type { CodeCommentCard } from '../files/types'
 import ImagePreviewModal from './rendering/ImagePreviewModal.vue'
 import QuestionQueue from './interactions/QuestionQueue.vue'
@@ -54,8 +57,9 @@ import ComposerDropdown from './composer/dropdown/ComposerDropdown.vue'
 import { useComposerDropdown } from './composer/dropdown/useComposerDropdown'
 import { ProviderSlashSource as PlatformSlashSource } from './composer/dropdown/sources/ProviderSlashSource'
 import { WorkspaceFileSource } from './composer/dropdown/sources/WorkspaceFileSource'
+import { PromptMentionSource } from './composer/dropdown/sources/PromptMentionSource'
 import { SessionMentionSource } from './composer/dropdown/sources/SessionMentionSource'
-import { resolveSessionMentions } from './composer/sessionMentionResolver'
+import { fetchReferencedSessionContexts, resolveSessionMentions } from './composer/sessionMentionResolver'
 import { getSessionHistory } from '../../api/sessions'
 import type { ImageAttachment } from '../../api/messageTypes'
 import {
@@ -90,6 +94,7 @@ const router = useRouter()
 let currentSessionId = props.sessionId
 let isRestoringDraft = false
 
+const promptsStore = usePromptsStore()
 const initialSessionDraft = draftsStore.getSessionDraft(props.sessionId)
 
 const viewingChildSessionId = ref<string | null>(null)
@@ -259,18 +264,59 @@ const platformSlashSource = new PlatformSlashSource(
     clear: (sid) => sessions.clearSessionCommandsCache(sid),
   },
 )
+const attachedRolePrompt = ref<AttachedPromptTag | null>(initialSessionDraft.attachedRolePrompt ?? null)
+const attachedFlowPrompt = ref<AttachedPromptTag | null>(initialSessionDraft.attachedFlowPrompt ?? null)
+const attachedSessions = ref<AttachedSessionTag[]>(
+  Array.isArray(initialSessionDraft.attachedSessions) ? [...initialSessionDraft.attachedSessions] : [],
+)
+const isSlashMode = computed(() => isSlashCommandInput(messageText.value))
+const allowRolePrompt = computed(
+  () => !activeMessages.value.some((entry) => entry.kind === 'message' && entry.role === 'user'),
+)
+
+function attachPromptTag(prompt: { id: number; name: string; type: 'role' | 'flow'; content: string }) {
+  const tag: AttachedPromptTag = {
+    id: prompt.id,
+    name: prompt.name,
+    type: prompt.type,
+    content: prompt.content,
+  }
+  if (prompt.type === 'role') {
+    if (!allowRolePrompt.value) return
+    attachedRolePrompt.value = tag
+  } else {
+    attachedFlowPrompt.value = tag
+  }
+}
+
+function attachSessionTag(session: { id: string; title: string }) {
+  if (attachedSessions.value.some((s) => s.id === session.id)) return
+  attachedSessions.value = [...attachedSessions.value, { id: session.id, title: session.title }]
+}
+
+function removeSessionTag(id: string) {
+  attachedSessions.value = attachedSessions.value.filter((s) => s.id !== id)
+}
+
 const fileSource = new WorkspaceFileSource(
   () => props.projectId,
   () => sessions.sessionById(props.sessionId)?.worktreeId ?? 0,
 )
 
+const promptSource = new PromptMentionSource(
+  () => promptsStore.prompts ?? [],
+  () => allowRolePrompt.value,
+  attachPromptTag,
+)
+
 const sessionSource = new SessionMentionSource(
   () => sessions.sessions,
   () => props.sessionId,
+  attachSessionTag,
 )
 
 const dropdown = useComposerDropdown({
-  sources: [platformSlashSource, fileSource, sessionSource],
+  sources: [platformSlashSource, fileSource, promptSource, sessionSource],
   text: messageText,
   onApplyText(newText, newCursor) {
     messageText.value = newText
@@ -366,6 +412,20 @@ watch(
     if (isRestoringDraft) return
     if (!currentSessionId) return
     draftsStore.setSessionDraft(currentSessionId, { commentCards: val })
+  },
+  { deep: true },
+)
+
+watch(
+  [attachedRolePrompt, attachedFlowPrompt, attachedSessions],
+  ([role, flow, refs]) => {
+    if (isRestoringDraft) return
+    if (!currentSessionId) return
+    draftsStore.setSessionDraft(currentSessionId, {
+      attachedRolePrompt: role,
+      attachedFlowPrompt: flow,
+      attachedSessions: refs,
+    })
   },
   { deep: true },
 )
@@ -616,7 +676,11 @@ const composerDisabled = computed(() => {
   const hasContent =
     messageText.value.trim() !== '' ||
     attachedImages.value.length > 0 ||
-    commentCards.value.length > 0
+    commentCards.value.length > 0 ||
+    (!isSlashMode.value &&
+      (attachedRolePrompt.value !== null ||
+        attachedFlowPrompt.value !== null ||
+        attachedSessions.value.length > 0))
   return sending.value || !hasContent || !modelOk.value
 })
 
@@ -630,6 +694,9 @@ onMounted(() => {
   window.addEventListener('click', onWindowClick)
   if (!projectsStore.byId(props.projectId)) {
     void projectsStore.load()
+  }
+  if ((promptsStore.prompts ?? []).length === 0) {
+    void promptsStore.loadPrompts()
   }
   void open()
   void nextTick(() => {
@@ -666,6 +733,9 @@ onDeactivated(() => {
       messageText: messageText.value,
       attachedImages: attachedImages.value,
       commentCards: commentCards.value,
+      attachedRolePrompt: attachedRolePrompt.value,
+      attachedFlowPrompt: attachedFlowPrompt.value,
+      attachedSessions: attachedSessions.value,
     })
   }
 })
@@ -680,6 +750,9 @@ watch(
         messageText: messageText.value,
         attachedImages: attachedImages.value,
         commentCards: commentCards.value,
+        attachedRolePrompt: attachedRolePrompt.value,
+        attachedFlowPrompt: attachedFlowPrompt.value,
+        attachedSessions: attachedSessions.value,
       })
     }
     currentSessionId = newSessionId
@@ -689,6 +762,9 @@ watch(
       messageText.value = draft.messageText || ''
       attachedImages.value = Array.isArray(draft.attachedImages) ? [...draft.attachedImages] : []
       commentCards.value = Array.isArray(draft.commentCards) ? [...draft.commentCards] : []
+      attachedRolePrompt.value = draft.attachedRolePrompt ?? null
+      attachedFlowPrompt.value = draft.attachedFlowPrompt ?? null
+      attachedSessions.value = Array.isArray(draft.attachedSessions) ? [...draft.attachedSessions] : []
       void nextTick(() => {
         isRestoringDraft = false
       })
@@ -729,6 +805,9 @@ onBeforeUnmount(() => {
       messageText: messageText.value,
       attachedImages: attachedImages.value,
       commentCards: commentCards.value,
+      attachedRolePrompt: attachedRolePrompt.value,
+      attachedFlowPrompt: attachedFlowPrompt.value,
+      attachedSessions: attachedSessions.value,
     })
   }
 })
@@ -843,20 +922,45 @@ async function send() {
   const session = activeSession.value
   const hasImages = attachedImages.value.length > 0
   const hasCards = commentCards.value.length > 0
-  if (!session || composerDisabled.value || (messageText.value.trim() === '' && !hasImages && !hasCards)) return
+  const hasAttachments =
+    !isSlashMode.value &&
+    (attachedRolePrompt.value !== null ||
+      attachedFlowPrompt.value !== null ||
+      attachedSessions.value.length > 0)
+  if (!session || composerDisabled.value || (messageText.value.trim() === '' && !hasImages && !hasCards && !hasAttachments)) return
   sending.value = true
   sendError.value = ''
   const model = modelSelection.value && selectedModel.value !== '' ? selectedModel.value : undefined
-  const resolvedText = await resolveSessionMentions(props.projectId, messageText.value, (targetId, options) =>
-    getSessionHistory(props.projectId, targetId, options),
-  )
-  const textToSend = buildCodeCommentsMessage(commentCards.value, resolvedText)
+  let textToSend: string
+  if (isSlashMode.value) {
+    textToSend = messageText.value
+  } else {
+    const resolvedText = await resolveSessionMentions(props.projectId, messageText.value, (targetId, options) =>
+      getSessionHistory(props.projectId, targetId, options),
+    )
+    const textWithCards = buildCodeCommentsMessage(commentCards.value, resolvedText)
+    const sessionContexts =
+      attachedSessions.value.length > 0
+        ? await fetchReferencedSessionContexts(attachedSessions.value, (targetId, options) =>
+            getSessionHistory(props.projectId, targetId, options),
+          )
+        : []
+    textToSend = assembleComposerMessage({
+      role: allowRolePrompt.value ? attachedRolePrompt.value : null,
+      flow: attachedFlowPrompt.value,
+      userText: textWithCards,
+      sessionContexts,
+    })
+  }
   const updated = await sessions.sendMessage(props.projectId, session.id, textToSend, model, attachedImages.value)
   // The text is kept on failure so the user can retry without retyping it.
   if (updated) {
     messageText.value = ''
     attachedImages.value = []
     commentCards.value = []
+    attachedRolePrompt.value = null
+    attachedFlowPrompt.value = null
+    attachedSessions.value = []
     draftsStore.clearSessionDraft(session.id)
     // Sending means "look here": the view returns to the turn just made even
     // when it had been parked mid-history.
@@ -1069,7 +1173,18 @@ async function removeSession() {
                 :items="dropdown.items.value"
                 :selected-index="dropdown.selectedIndex.value"
                 :loading="dropdown.loading.value"
+                :sub-mode="dropdown.mentionSubMode.value"
                 @select="dropdown.selectItem"
+                @exit-sub-mode="dropdown.exitSubMode"
+              />
+              <ComposerAttachmentTags
+                :role-prompt="allowRolePrompt ? attachedRolePrompt : null"
+                :flow-prompt="attachedFlowPrompt"
+                :sessions="attachedSessions"
+                :disabled-by-slash="isSlashMode"
+                @remove-role="attachedRolePrompt = null"
+                @remove-flow="attachedFlowPrompt = null"
+                @remove-session="removeSessionTag"
               />
               <ComposerCommentCards
                 :cards="commentCards"

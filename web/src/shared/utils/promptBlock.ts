@@ -1,13 +1,20 @@
-// Role/Flow prompt blocks: the platform convention for the first user message
-// of an agent session. A prompt block is built here when a session starts and
-// parsed here when the conversation renders it. Both sides (Go title
-// derivation and this module) must agree on the exact shape:
+// Role/Flow prompt blocks and referenced session blocks: the platform convention
+// for assembling and rendering user messages with attached prompts and sessions.
+//
+// Assembled shape (when not starting with a slash command):
 //
 //	<Role name="name">
 //	prompt body
 //	</Role>
-//
-// followed by a blank line and the user's own message.
+//	<Flow name="name">
+//	prompt body
+//	</Flow>
+//	---
+//	user input text
+//	---
+//	<referenced_session id="..." title="...">
+//	...
+//	</referenced_session>
 
 export type PromptKind = 'role' | 'flow'
 
@@ -19,6 +26,33 @@ export interface PromptBlock {
   body: string
   // The user's own message after the block.
   rest: string
+}
+
+export interface ReferencedSessionBlock {
+  id: string
+  title: string
+  body: string
+  unavailable?: boolean
+}
+
+export interface ParsedUserMessage {
+  role: PromptBlock | null
+  flow: PromptBlock | null
+  sessions: ReferencedSessionBlock[]
+  rest: string
+}
+
+export interface PromptInputSpec {
+  name: string
+  type: PromptKind
+  content: string
+}
+
+export interface AssembleComposerMessageOptions {
+  role?: PromptInputSpec | null
+  flow?: PromptInputSpec | null
+  userText: string
+  sessionContexts?: string[]
 }
 
 const TAG_BY_KIND: Record<PromptKind, 'Role' | 'Flow'> = {
@@ -35,6 +69,11 @@ const KIND_BY_TAG: Record<string, PromptKind> = {
 // message; only a leading block is recognised.
 const PROMPT_BLOCK_RE = /^\s*<(Role|Flow)\s+name="([^"]*)"\s*>([\s\S]*?)<\/\1>\s*/
 const PROMPT_NAME_BREAKS_RE = /[\r\n\t]/g
+
+const REFERENCED_SESSION_SELF_CLOSING_RE =
+  /<referenced_session\s+id="([^"]*)"\s+title="([^"]*)"(?:\s+unavailable="true")?\s*\/>/g
+const REFERENCED_SESSION_BLOCK_RE =
+  /<referenced_session\s+id="([^"]*)"\s+title="([^"]*)"(?:\s+unavailable="(true|false)")?\s*>([\s\S]*?)<\/referenced_session>/g
 
 function escapePromptName(name: string): string {
   return name
@@ -54,20 +93,72 @@ function decodePromptName(name: string): string {
     .replace(/&amp;/g, '&')
 }
 
+function formatPromptTag(prompt: PromptInputSpec): string {
+  const tag = TAG_BY_KIND[prompt.type] ?? 'Role'
+  const body = prompt.content.trim()
+  return `<${tag} name="${escapePromptName(prompt.name)}">\n${body}\n</${tag}>`
+}
+
+/**
+ * Returns true when the raw user input starts with a slash command (`/...`).
+ * In slash command mode, prompts and referenced sessions are NOT attached.
+ */
+export function isSlashCommandInput(text: string): boolean {
+  return text.trimStart().startsWith('/')
+}
+
 /**
  * Builds the first user message for a session that selected a role or flow
  * prompt. The prompt block comes first; the user's own text follows after one
  * blank line. An empty user text leaves the block alone.
  */
 export function buildPromptMessage(
-  prompt: { name: string; type: PromptKind; content: string },
+  prompt: PromptInputSpec,
   userText: string,
 ): string {
-  const tag = TAG_BY_KIND[prompt.type] ?? 'Role'
-  const body = prompt.content.trim()
-  const block = `<${tag} name="${escapePromptName(prompt.name)}">\n${body}\n</${tag}>`
+  const block = formatPromptTag(prompt)
   const rest = userText.trim()
   return rest === '' ? block : `${block}\n\n${rest}`
+}
+
+/**
+ * Assembles the final user message sent to an Agent:
+ * - If userText starts with `/`, returns userText unchanged (raw pass-through).
+ * - Otherwise puts <Role> and <Flow> first, followed by `---` and userText,
+ *   followed by `---` and `<referenced_session>` context blocks at the end.
+ */
+export function assembleComposerMessage(options: AssembleComposerMessageOptions): string {
+  const rawText = options.userText
+  if (isSlashCommandInput(rawText)) {
+    return rawText
+  }
+
+  const headBlocks: string[] = []
+  if (options.role) {
+    headBlocks.push(formatPromptTag({ ...options.role, type: 'role' }))
+  }
+  if (options.flow) {
+    headBlocks.push(formatPromptTag({ ...options.flow, type: 'flow' }))
+  }
+
+  const trimmedUser = rawText.trim()
+  const sessionContexts = (options.sessionContexts ?? []).map((s) => s.trim()).filter(Boolean)
+
+  const sections: string[] = []
+  if (headBlocks.length > 0) {
+    sections.push(headBlocks.join('\n'))
+  }
+  if (trimmedUser !== '') {
+    sections.push(trimmedUser)
+  }
+
+  let result = sections.join('\n\n')
+  if (sessionContexts.length > 0) {
+    const sessionSection = sessionContexts.join('\n\n')
+    result = result !== '' ? `${result}\n\n---\n\n${sessionSection}` : sessionSection
+  }
+
+  return result
 }
 
 /**
@@ -87,9 +178,86 @@ export function parsePromptMessage(text: string): PromptBlock | null {
   }
 }
 
+/**
+ * Parses leading <Role> / <Flow> blocks and trailing <referenced_session> blocks
+ * from an assembled user message, returning clean metadata and remaining user text.
+ */
+export function parseUserMessageBlocks(text: string): ParsedUserMessage {
+  let remaining = text
+  let role: PromptBlock | null = null
+  let flow: PromptBlock | null = null
+
+  // Consume up to two leading prompt blocks (<Role> and/or <Flow>)
+  for (let i = 0; i < 2; i += 1) {
+    const match = PROMPT_BLOCK_RE.exec(remaining)
+    if (!match) break
+    const kind = KIND_BY_TAG[match[1]]
+    if (!kind) break
+    const block: PromptBlock = {
+      kind,
+      name: decodePromptName(match[2]),
+      body: match[3].trim(),
+      rest: '',
+    }
+    if (kind === 'role' && !role) {
+      role = block
+    } else if (kind === 'flow' && !flow) {
+      flow = block
+    } else {
+      break
+    }
+    remaining = remaining.slice(match[0].length)
+  }
+
+  if (role || flow) {
+    remaining = remaining.replace(/^\s*---\s*/, '')
+  }
+
+  const sessions: ReferencedSessionBlock[] = []
+
+  // Extract <referenced_session ...>...</referenced_session> and self-closing variants
+  remaining = remaining.replace(
+    REFERENCED_SESSION_BLOCK_RE,
+    (_full, id: string, title: string, unavailable: string | undefined, body: string) => {
+      sessions.push({
+        id: decodePromptName(id),
+        title: decodePromptName(title),
+        body: body.trim(),
+        unavailable: unavailable === 'true',
+      })
+      return ''
+    },
+  )
+
+  remaining = remaining.replace(
+    REFERENCED_SESSION_SELF_CLOSING_RE,
+    (_full, id: string, title: string) => {
+      sessions.push({
+        id: decodePromptName(id),
+        title: decodePromptName(title),
+        body: '',
+        unavailable: true,
+      })
+      return ''
+    },
+  )
+
+  if (sessions.length > 0) {
+    // Strip trailing separator and optional legacy heading
+    remaining = remaining.replace(/(?:\s*---\s*(?:\*\*引用会话上下文：\*\*)?\s*)+$/g, '')
+  }
+
+  return {
+    role,
+    flow,
+    sessions,
+    rest: remaining.trim(),
+  }
+}
+
 /** The session-view label for a parsed prompt block. */
-export function promptBlockLabel(block: PromptBlock): string {
-  return `${block.kind === 'role' ? '启用角色' : '启用流程'}：${block.name}`
+export function promptBlockLabel(block: Pick<PromptBlock, 'kind' | 'name'>): string {
+  return `${promptKindLabel(block.kind)} | ${block.name}`
 }
 
 /** The short type label used by prompt pickers. */
