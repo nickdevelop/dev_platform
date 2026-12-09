@@ -5413,6 +5413,9 @@ paths:
                 groupId:
                   type: integer
                   format: int64
+                context:
+                  type: string
+                  description: Optional trimmed conversation context used only for disambiguating the user's draft.
                 messages:
                   type: array
                   items:

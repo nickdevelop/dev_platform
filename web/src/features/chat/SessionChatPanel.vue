@@ -45,6 +45,7 @@ import ContextUsageMeter from './composer/ContextUsageMeter.vue'
 import ComposerImageTray from './composer/ComposerImageTray.vue'
 import ComposerCommentCards from './composer/ComposerCommentCards.vue'
 import PromptPolishButton from './composer/PromptPolishButton.vue'
+import { buildPolishConversationContext } from './composer/polishContext'
 import { buildCodeCommentsMessage } from '../../shared/utils/codeCommentBlock'
 import type { CodeCommentCard } from '../files/types'
 import ImagePreviewModal from './rendering/ImagePreviewModal.vue'
@@ -533,6 +534,9 @@ const historyOlderError = computed(() => sessions.historyOlderError[props.sessio
 // The message column follows its scroller: reaching the bottom resumes
 // following and hides the jump button; scrolling away parks the view. See shared/scrollFollow.
 const logFollow = useBottomFollow(logScroll, logSignature)
+const polishConversationContext = computed(() =>
+  buildPolishConversationContext(activeSession.value?.title, activeMessages.value),
+)
 
 async function loadOlderHistory() {
   const scroller = logScroll.value
@@ -1127,6 +1131,7 @@ async function removeSession() {
                 <div class="composer-actions">
                   <PromptPolishButton
                     :draft-text="messageText"
+                    :conversation-context="polishConversationContext"
                     @confirm="(text) => { messageText = text; textareaRef?.focus() }"
                   />
                   <div class="send-split-group" data-test="send-split-group">

@@ -255,6 +255,7 @@ export interface EphemeralChatMessage {
 export interface EphemeralStreamHandlers {
   onDelta: (text: string) => void
   signal?: AbortSignal
+  context?: string
 }
 
 // streamEphemeralChat runs a stateless streaming completion against an
@@ -264,9 +265,17 @@ export async function streamEphemeralChat(
   messages: EphemeralChatMessage[],
   handlers: EphemeralStreamHandlers,
 ): Promise<void> {
+  const payload: {
+    groupId: number
+    messages: EphemeralChatMessage[]
+    context?: string
+  } = { groupId, messages }
+  if (handlers.context && handlers.context.trim().length > 0) {
+    payload.context = handlers.context.trim()
+  }
   const response = await streamPost(
     '/chats/ephemeral/stream',
-    { groupId, messages },
+    payload,
     handlers.signal,
   )
   const reader = response.body?.getReader()

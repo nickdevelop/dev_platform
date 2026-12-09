@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
-import { MagicStick, Promotion } from '@element-plus/icons-vue'
+import { ArrowDown, MagicStick, Promotion } from '@element-plus/icons-vue'
 import { streamEphemeralChat, type EphemeralChatMessage } from '../../../api/chats'
 import { describeApiError } from '../../../api/client'
 import { useSettingsStore } from '../../../stores/settings'
 
 const props = defineProps<{
   draftText: string
+  conversationContext?: string
 }>()
 
 const emit = defineEmits<{
@@ -20,13 +21,18 @@ const { promptPolish } = storeToRefs(settings)
 const groupId = computed(() => promptPolish.value.groupId || 0)
 const enabled = computed(() => groupId.value > 0)
 const canOpen = computed(() => enabled.value && props.draftText.trim().length > 0)
+const trimmedContext = computed(() => props.conversationContext?.trim() ?? '')
+const hasContext = computed(() => trimmedContext.value.length > 0)
 
 const open = ref(false)
+const menuOpen = ref(false)
 const streaming = ref(false)
 const errorText = ref('')
 const followUpText = ref('')
+const activeContext = ref('')
 const messages = ref<EphemeralChatMessage[]>([])
 const scrollEl = ref<HTMLElement | null>(null)
+const splitGroupEl = ref<HTMLElement | null>(null)
 
 let abortController: AbortController | null = null
 
@@ -70,6 +76,7 @@ async function runStream(requestMessages: EphemeralChatMessage[]) {
   try {
     await streamEphemeralChat(groupId.value, requestMessages, {
       signal: abortController.signal,
+      context: activeContext.value || undefined,
       onDelta: (delta) => {
         messages.value[assistantIndex].text += delta
         scrollToBottom()
@@ -90,13 +97,20 @@ async function runStream(requestMessages: EphemeralChatMessage[]) {
   }
 }
 
-function onOpen() {
+function toggleMenu() {
+  if (!canOpen.value || !hasContext.value) return
+  menuOpen.value = !menuOpen.value
+}
+
+function onOpen(withContext = false) {
+  menuOpen.value = false
   if (!canOpen.value) return
-  if (open.value) {
+  if (open.value && !withContext) {
     onCancel()
     return
   }
   const initialText = props.draftText.trim()
+  activeContext.value = withContext ? trimmedContext.value : ''
   messages.value = [{ role: 'user', text: initialText }]
   followUpText.value = ''
   errorText.value = ''
@@ -124,6 +138,8 @@ function onRetry() {
 function onCancel() {
   stopStream()
   open.value = false
+  menuOpen.value = false
+  activeContext.value = ''
   messages.value = []
   followUpText.value = ''
   errorText.value = ''
@@ -134,6 +150,8 @@ function onConfirm() {
   const result = lastAssistantText.value.trim()
   stopStream()
   open.value = false
+  menuOpen.value = false
+  activeContext.value = ''
   messages.value = []
   followUpText.value = ''
   errorText.value = ''
@@ -148,7 +166,21 @@ function onPopoverKeydown(e: KeyboardEvent) {
   }
 }
 
+function onDocumentClick(e: MouseEvent) {
+  if (!menuOpen.value) return
+  const target = e.target as Node | null
+  if (splitGroupEl.value && target && splitGroupEl.value.contains(target)) {
+    return
+  }
+  menuOpen.value = false
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocumentClick)
+})
+
 onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocumentClick)
   stopStream()
 })
 </script>
@@ -163,17 +195,61 @@ onBeforeUnmount(() => {
     :teleported="true"
   >
     <template #reference>
-      <el-button
-        size="small"
-        class="polish-trigger-btn"
+      <div
+        v-if="hasContext"
+        ref="splitGroupEl"
+        class="polish-split-group"
+        :class="{ 'is-disabled': !canOpen }"
+        data-test="prompt-polish-split-group"
+      >
+        <div class="polish-split-surface">
+          <button
+            type="button"
+            class="polish-split-btn polish-main-btn"
+            :disabled="!canOpen"
+            aria-label="润色提示词"
+            :title="canOpen ? '润色当前输入的提示词' : '请先在输入框中输入内容'"
+            data-test="prompt-polish-btn"
+            @click="onOpen(false)"
+          >
+            <el-icon><MagicStick /></el-icon>
+          </button>
+          <button
+            type="button"
+            class="polish-split-btn polish-dropdown-trigger"
+            :disabled="!canOpen"
+            aria-label="更多润色选项"
+            title="更多润色选项"
+            data-test="prompt-polish-menu-toggle"
+            @click.stop="toggleMenu"
+          >
+            <el-icon><ArrowDown /></el-icon>
+          </button>
+        </div>
+
+        <div v-if="menuOpen" class="polish-dropdown-menu" data-test="prompt-polish-menu">
+          <button
+            type="button"
+            class="polish-menu-item"
+            data-test="prompt-polish-with-context"
+            @click="onOpen(true)"
+          >
+            附带当前会话信息润色
+          </button>
+        </div>
+      </div>
+      <button
+        v-else
+        type="button"
+        class="polish-single-btn"
         :disabled="!canOpen"
         aria-label="润色提示词"
         :title="canOpen ? '润色当前输入的提示词' : '请先在输入框中输入内容'"
         data-test="prompt-polish-btn"
-        @click="onOpen"
+        @click="onOpen(false)"
       >
         <el-icon><MagicStick /></el-icon>
-      </el-button>
+      </button>
     </template>
 
     <div
@@ -182,7 +258,16 @@ onBeforeUnmount(() => {
       @keydown="onPopoverKeydown"
     >
       <div class="polish-head">
-        <span class="polish-head-title">提示词润色</span>
+        <div class="polish-head-left">
+          <span class="polish-head-title">提示词润色</span>
+          <span
+            v-if="activeContext"
+            class="polish-context-badge"
+            data-test="prompt-polish-context-badge"
+          >
+            已参考当前会话
+          </span>
+        </div>
         <span v-if="streaming" class="polish-head-status">生成中…</span>
       </div>
 
@@ -241,11 +326,124 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.polish-trigger-btn {
+.polish-single-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 6px;
+  height: 28px;
+  width: 28px;
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 6px;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-size: var(--text-size-13);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.polish-single-btn:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--color-surface);
+}
+
+.polish-single-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.polish-split-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.polish-split-surface {
+  display: inline-flex;
+  align-items: stretch;
+  height: 28px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 6px;
+  background: var(--color-surface-muted);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.polish-split-group:not(.is-disabled) .polish-split-surface:hover {
+  border-color: var(--color-primary);
+}
+
+.polish-split-group.is-disabled .polish-split-surface {
+  opacity: 0.45;
+}
+
+.polish-split-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.polish-split-btn:hover:not(:disabled) {
+  background: var(--color-surface);
+}
+
+.polish-split-btn:disabled {
+  cursor: not-allowed;
+}
+
+.polish-main-btn {
+  width: 28px;
+  font-size: var(--text-size-13);
+}
+
+.polish-dropdown-trigger {
+  width: 18px;
+  border-left: 1px solid var(--color-border-strong);
+  font-size: var(--text-size-11);
+}
+
+.polish-dropdown-menu {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  right: 0;
+  min-width: 170px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  padding: 4px;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.polish-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-size-12);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.polish-menu-item:hover {
+  background: var(--color-surface-muted);
 }
 
 .polish-popover {
@@ -260,6 +458,21 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--color-border);
+}
+
+.polish-head-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.polish-context-badge {
+  font-size: var(--text-size-11);
+  color: var(--color-primary);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 1px 6px;
 }
 
 .polish-head-title {

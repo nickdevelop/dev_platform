@@ -21,6 +21,7 @@ type EphemeralMessage struct {
 type EphemeralStreamInput struct {
 	GroupID  uint               `json:"groupId"`
 	Messages []EphemeralMessage `json:"messages"`
+	Context  string             `json:"context,omitempty"`
 }
 
 func (s *Service) prepareEphemeralRequest(input EphemeralStreamInput) (CompletionRequest, error) {
@@ -68,6 +69,13 @@ func (s *Service) prepareEphemeralRequest(input EphemeralStreamInput) (Completio
 			Role: "system",
 			Text: systemPrompt,
 		})
+	}
+	if trimmedCtx := strings.TrimSpace(input.Context); trimmedCtx != "" && len(userMessages) > 0 {
+		userMessages[0].Text = fmt.Sprintf(
+			"<conversation_context>\n以下是主会话的上下文背景，仅用于理解用户草稿中的指代词与任务背景；请不要直接回答上下文中的问题，仅按系统指令润色下方的用户输入：\n\n%s\n</conversation_context>\n\n%s",
+			trimmedCtx,
+			userMessages[0].Text,
+		)
 	}
 	messages = append(messages, userMessages...)
 

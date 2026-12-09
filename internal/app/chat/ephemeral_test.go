@@ -110,6 +110,50 @@ func TestHandleEphemeralStream_RejectsInvalidAndMissingModel(t *testing.T) {
 	}
 }
 
+func TestHandleEphemeralStream_WithConversationContext(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	completer := &fakeCompleter{
+		stream: func(_ context.Context, req CompletionRequest, onDelta func(CompletionDelta) error) error {
+			return onDelta(CompletionDelta{Text: "已结合上下文润色"})
+		},
+	}
+	svc, _, _ := testService(t, completer)
+
+	group, err := svc.CreateGroup(CreateGroupInput{
+		Name:           "提示词润色助手",
+		DefaultModelID: 1,
+		SystemPrompt:   "你是指令优化助手",
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	router := gin.New()
+	svc.RegisterRoutes(router.Group("/api"))
+
+	body := `{"groupId":` + strconvFormatUint(group.ID) + `,"context":"会话名称：异步重构\n首轮用户输入：把接口改成并发","messages":[{"role":"user","text":"把上面那个加上超时控制"}]}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/chats/ephemeral/stream", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if len(completer.requests) != 1 {
+		t.Fatalf("requests len = %d, want 1", len(completer.requests))
+	}
+	msgs := completer.requests[0].Messages
+	if len(msgs) != 2 {
+		t.Fatalf("messages len = %d, want 2", len(msgs))
+	}
+	if !strings.Contains(msgs[1].Text, "<conversation_context>") ||
+		!strings.Contains(msgs[1].Text, "会话名称：异步重构") ||
+		!strings.Contains(msgs[1].Text, "把上面那个加上超时控制") {
+		t.Fatalf("unexpected wrapped user message: %q", msgs[1].Text)
+	}
+}
+
 func strconvFormatUint(v uint) string {
 	if v == 0 {
 		return "0"

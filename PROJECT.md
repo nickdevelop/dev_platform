@@ -576,8 +576,9 @@ web/src/
 ### 9. 提示词润色辅助流（Prompt Polish Flow）
 
 - **全局配置**：在「设置 → 外观 → 快捷助手」下方通过 `GET/PUT /api/settings/prompt-polish` 选择唯一全局 AI 助手（`groupId`），未配置（`groupId=0`）时会话输入框上方不渲染润色按钮。
-- **前端交互**：`PromptPolishButton.vue` 以纯图标按钮挂载于 `NewSessionPanel.vue` 与 `SessionChatPanel.vue` 输入区域底部动作栏的发送按钮左侧（输入框为空时禁用）。点击后以 `el-popover` 紧凑悬浮卡片形式在按钮上方展开并自动发起首轮润色；支持底部微调追问、`Esc`/取消销毁，点击「确定」后将最后一轮助手回复覆盖回主输入框。
-- **无状态流式接口**：前端经 `api/client.ts` 的 `streamPost` 调用 `POST /api/chats/ephemeral/stream`，后端 `chat.Service.StreamEphemeral` 读取所选助手的默认模型与系统提示词并直接流式返回，不落库且不污染快捷助手历史。
+- **前端交互**：`PromptPolishButton.vue` 以纯图标按钮挂载于 `NewSessionPanel.vue` 与 `SessionChatPanel.vue` 输入区域底部动作栏的发送按钮左侧（输入框为空时禁用）。当已有会话存在历史消息时升级为分割下拉按钮：主按钮直接润色（不带上下文），下拉菜单提供「附带当前会话信息润色」。点击后以 `el-popover` 紧凑悬浮卡片形式在按钮上方展开并自动发起首轮润色；支持底部微调追问、`Esc`/取消销毁，点击「确定」后将最后一轮助手回复覆盖回主输入框。
+- **会话上下文提取与裁剪**：`polishContext.ts` 提取「会话名称 + 首轮用户输入 + 最后一轮用户输入（单轮去重） + 最后一轮助手回复」，自动折叠超过 10 行的代码块并在超长（> 800 字）时保留首尾各 400 字摘要。
+- **无状态流式接口**：前端经 `api/client.ts` 的 `streamPost` 调用 `POST /api/chats/ephemeral/stream`（支持可选 `context` 字段，后端自动包裹 `<conversation_context>` 隔离块），后端 `chat.Service.StreamEphemeral` 读取所选助手的默认模型与系统提示词并直接流式返回，不落库且不污染快捷助手历史。
 
 ---
 
