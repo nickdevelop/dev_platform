@@ -141,7 +141,7 @@
 ```bash
 cd web && npm run typecheck   # vue-tsc，校验全部 <el-*> 模板与组件类型
 cd web && npx vitest run      # 单测 + 全部源码级边界守卫
-cd web && npm run build       # 产物体积基线（入口 JS ~614 kB / CSS ~129 kB gzip）
+cd web && npm run build       # 产物体积基线（入口 JS ~629 kB / CSS ~128 kB gzip）
 ```
 
 | 守卫测试 | 拦截与保障范围 |
@@ -409,6 +409,7 @@ cd web && npm run build       # 产物体积基线（入口 JS ~614 kB / CSS ~12
 3. **跨层一致性**：页头、侧栏、弹层（项目设置/项目管理/快速搜索 `QuickFileSearchDialog`）与 `ContextMenu` 仍必须遵守 §1 整体规范与 §3 组件规范，不得引入第二套按钮或阴影样式。
 4. **右侧工作区面板（`WorkspaceDockPanel` + `WorkspaceFileTreePanel` + `FileSidebar`）已对齐 v3**：`WorkbenchTabStrip` 条高与文件树/`FileSidebar` 头部统一 **`36px`（4px 栅格）**、Tab 圆角与关闭钮一律 `var(--radius)`、`gap` 归 4px 档位；`外部 / 跨工作区 / Diff` 标记全部走 **`el-tag` 单一 chip 档位（16px 含 1px 描边 / `0 4px`）**，页面不再自绘 `border-radius: 2px` 与 `padding: 1px 4px`；未保存脏点复用 `list-page.css` 的 `.status-dot-sm--warning`；「暂无选中的项目或工作区」与「当前目录非 Git 仓库」空态统一走 `ListEmptyState.vue`；拖拽热区 `5px → 4px` 且 hover 高亮收敛至语义 `--color-accent-soft`（不再用 `--color-primary-soft`）；`FileSidebar` 已清除全部 `dark:` 工具类与 `text-slate-* / text-sky-* / text-amber-*` 彩虹色相，改走 `text-platform-text / -text-muted / -info / -warning` 语义 token，并将 `h-[22px] / w-5 h-5 / p-2.5 / rounded-lg / shadow-xs` 归入 `h-6 / w-6 / p-2 / rounded / 0 阴影`。
 5. **「项目列表与显示设置」弹窗（Type 03 只读/工具型）**：宽度由越界的 `820px` 归入 **`720px` 三档**，自绘 `<ul>/<li>` 表格换为 `el-table`（`show-overflow-tooltip` 兜住长名与长路径），计数标记走 `el-tag`、空态走 `ListEmptyState`；**滚动契约**：`.el-dialog__body` 为唯一滚动容器（`flex: 1` + `overflow-y: auto` + `max-height: calc(100vh - 48px)`），内部块**禁止**再叠加 `display: flex` + `max-height` —— 一旦与带 `overflow: hidden` 的 flex 子卡并存，子卡自动最小尺寸会解析为 `0` 并被压缩到上限，导致 `overflow: hidden` 静默裁切后续行且父容器 `scrollHeight == clientHeight` 不产生滚动条（历史缺陷：30 个项目仅 12 项可达）。
+6. **输入区收敛为单一组件（`ChatComposerFrame.vue`）**：会话面板 / 新建会话 / 纯聊天与快捷助手四处此前各自实现的输入外壳、拖拽改高与发送快捷键菜单已全部收敛，页面侧只保留插槽内容。文本域高度是**两态状态机**（`useComposerAutosize`）：默认在 `minLines~maxLines` 之间跟随内容（会话面板 `3~10`、新建会话 `5~10`、快捷助手 `2~6`），顶部手柄一旦拖拽即转手动态并解除上限，**双击手柄恢复自适应**；行高在元素就绪后实测（外观层缩放根字号时「N 行」不失真），容器宽度变化由 `ResizeObserver` 重测（侧边栏拖宽会改变换行数），KeepAlive detach 态 `clientHeight === 0` 时跳过写入以免输入框被压扁。选择器契约：textarea 的 `id`（`#message-text` / `#first-message`）与 `data-test`（`composer-resizer` / `composer-send-btn` / `send-shortcut-toggle`）保持不变，跨界面同构。
 
 ---
 
@@ -479,6 +480,7 @@ cd web && npm run build       # 产物体积基线（入口 JS ~614 kB / CSS ~12
 | `el-switch` | 布尔启用/停用（行内表列、`.inset-switch-row`、`.entity-switch-list`） | 与服务端切换绑定时配合防抖/loading 或乐观反馈 | 库标准紧凑比例（约 30×16px 视觉档） |
 | `el-checkbox-group` / `McpServerChecklist` | 多选勾选（团队成员编制 / MCP 服务勾选） | 团队成员用 `el-checkbox` 卡片网格勾选并回显主面板；MCP 开关清单复用 `McpServerChecklist.vue` | 随栅格列宽自适应 |
 | `CronBuilder.vue` / `.entity-swatches` / `el-date-picker` | Cron 调度 / 6 色标识点 / 日期时间 | Cron 统一复用 `CronBuilder`；6 色标识点走 `.entity-swatches`；日期时间直接用 `el-date-picker / el-time-picker` | 表单栅格内 `w-full`、高 `28px` |
+| **`ChatComposerFrame.vue`** | **对话输入区唯一外壳（Type 06）**：会话面板、新建会话、纯聊天与快捷助手共用，禁止再在任何界面自绘 `.composer-box` / 手搭发送按钮 | 内部拥有：边框外壳与聚焦态、弹性文本域（`useComposerAutosize` 状态机：自适应 ↔ 拖拽手动态，双击手柄复位）、顶部拖拽手柄、发送/停止主按钮与提交快捷键菜单（含点击外部关闭）。业务侧经插槽注入：`#overlay`（`@` / 斜杠补全浮层，经 `@ready` 取 textarea）、`#tags`（提示词与引用会话胶囊、代码批注卡）、`#attachments`（图片托盘）、`#bar-left` / `#bar-right`（附件按钮、模型选择、上下文量规、润色按钮）。快捷键状态仍由调用方 `useComposerKeyboard` 持有并作为 props 传入（占位文案要读它） | 文本域 `14px / 1.5`；**弹性高度按行换算**：会话面板与纯聊天 `3~10` 行、新建会话 `5~10` 行、快捷助手 `compact` `2~6` 行，上下限由 CSS `min/max-height` 夹住（= `实测行高 × 行数`），超限内部滚动；拖拽手动态解除上限，绝对边界 `36~600px`；控件与按钮 `28px` / `var(--radius)` |
 
 ## 3.5 数据表格、工具条、分页与空态/骨架组件
 

@@ -151,7 +151,7 @@ describe('NewSessionPanel', () => {
       .map((element) => element.className)
     expect(groups[0]).toContain('project-selector-group')
     expect(groups[1]).toContain('agent-selector-group')
-    expect(groups[2]).toContain('composer-box')
+    expect(groups[2]).toContain('composer-frame')
     expect(wrapper.find('[data-test="prompt-select"]').exists()).toBe(false)
     expect(form.find('.agent-selector-group [data-test="agent-switch"]').exists()).toBe(true)
     // The agent switch is not part of the composer toolbar any more.
@@ -168,7 +168,7 @@ describe('NewSessionPanel', () => {
     expect(wrapper.find('.composer-hint').exists()).toBe(false)
 
     await wrapper.find('[data-test="send-shortcut-toggle"]').trigger('click')
-    await wrapper.find('[data-test="send-shortcut-ctrl-enter"]').trigger('click')
+    await wrapper.find('[data-test="shortcut-ctrl-enter"]').trigger('click')
     await flushPromises()
     expect(placeholder()).toContain('Ctrl+Enter 发送')
     expect(placeholder()).toContain('Enter 换行')
@@ -212,7 +212,7 @@ describe('NewSessionPanel', () => {
     const { wrapper } = setup()
     await flushPromises()
 
-    expect(wrapper.find('button.create').text()).toBe('发送')
+    expect(wrapper.find('[data-test="composer-send-btn"]').text()).toBe('发送')
   })
 
   it('sends the first message and model with the create request', async () => {
@@ -304,7 +304,7 @@ describe('NewSessionPanel', () => {
     await wrapper.find('#first-message').setValue('帮我检查构建失败')
     await flushPromises()
 
-    expect(wrapper.find('button.create').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-test="composer-send-btn"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('[data-test="model-required-hint"]').exists()).toBe(true)
 
     await wrapper.find('form.create-session').trigger('submit')
@@ -323,7 +323,7 @@ describe('NewSessionPanel', () => {
 
     await backendButton(wrapper, 'opencode-v2').trigger('click')
     await flushPromises()
-    expect(wrapper.find('button.create').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-test="composer-send-btn"]').attributes('disabled')).toBeUndefined()
   })
 
   it('shows an error and does not report success when creation fails', async () => {
@@ -558,7 +558,7 @@ describe('NewSessionPanel', () => {
 
     // Even without user input, hasContent is true because prompt tag is attached
     expect(wrapper.find('[data-test="attachment-tag-flow"]').text()).toContain('流程|系统自检')
-    expect(wrapper.find('button.create').text()).toBe('发送')
+    expect(wrapper.find('[data-test="composer-send-btn"]').text()).toBe('发送')
 
     await wrapper.find('form.create-session').trigger('submit')
     await flushPromises()

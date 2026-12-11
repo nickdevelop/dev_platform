@@ -44,6 +44,7 @@ import { PromptMentionSource } from './dropdown/sources/PromptMentionSource'
 import { SessionMentionSource } from './dropdown/sources/SessionMentionSource'
 import { fetchReferencedSessionContexts, resolveSessionMentions } from './sessionMentionResolver'
 import ComposerImageTray from './ComposerImageTray.vue'
+import ChatComposerFrame from './ChatComposerFrame.vue'
 import ComposerCommentCards from './ComposerCommentCards.vue'
 import PromptPolishButton from './PromptPolishButton.vue'
 import { useActivityPane } from '../pane/useActivityPane'
@@ -160,10 +161,12 @@ const {
   sendShortcut,
   sendMenuOpen,
   sendShortcutHint,
-  toggleSendMenu,
   setShortcut: chooseSendShortcut,
-  handleKeydown: onComposerKeydown,
 } = useComposerKeyboard(() => void createSession())
+
+function onSendMenuOpenChange(open: boolean) {
+  sendMenuOpen.value = open
+}
 
 const composerHint = computed(
   () => `输入 / 使用命令，@ 引用文件或会话 · ${sendShortcutHint.value}`,
@@ -375,7 +378,6 @@ const modelOk = ref(false)
 const modelFailed = ref(false)
 const modelIntersectionEmpty = ref(false)
 const creating = ref(false)
-const composerBox = ref<HTMLElement | null>(null)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const toolNotice = ref('')
 
@@ -638,8 +640,13 @@ function onCompositionEnd() {
   }
 }
 
-function onTextareaKeydown(event: KeyboardEvent) {
-  onComposerKeydown(event, dropdown.onKeydown(event))
+function interceptComposerKeydown(event: KeyboardEvent) {
+  // 交给 frame 的 interceptKeydown：补全浮层优先取用方向键 / Enter / Esc。
+  return dropdown.onKeydown(event)
+}
+
+function onComposerReady(element: HTMLTextAreaElement) {
+  textareaRef.value = element
 }
 
 // Image and file attachment support
@@ -1055,151 +1062,109 @@ async function createSession() {
           </template>
         </div>
 
-        <div
-          ref="composerBox"
-          class="composer-box"
-          @dragover.prevent="onDragOver"
-          @drop.prevent="onDrop"
+        <ChatComposerFrame
+          v-model="messageText"
+          input-id="first-message"
+          label="会话描述"
+          :placeholder="textareaPlaceholder"
+          :min-lines="5"
+          :max-lines="10"
+          :can-send="canCreate"
+          :send-label="creating ? '创建中…' : '发送'"
+          :send-title="canCreate
+            ? (sendShortcut === 'enter' ? '发送 (Enter)' : '发送 (Ctrl+Enter)')
+            : '请先选择项目与 Agent 并输入内容'"
+          :send-shortcut="sendShortcut"
+          :send-menu-open="sendMenuOpen"
+          :intercept-keydown="interceptComposerKeydown"
+          @update:send-menu-open="onSendMenuOpenChange"
+          @set-shortcut="chooseSendShortcut"
+          @submit="createSession"
+          @input="onTextareaInput"
+          @compositionstart="dropdown.onCompositionStart"
+          @compositionend="onCompositionEnd"
+          @paste="onPaste"
+          @dragover="onDragOver"
+          @drop="onDrop"
+          @ready="onComposerReady"
         >
-          <ComposerDropdown
-            v-if="dropdown.isOpen.value"
-            :items="dropdown.items.value"
-            :selected-index="dropdown.selectedIndex.value"
-            :loading="dropdown.loading.value"
-            :sub-mode="dropdown.mentionSubMode.value"
-            @select="dropdown.selectItem"
-            @exit-sub-mode="dropdown.exitSubMode"
-          />
-          <ComposerAttachmentTags
-            :role-prompt="attachedRolePrompt"
-            :flow-prompt="attachedFlowPrompt"
-            :sessions="attachedSessions"
-            :disabled-by-slash="isSlashMode"
-            @remove-role="removeRoleTag"
-            @remove-flow="removeFlowTag"
-            @remove-session="removeSessionTag"
-          />
-          <ComposerCommentCards
-            :cards="commentCards"
-            @remove="onRemoveCodeComment"
-            @locate="onLocateCodeComment"
-          />
-          <label class="composer-label" for="first-message">会话描述</label>
-          <textarea
-            id="first-message"
-            ref="textareaRef"
-            v-model="messageText"
-            rows="5"
-            :placeholder="textareaPlaceholder"
-            @input="onTextareaInput"
-            @keydown="onTextareaKeydown"
-            @paste="onPaste"
-            @compositionstart="dropdown.onCompositionStart"
-            @compositionend="onCompositionEnd"
-          ></textarea>
-          <ComposerImageTray
-            :images="attachedImages"
-            @remove="removeImage"
-            @preview="openImagePreview"
-          />
-          <div class="composer-bar">
-            <div class="composer-tools">
-              <button
-                type="button"
-                class="composer-tool-btn composer-plus-btn"
-                title="添加图片或文件"
-                aria-label="添加图片或文件"
-                data-test="attach-image-btn"
-                @click="triggerFileInput"
-              >
-                +
-              </button>
-              <input
-                ref="fileInputRef"
-                type="file"
-                multiple
-                style="display: none;"
-                data-test="file-input"
-                @change="onFileInput"
-              />
-              <ModelSelect
-                v-if="sessionMode === 'agent' && selectedCapabilities?.modelSelection && selectedBackend !== ''"
-                v-model="selectedModel"
-                :key="selectedBackend"
-                :backend="selectedBackend"
-                :model-selection="true"
-                :live-models="prewarmModels"
-                :prewarm-loading="prewarmLoading"
-                @status="modelOk = $event"
-                @failed="modelFailed = $event"
-                @intersection-empty="modelIntersectionEmpty = $event"
-              />
-            </div>
+          <template #overlay>
+            <ComposerDropdown
+              v-if="dropdown.isOpen.value"
+              :items="dropdown.items.value"
+              :selected-index="dropdown.selectedIndex.value"
+              :loading="dropdown.loading.value"
+              :sub-mode="dropdown.mentionSubMode.value"
+              @select="dropdown.selectItem"
+              @exit-sub-mode="dropdown.exitSubMode"
+            />
+          </template>
 
-            <div class="composer-actions">
-              <PromptPolishButton
-                :draft-text="messageText"
-                @confirm="(text) => { messageText = text; textareaRef?.focus() }"
-              />
-              <div class="send-split-group" data-test="send-split-group">
-                <button
-                  type="submit"
-                  class="composer-action send-main-btn send-button create"
-                  :disabled="!canCreate"
-                  :title="canCreate ? (sendShortcut === 'enter' ? '发送 (Enter)' : '发送 (Ctrl+Enter)') : '请先选择项目与 Agent 并输入内容'"
-                  data-test="composer-send-btn"
-                >
-                  {{ creating ? '创建中…' : '发送' }}
-                </button>
-                <button
-                  type="button"
-                  class="send-dropdown-trigger send-trigger"
-                  :class="{ 'is-open': sendMenuOpen }"
-                  data-test="send-shortcut-toggle"
-                  aria-label="选择发送快捷键"
-                  title="选择发送快捷键"
-                  @click.stop="toggleSendMenu"
-                >
-                  <svg class="dropdown-arrow" viewBox="0 0 24 24" width="10" height="10" fill="currentColor">
-                    <path d="M7 10l5 5 5-5z" />
-                  </svg>
-                </button>
-                <div v-if="sendMenuOpen" class="send-dropdown-menu" data-test="send-shortcut-menu">
-                  <button
-                    type="button"
-                    class="send-menu-item"
-                    :class="{ active: sendShortcut === 'enter' }"
-                    data-test="send-shortcut-enter"
-                    @click="chooseSendShortcut('enter')"
-                  >
-                    <span class="menu-check">
-                      <svg v-if="sendShortcut === 'enter'" viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="3 8.5 6.5 12 13 4.5" />
-                      </svg>
-                    </span>
-                    <span class="menu-label">按 Enter 发送</span>
-                    <span class="menu-hint">Shift+Enter 换行</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="send-menu-item"
-                    :class="{ active: sendShortcut === 'ctrl-enter' }"
-                    data-test="send-shortcut-ctrl-enter"
-                    @click="chooseSendShortcut('ctrl-enter')"
-                  >
-                    <span class="menu-check">
-                      <svg v-if="sendShortcut === 'ctrl-enter'" viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="3 8.5 6.5 12 13 4.5" />
-                      </svg>
-                    </span>
-                    <span class="menu-label">按 Ctrl+Enter 发送</span>
-                    <span class="menu-hint">Enter 换行</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+          <template #tags>
+            <ComposerAttachmentTags
+              :role-prompt="attachedRolePrompt"
+              :flow-prompt="attachedFlowPrompt"
+              :sessions="attachedSessions"
+              :disabled-by-slash="isSlashMode"
+              @remove-role="removeRoleTag"
+              @remove-flow="removeFlowTag"
+              @remove-session="removeSessionTag"
+            />
+            <ComposerCommentCards
+              :cards="commentCards"
+              @remove="onRemoveCodeComment"
+              @locate="onLocateCodeComment"
+            />
+          </template>
+
+          <template #attachments>
+            <ComposerImageTray
+              :images="attachedImages"
+              @remove="removeImage"
+              @preview="openImagePreview"
+            />
+          </template>
+
+          <template #bar-left>
+            <button
+              type="button"
+              class="composer-tool-btn composer-plus-btn"
+              title="添加图片或文件"
+              aria-label="添加图片或文件"
+              data-test="attach-image-btn"
+              @click="triggerFileInput"
+            >
+              +
+            </button>
+            <input
+              ref="fileInputRef"
+              type="file"
+              multiple
+              style="display: none;"
+              data-test="file-input"
+              @change="onFileInput"
+            />
+            <ModelSelect
+              v-if="sessionMode === 'agent' && selectedCapabilities?.modelSelection && selectedBackend !== ''"
+              v-model="selectedModel"
+              :key="selectedBackend"
+              :backend="selectedBackend"
+              :model-selection="true"
+              :live-models="prewarmModels"
+              :prewarm-loading="prewarmLoading"
+              @status="modelOk = $event"
+              @failed="modelFailed = $event"
+              @intersection-empty="modelIntersectionEmpty = $event"
+            />
+          </template>
+
+          <template #bar-right>
+            <PromptPolishButton
+              :draft-text="messageText"
+              @confirm="(text) => { messageText = text; textareaRef?.focus() }"
+            />
+          </template>
+        </ChatComposerFrame>
         <p v-if="toolNotice" class="notice-bar" role="status">{{ toolNotice }}</p>
         <p v-if="hasContent && !firstMessageReady" class="hint" data-test="model-required-hint">
           模型列表尚未就绪，暂时无法发送首条消息。
@@ -1395,67 +1360,6 @@ async function createSession() {
   color: var(--color-text-muted);
 }
 
-/* Desktop-style composer: one rounded box holds the input and its toolbar,
-   like the opencode new-session view and the conversation composer. */
-.composer-box {
-  position: relative;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 4px;
-  background: var(--color-surface);
-  display: flex;
-  flex-direction: column;
-  transition: border-color 0.15s ease-out;
-}
-
-.composer-box:focus-within {
-  border-color: var(--color-primary);
-}
-
-.composer-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.composer-box textarea {
-  border: none;
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-  font-size: 0.95rem;
-  line-height: 1.5;
-  padding: 0.75rem 0.85rem 0.35rem;
-  resize: vertical;
-  min-height: 5.5rem;
-  outline: none;
-}
-
-.composer-box textarea::placeholder {
-  color: var(--color-text-muted);
-}
-
-.composer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.4rem 0.6rem 0.5rem;
-  border-top: 1px solid var(--color-border);
-}
-
-.composer-tools {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  flex-wrap: wrap;
-}
-
 .composer-tool-btn {
   display: inline-flex;
   align-items: center;
@@ -1464,7 +1368,7 @@ async function createSession() {
   width: 28px;
   padding: 0;
   border: 1px solid var(--color-border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--color-surface-muted);
   color: var(--color-text);
   font-size: 0.88rem;
@@ -1481,134 +1385,6 @@ async function createSession() {
   font-size: 1.15rem;
   font-weight: 500;
   line-height: 1;
-}
-
-.composer-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-shrink: 0;
-}
-
-.send-split-group {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-
-.send-split-group .send-main-btn {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-  border-right: none;
-}
-
-.composer-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 28px;
-  min-width: 3.2rem;
-  padding: 0 0.75rem;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 6px;
-  background: var(--color-surface);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.82rem;
-  font-weight: 500;
-  transition: all 0.15s ease;
-}
-
-.composer-action.send-button {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-surface);
-}
-
-.composer-action.send-button:disabled {
-  background: var(--color-info-border);
-  border-color: var(--color-info-border);
-  cursor: default;
-}
-
-.send-dropdown-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 28px;
-  width: 20px;
-  padding: 0;
-  border: 1px solid var(--color-border-strong);
-  border-top-right-radius: 6px;
-  border-bottom-right-radius: 6px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.send-dropdown-trigger.send-trigger {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-surface);
-  border-left: 1px solid rgba(255, 255, 255, 0.3);
-}
-
-.send-dropdown-menu {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  right: 0;
-  min-width: 175px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 4px;
-  padding: 4px;
-  z-index: 100;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-}
-
-.send-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 6px 8px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-  font-size: 0.82rem;
-  cursor: pointer;
-  text-align: left;
-  transition: background 0.15s ease;
-}
-
-.send-menu-item:hover {
-  background: var(--color-surface-muted);
-}
-
-.send-menu-item.active {
-  font-weight: 600;
-  color: var(--color-primary);
-}
-
-.menu-check {
-  width: 12px;
-  display: inline-block;
-  color: var(--color-primary);
-  font-size: 0.85rem;
-}
-
-.menu-label {
-  font-size: 0.82rem;
-}
-
-.menu-hint {
-  font-size: var(--text-size-meta);
-  color: var(--color-text-muted);
-  margin-left: auto;
 }
 
 .hint {
