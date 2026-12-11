@@ -759,16 +759,19 @@ describe('NewSessionPanel', () => {
     await flushPromises()
 
     expect(selectedValue(wrapper, 'project-select')).toBeNull()
-    expect(wrapper.find('[data-test="project-required-hint"]').exists()).toBe(true)
+    // 空态不写常驻解说文案：placeholder 已表达未选，缺项只靠发送按钮的 title 说明
+    const sendBtn = wrapper.find('[data-test="composer-send-btn"]')
+    expect(sendBtn.attributes('disabled')).toBeDefined()
+    expect(sendBtn.attributes('title')).toBe('请先选择关联的项目')
     await wrapper.find('form.create-session').trigger('submit')
     await flushPromises()
     expect(createSpy).not.toHaveBeenCalled()
     expect(wrapper.find('.notice-bar').text()).toBe('请先选择关联的项目')
 
-    // 选中项目后提示消失，创建落到用户选的那个项目
+    // 选中项目后创建落到用户选的那个项目
     await pickOption(wrapper, 'project-select', 2)
     await flushPromises()
-    expect(wrapper.find('[data-test="project-required-hint"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="composer-send-btn"]').attributes('disabled')).toBeUndefined()
     await wrapper.find('form.create-session').trigger('submit')
     await flushPromises()
     expect(createSpy).toHaveBeenCalledTimes(1)
@@ -789,7 +792,9 @@ describe('NewSessionPanel', () => {
     await flushPromises()
 
     expect(selectedValue(wrapper, 'group-select')).toBeNull()
-    expect(wrapper.find('[data-test="group-required-hint"]').exists()).toBe(true)
+    const sendBtn = wrapper.find('[data-test="composer-send-btn"]')
+    expect(sendBtn.attributes('disabled')).toBeDefined()
+    expect(sendBtn.attributes('title')).toBe('请先选择协同团队')
   })
 
   it('clears draft after session is successfully created', async () => {

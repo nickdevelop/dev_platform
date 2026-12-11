@@ -983,13 +983,6 @@ async function createSession() {
             :options="projectOptions"
           />
           <div
-            v-if="selectedProjectId === null && (projectsStore.projects ?? []).length > 0"
-            class="hint field-hint"
-            data-test="project-required-hint"
-          >
-            不自动关联项目，请先选择
-          </div>
-          <div
             v-if="Array.isArray(projectsStore.projects) && projectsStore.projects.length === 0"
             class="no-projects-hint"
             data-test="no-projects-hint"
@@ -1046,13 +1039,6 @@ async function createSession() {
                 no-data-text="没有匹配的协同团队"
                 :options="groupOptions"
               />
-              <div
-                v-if="selectedGroupId === null && (groupsStore.groups ?? []).length > 0"
-                class="hint field-hint"
-                data-test="group-required-hint"
-              >
-                不自动选定团队
-              </div>
               <div v-if="(groupsStore.groups ?? []).length === 0 && !groupsStore.loading" class="text-xs text-[var(--color-text-muted)] mt-1">
                 暂无协同团队，可前往 <RouterLink class="text-accent underline" to="/groups">团队中心</RouterLink> 创建。
               </div>
@@ -1397,12 +1383,6 @@ async function createSession() {
   margin: 0;
   font-size: 0.8rem;
   color: var(--color-text-muted);
-}
-
-/* 行内提示：跟 label / 下拉同排占右端，不得撑高项目行。 */
-.field-hint {
-  margin-left: 0.25rem;
-  white-space: nowrap;
 }
 
 .notice-bar {

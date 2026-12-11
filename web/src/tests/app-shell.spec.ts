@@ -863,7 +863,7 @@ describe('quick assistant launcher visibility', () => {
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/projects/1/sessions/new')
     expect(selectedValue(wrapper, 'project-select')).toBe(1)
-    expect(wrapper.find('[data-test="project-required-hint"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="composer-send-btn"]').attributes('title')).not.toBe('请先选择关联的项目')
   }, 15000)
 
   it('opens a blank new-session form from the blank entry with no project selected', async () => {
@@ -871,6 +871,6 @@ describe('quick assistant launcher visibility', () => {
 
     await flushPromises()
     expect(selectedValue(wrapper, 'project-select')).toBeNull()
-    expect(wrapper.find('[data-test="project-required-hint"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="composer-send-btn"]').attributes('disabled')).toBeDefined()
   }, 15000)
 })
