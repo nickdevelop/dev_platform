@@ -836,16 +836,17 @@ describe('quick assistant launcher visibility', () => {
     expect(rightDock.attributes('style')).toContain('700px')
   })
 
-  it('opens new-session page on Ctrl+N in project mode and ignores it outside project mode', async () => {
+  it('opens the blank new-session form on Ctrl+N and ignores it outside project mode', async () => {
     const { router } = await setup('/projects/1', {
       FileSidebar: true,
       FileViewer: true,
       QuickFileSearchDialog: true,
     })
 
+    // 新建会话不替用户挑项目：即使当前地址指向项目 1，Ctrl+N 也开空白表单
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true }))
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/projects/1/sessions/new')
+    expect(router.currentRoute.value.fullPath).toBe('/sessions/new')
 
     // Outside project mode (e.g. settings), Ctrl+N does not navigate to new-session
     await router.push('/settings/appearance')
@@ -853,5 +854,23 @@ describe('quick assistant launcher visibility', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true }))
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/settings/appearance')
+  }, 15000)
+
+  it('carries the project into the new-session form when the route names one', async () => {
+    // 项目行的「新建会话」就是往这条路由上推，所以路由就是需求②的契约点
+    const { wrapper, router } = await setup('/projects/1/sessions/new')
+
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/projects/1/sessions/new')
+    expect(selectedValue(wrapper, 'project-select')).toBe(1)
+    expect(wrapper.find('[data-test="project-required-hint"]').exists()).toBe(false)
+  }, 15000)
+
+  it('opens a blank new-session form from the blank entry with no project selected', async () => {
+    const { wrapper } = await setup('/sessions/new')
+
+    await flushPromises()
+    expect(selectedValue(wrapper, 'project-select')).toBeNull()
+    expect(wrapper.find('[data-test="project-required-hint"]').exists()).toBe(true)
   }, 15000)
 })

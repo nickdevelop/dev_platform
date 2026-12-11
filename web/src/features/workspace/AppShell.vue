@@ -487,10 +487,12 @@ function syncWorkspaceScope() {
     const known = sessions.sessionById(sessionId.value)
     workspaceDock.setSessionScope(projectId.value, known?.worktreeId ?? 0, sessionId.value)
   } else if (newSessionRoute.value) {
-    const pId = projectId.value ?? drafts.newSessionDraft.projectId
-    const wtId = drafts.newSessionDraft.worktreeId ?? 0
-    if (pId) {
-      workspaceDock.setSessionScope(pId, wtId)
+    // 只按路由说的项目切工作区作用域：空白新建会话入口（Tab 栏「+」/ Ctrl+N / 直达 URL）
+    // 不再把右侧面板拖到「上次草稿的项目」上——那与表单本身不一致，正是选错项目的观感。
+    // 新建会话 Tab 的恢复不依赖这里：它自己会拼出带 projectId 的路由。
+    if (projectId.value !== null) {
+      const scoped = drafts.getNewSessionDraft(projectId.value)
+      workspaceDock.setSessionScope(projectId.value, scoped.worktreeId ?? 0)
     }
   }
 }
@@ -724,13 +726,10 @@ function openNewSession(id: number) {
 }
 
 function onNewTab() {
-  if (projectId.value !== null) {
-    openNewSession(projectId.value)
-  } else if (projects.projects.length > 0) {
-    openNewSession(projects.projects[0].id)
-  } else {
-    void router.push({ name: 'session-new-global' })
-  }
+  // 新建会话不替用户挑项目：Tab 栏「+」与 Ctrl+N 一律开空白表单，关联项目
+  // 要么由项目行的「新建会话」带入，要么在表单里自己选（过去的 projects[0] 回落
+  // 是把会话建到错的项目上的主要源头）。
+  void router.push({ name: 'session-new-global' })
 }
 
 function openManage(kind: DialogKind) {

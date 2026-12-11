@@ -691,7 +691,7 @@ describe('NewSessionPanel', () => {
     expect(draftsStore.getNewSessionDraft(1).attachedRolePrompt?.id).toBe(10)
   })
 
-  it('preserves user input and selected project across remounts via draftsStore (prevents resetting to first project)', async () => {
+  it('keeps the input of a project across a remount that comes back through its route', async () => {
     setActivePinia(createPinia())
     const agents = useAgentsStore()
     agents.backends = [
@@ -709,29 +709,87 @@ describe('NewSessionPanel', () => {
       { id: 2, name: '项目二（用户目标项目）', path: '/path/2', defaultBackend: 'opencode-v2' },
     ] as unknown as Project[]
 
-    // 1. First mount: user opens new session without projectId prop (global new session /sessions/new)
+    // 1. 从空白入口开表单：不替用户选项目
     const wrapper1 = mountPanel({})
     await flushPromises()
+    expect(selectedValue(wrapper1, 'project-select')).toBeNull()
 
-    // User switches project to project 2 (not project 1)
+    // 2. 用户自己选项目 2 并输入内容（选完 URL 会换带项目的地址）
     await pickOption(wrapper1, 'project-select', 2)
-    // User types message
     await wrapper1.find('#first-message').setValue('Important question for Project 2')
     await flushPromises()
-
-    // 2. Simulate user switching to another session tab or another menu: wrapper1 unmounts
     wrapper1.unmount()
 
-    // 3. User switches back to new session tab (/sessions/new): NewSessionPanel remounts
-    const wrapper2 = mountPanel({})
+    // 3. 回到新建会话 Tab：恢复的是带项目的那条路由（AppShell 会拼出 projectId）
+    const wrapper2 = mountPanel({ props: { projectId: 2 } })
+    await flushPromises()
+    expect(selectedValue(wrapper2, 'project-select')).toBe(2)
+    expect(wrapper2.find<HTMLTextAreaElement>('#first-message').element.value).toBe(
+      'Important question for Project 2',
+    )
+    wrapper2.unmount()
+
+    // 4. 从空白入口重新开：项目仍为空，不会把上一个项目猜回来
+    const wrapper3 = mountPanel({})
+    await flushPromises()
+    expect(selectedValue(wrapper3, 'project-select')).toBeNull()
+  })
+
+  it('blocks creating on the blank entry until the user picks a project', async () => {
+    setActivePinia(createPinia())
+    const agents = useAgentsStore()
+    agents.backends = [
+      {
+        backend: 'opencode-v2',
+        capabilities: capabilities(),
+        label: 'OpenCode',
+        order: 1,
+      },
+    ]
+    vi.spyOn(agents, 'loadBackends').mockResolvedValue(undefined as never)
+    const sessions = useSessionsStore()
+    const createSpy = vi.spyOn(sessions, 'createSession').mockResolvedValue({ id: 'sess-new' } as never)
+    const projectsStore = useProjectsStore()
+    projectsStore.projects = [
+      { id: 1, name: '项目一', path: '/path/1', defaultBackend: 'opencode-v2' },
+      { id: 2, name: '项目二', path: '/path/2', defaultBackend: 'opencode-v2' },
+    ] as unknown as Project[]
+
+    const wrapper = mountPanel({})
     await flushPromises()
 
-    const textarea2 = wrapper2.find<HTMLTextAreaElement>('#first-message')
+    expect(selectedValue(wrapper, 'project-select')).toBeNull()
+    expect(wrapper.find('[data-test="project-required-hint"]').exists()).toBe(true)
+    await wrapper.find('form.create-session').trigger('submit')
+    await flushPromises()
+    expect(createSpy).not.toHaveBeenCalled()
+    expect(wrapper.find('.notice-bar').text()).toBe('请先选择关联的项目')
 
-    // Crucial assertion: the project MUST remain Project 2, NOT reset to Project 1!
-    expect(selectedValue(wrapper2, 'project-select')).toBe(2)
-    // Crucial assertion: message text must be preserved!
-    expect(textarea2.element.value).toBe('Important question for Project 2')
+    // 选中项目后提示消失，创建落到用户选的那个项目
+    await pickOption(wrapper, 'project-select', 2)
+    await flushPromises()
+    expect(wrapper.find('[data-test="project-required-hint"]').exists()).toBe(false)
+    await wrapper.find('form.create-session').trigger('submit')
+    await flushPromises()
+    expect(createSpy).toHaveBeenCalledTimes(1)
+    expect(createSpy.mock.calls[0][0]).toBe(2)
+  })
+
+  it('does not preselect the first team in collaborative mode', async () => {
+    const { wrapper } = setup()
+    const { useGroupsStore } = await import('../stores/groups')
+    const groupsStore = useGroupsStore()
+    groupsStore.groups = [
+      { id: 41, name: '前端组', orchestratorModel: 'm1', description: 'a' },
+      { id: 42, name: '后端组', orchestratorModel: 'm2', description: 'b' },
+    ] as never
+    await flushPromises()
+
+    await wrapper.find('[data-test="mode-collab"]').trigger('click')
+    await flushPromises()
+
+    expect(selectedValue(wrapper, 'group-select')).toBeNull()
+    expect(wrapper.find('[data-test="group-required-hint"]').exists()).toBe(true)
   })
 
   it('clears draft after session is successfully created', async () => {

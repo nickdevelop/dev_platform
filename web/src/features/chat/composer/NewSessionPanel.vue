@@ -93,11 +93,10 @@ const resolveRouteProjectId = (): number | null => {
   return null
 }
 
-const initialProjectId =
-  resolveRouteProjectId() ??
-  (draftsStore.newSessionDraft.projectId !== null && draftsStore.newSessionDraft.projectId !== undefined
-    ? Number(draftsStore.newSessionDraft.projectId)
-    : null)
+// 关联项目只认显式入口：路由（项目行的「新建会话」、或恢复的新建会话 Tab）带来哪个项目
+// 就填哪个，其余入口一律留空由用户自己选。这里过去会回退到「上次编辑过草稿的项目」，
+// 结果是用户没选过任何项目也会把会话建到另一个项目里。
+const initialProjectId = resolveRouteProjectId()
 
 const initialDraft = draftsStore.getNewSessionDraft(initialProjectId)
 
@@ -340,35 +339,17 @@ watch(
   () => [props.projectId, route?.params?.projectId],
   ([propId, routeId], oldVal) => {
     if (!isNewSessionRouteActive()) return
-    if (!oldVal) {
-      const candidate = propId ?? routeId
-      if (candidate !== undefined && candidate !== null && candidate !== '') {
-        const num = Number(candidate)
-        if (!isNaN(num)) {
-          selectedProjectId.value = num
-        }
-      }
+    const candidate = propId ?? routeId
+    if (candidate === undefined || candidate === null || candidate === '') {
+      // 路由不再指向任何项目（空白新建会话入口）→ 表单也必须空着。以前这里对空值
+      // 直接 return，KeepAlive 里残留的项目会留在表单上而 URL 已不含项目。
+      if (oldVal) selectedProjectId.value = null
       return
     }
-    const [oldPropId, oldRouteId] = oldVal
-    if (propId !== oldPropId && propId !== undefined && propId !== null) {
-      const num = Number(propId)
-      if (!isNaN(num)) selectedProjectId.value = num
-    } else if (routeId !== oldRouteId && routeId !== undefined && routeId !== null && routeId !== '') {
-      const num = Number(routeId)
-      if (!isNaN(num)) selectedProjectId.value = num
-    }
+    const num = Number(candidate)
+    if (!isNaN(num)) selectedProjectId.value = num
   },
   { immediate: true },
-)
-
-watch(
-  () => projectsStore.projects,
-  (list) => {
-    if (selectedProjectId.value === null && Array.isArray(list) && list.length > 0) {
-      selectedProjectId.value = list[0].id
-    }
-  },
 )
 
 const selectedBackend = ref<BackendId | ''>(initialDraft.backend ?? '')
@@ -483,37 +464,37 @@ watch(selectedProjectId, (newId, oldId) => {
     )
   }
 
-  if (newId) {
-    draftsStore.setActiveNewSessionProject(Number(newId))
-    isRestoringDraft = true
-    const targetDraft = draftsStore.getNewSessionDraft(newId)
-    messageText.value = targetDraft.messageText || ''
-    commentCards.value = Array.isArray(targetDraft.commentCards) ? [...targetDraft.commentCards] : []
-    // Drafts carry the backend explicitly; the project entity itself is
-    // backend-agnostic, so fall straight to the first selectable backend.
-    const preferredBackend = targetDraft.backend || firstSelectableBackend()
-    selectedBackend.value = selectableBackends.value.some(
-      (entry) => entry.backend === preferredBackend,
-    )
-      ? preferredBackend
-      : firstSelectableBackend()
-    selectedModel.value = targetDraft.model || ''
-    attachedRolePrompt.value = targetDraft.attachedRolePrompt ?? null
-    attachedFlowPrompt.value = targetDraft.attachedFlowPrompt ?? null
-    attachedSessions.value = Array.isArray(targetDraft.attachedSessions)
-      ? [...targetDraft.attachedSessions]
-      : []
-    selectedWorktreeId.value = targetDraft.worktreeId ?? 0
-    if (projectsStore.byId(Number(newId))?.isGit) {
-      void worktreesStore.load(Number(newId)).then(clampWorktreeSelection)
-    } else {
-      selectedWorktreeId.value = 0
-    }
-    attachedImages.value = Array.isArray(targetDraft.attachedImages) ? [...targetDraft.attachedImages] : []
-    void nextTick(() => {
-      isRestoringDraft = false
-    })
+  // 项目被清空（空白新建会话入口）时同样有一份 global 草稿：回显它的内容，
+  // 而不是把上一个项目的输入留在框里。
+  isRestoringDraft = true
+  draftsStore.setActiveNewSessionProject(newId === null ? null : Number(newId))
+  const targetDraft = draftsStore.getNewSessionDraft(newId)
+  messageText.value = targetDraft.messageText || ''
+  commentCards.value = Array.isArray(targetDraft.commentCards) ? [...targetDraft.commentCards] : []
+  // Drafts carry the backend explicitly; the project entity itself is
+  // backend-agnostic, so fall straight to the first selectable backend.
+  const preferredBackend = targetDraft.backend || firstSelectableBackend()
+  selectedBackend.value = selectableBackends.value.some(
+    (entry) => entry.backend === preferredBackend,
+  )
+    ? preferredBackend
+    : firstSelectableBackend()
+  selectedModel.value = targetDraft.model || ''
+  attachedRolePrompt.value = targetDraft.attachedRolePrompt ?? null
+  attachedFlowPrompt.value = targetDraft.attachedFlowPrompt ?? null
+  attachedSessions.value = Array.isArray(targetDraft.attachedSessions)
+    ? [...targetDraft.attachedSessions]
+    : []
+  selectedWorktreeId.value = targetDraft.worktreeId ?? 0
+  if (newId && projectsStore.byId(Number(newId))?.isGit) {
+    void worktreesStore.load(Number(newId)).then(clampWorktreeSelection)
+  } else {
+    selectedWorktreeId.value = 0
   }
+  attachedImages.value = Array.isArray(targetDraft.attachedImages) ? [...targetDraft.attachedImages] : []
+  void nextTick(() => {
+    isRestoringDraft = false
+  })
 
   if (newId && Number(newId) !== Number(props.projectId) && isNewSessionRouteActive()) {
     if (router && typeof router.replace === 'function') {
@@ -757,19 +738,32 @@ const createLabel = computed(() => {
   return hasContent.value ? '创建并开始对话' : '新建会话'
 })
 
+// 关联项目与协同团队现在都可能空着，发送按钮的 title 要说清缺的是哪一项，
+// 否则按钮只是按不下去，用户以为坏了。
+const createBlockReason = computed(() => {
+  if (creating.value) return ''
+  if (selectedProjectId.value === null) return '请先选择关联的项目'
+  if (sessionMode.value === 'collab') {
+    if (selectedGroupId.value === null) return '请先选择协同团队'
+    if (!hasContent.value) return '请输入协同任务目标'
+    return ''
+  }
+  if (selectedBackend.value === '' || !selectedEnabled.value) return '请先选择可用的 Agent'
+  if (!firstMessageReady.value) return '请输入首条消息（或等模型列表就绪）'
+  return ''
+})
+
+const sendTitle = computed(() =>
+  createBlockReason.value || (sendShortcut.value === 'enter' ? '发送 (Enter)' : '发送 (Ctrl+Enter)'),
+)
+
 onMounted(async () => {
   void promptsStore.loadPrompts()
-  void groupsStore.loadGroups().then(() => {
-    if (!selectedGroupId.value && (groupsStore.groups ?? []).length > 0) {
-      selectedGroupId.value = groupsStore.groups[0].id
-    }
-  }).catch(() => {})
+  // 协同团队同样不替用户挑：自动选中第一个团队会让协同会话静默建到没选过的团队上。
+  void groupsStore.loadGroups().catch(() => {})
   await agents.loadBackends()
   if (Array.isArray(projectsStore.projects) && projectsStore.projects.length === 0) {
     await projectsStore.load()
-  }
-  if (!selectedProjectId.value && (projectsStore.projects ?? []).length > 0) {
-    selectedProjectId.value = projectsStore.projects[0].id
   }
   if (
     selectedBackend.value === '' ||
@@ -989,6 +983,13 @@ async function createSession() {
             :options="projectOptions"
           />
           <div
+            v-if="selectedProjectId === null && (projectsStore.projects ?? []).length > 0"
+            class="hint field-hint"
+            data-test="project-required-hint"
+          >
+            不自动关联项目，请先选择
+          </div>
+          <div
             v-if="Array.isArray(projectsStore.projects) && projectsStore.projects.length === 0"
             class="no-projects-hint"
             data-test="no-projects-hint"
@@ -1045,6 +1046,13 @@ async function createSession() {
                 no-data-text="没有匹配的协同团队"
                 :options="groupOptions"
               />
+              <div
+                v-if="selectedGroupId === null && (groupsStore.groups ?? []).length > 0"
+                class="hint field-hint"
+                data-test="group-required-hint"
+              >
+                不自动选定团队
+              </div>
               <div v-if="(groupsStore.groups ?? []).length === 0 && !groupsStore.loading" class="text-xs text-[var(--color-text-muted)] mt-1">
                 暂无协同团队，可前往 <RouterLink class="text-accent underline" to="/groups">团队中心</RouterLink> 创建。
               </div>
@@ -1071,9 +1079,7 @@ async function createSession() {
           :max-lines="10"
           :can-send="canCreate"
           :send-label="creating ? '创建中…' : '发送'"
-          :send-title="canCreate
-            ? (sendShortcut === 'enter' ? '发送 (Enter)' : '发送 (Ctrl+Enter)')
-            : '请先选择项目与 Agent 并输入内容'"
+          :send-title="sendTitle"
           :send-shortcut="sendShortcut"
           :send-menu-open="sendMenuOpen"
           :intercept-keydown="interceptComposerKeydown"
@@ -1391,6 +1397,12 @@ async function createSession() {
   margin: 0;
   font-size: 0.8rem;
   color: var(--color-text-muted);
+}
+
+/* 行内提示：跟 label / 下拉同排占右端，不得撑高项目行。 */
+.field-hint {
+  margin-left: 0.25rem;
+  white-space: nowrap;
 }
 
 .notice-bar {
