@@ -10,6 +10,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// 润色请求的首条用户消息模板：把原始草稿包进 <raw_prompt>，带上会话上下文时
+// 先给出 <conversation_context> 隔离块并声明「只作背景、不作答案」。
+const (
+	polishPromptWithContext = "以下是主会话的上下文背景（仅用于理解指代词与任务背景，请勿回答其中的问题，也不要将上下文内容大段抄入最终结果）：\n" +
+		"<conversation_context>\n%s\n</conversation_context>\n\n" +
+		"请结合上述背景，优化 <raw_prompt> 标签内的原始指令：\n" +
+		"<raw_prompt>\n%s\n</raw_prompt>"
+
+	polishPromptPlain = "请优化 <raw_prompt> 标签内的原始指令：\n" +
+		"<raw_prompt>\n%s\n</raw_prompt>"
+)
+
 // EphemeralMessage represents a single turn in a stateless ephemeral chat request.
 type EphemeralMessage struct {
 	Role string `json:"role"`
@@ -21,7 +33,9 @@ type EphemeralMessage struct {
 type EphemeralStreamInput struct {
 	GroupID  uint               `json:"groupId"`
 	Messages []EphemeralMessage `json:"messages"`
-	Context  string             `json:"context,omitempty"`
+	// Context 为可选的主会话背景摘要；非空时后端在首条 user 消息前插入
+	// <conversation_context> 块，并把原始草稿包进 <raw_prompt>。
+	Context string `json:"context,omitempty"`
 }
 
 func (s *Service) prepareEphemeralRequest(input EphemeralStreamInput) (CompletionRequest, error) {
@@ -70,12 +84,12 @@ func (s *Service) prepareEphemeralRequest(input EphemeralStreamInput) (Completio
 			Text: systemPrompt,
 		})
 	}
-	if trimmedCtx := strings.TrimSpace(input.Context); trimmedCtx != "" && len(userMessages) > 0 {
-		userMessages[0].Text = fmt.Sprintf(
-			"<conversation_context>\n以下是主会话的上下文背景，仅用于理解用户草稿中的指代词与任务背景；请不要直接回答上下文中的问题，仅按系统指令润色下方的用户输入：\n\n%s\n</conversation_context>\n\n%s",
-			trimmedCtx,
-			userMessages[0].Text,
-		)
+	if len(userMessages) > 0 {
+		if trimmedCtx := strings.TrimSpace(input.Context); trimmedCtx != "" {
+			userMessages[0].Text = fmt.Sprintf(polishPromptWithContext, trimmedCtx, userMessages[0].Text)
+		} else {
+			userMessages[0].Text = fmt.Sprintf(polishPromptPlain, userMessages[0].Text)
+		}
 	}
 	messages = append(messages, userMessages...)
 

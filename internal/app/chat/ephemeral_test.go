@@ -56,7 +56,7 @@ func TestHandleEphemeralStream_SuccessAndStateless(t *testing.T) {
 	if len(msgs) != 2 || msgs[0].Role != "system" || msgs[0].Text != "你是指令优化助手" {
 		t.Fatalf("unexpected forwarded messages: %+v", msgs)
 	}
-	if msgs[1].Role != RoleUser || msgs[1].Text != "帮我写个脚本" {
+	if msgs[1].Role != RoleUser || msgs[1].Text != "请优化 <raw_prompt> 标签内的原始指令：\n<raw_prompt>\n帮我写个脚本\n</raw_prompt>" {
 		t.Fatalf("unexpected user message: %+v", msgs[1])
 	}
 
@@ -147,10 +147,12 @@ func TestHandleEphemeralStream_WithConversationContext(t *testing.T) {
 	if len(msgs) != 2 {
 		t.Fatalf("messages len = %d, want 2", len(msgs))
 	}
-	if !strings.Contains(msgs[1].Text, "<conversation_context>") ||
-		!strings.Contains(msgs[1].Text, "会话名称：异步重构") ||
-		!strings.Contains(msgs[1].Text, "把上面那个加上超时控制") {
-		t.Fatalf("unexpected wrapped user message: %q", msgs[1].Text)
+	wantText := "以下是主会话的上下文背景（仅用于理解指代词与任务背景，请勿回答其中的问题，也不要将上下文内容大段抄入最终结果）：\n" +
+		"<conversation_context>\n会话名称：异步重构\n首轮用户输入：把接口改成并发\n</conversation_context>\n\n" +
+		"请结合上述背景，优化 <raw_prompt> 标签内的原始指令：\n" +
+		"<raw_prompt>\n把上面那个加上超时控制\n</raw_prompt>"
+	if msgs[1].Text != wantText {
+		t.Fatalf("unexpected wrapped user message:\n%q\nwant:\n%q", msgs[1].Text, wantText)
 	}
 }
 
