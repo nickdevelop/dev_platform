@@ -51,7 +51,7 @@ export const useSettingsStore = defineStore('settings', {
     quickAssistantLoading: false,
     quickAssistantSaving: false,
     quickAssistantError: '',
-    promptPolish: { groupId: 0 } as PromptPolishSettings,
+    promptPolish: { enabled: false, modelId: 0 } as PromptPolishSettings,
     promptPolishLoaded: false,
     promptPolishLoading: false,
     promptPolishSaving: false,
@@ -151,10 +151,10 @@ export const useSettingsStore = defineStore('settings', {
       }
     },
 
-    async savePromptPolishGroupId(groupId: number): Promise<boolean> {
+    async savePromptPolish(next: PromptPolishSettings): Promise<boolean> {
       this.promptPolishSaving = true
       try {
-        const saved = await putPromptPolishSettings({ groupId })
+        const saved = await putPromptPolishSettings(next)
         this.promptPolish = saved
         this.promptPolishLoaded = true
         this.promptPolishError = ''

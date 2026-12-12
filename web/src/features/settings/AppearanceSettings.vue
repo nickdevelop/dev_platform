@@ -12,10 +12,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
 import { useSettingsStore } from '../../stores/settings'
-import { listChatGroups, type ChatGroup } from '../../api/chats'
+import { useModelsStore } from '../../stores/models'
+import { modelOptionsById } from '../../shared/utils/modelOptions'
 import { fontSizes, resolveFontSizeKey, themes } from '../../theme/presets'
 
 const settings = useSettingsStore()
+const modelsStore = useModelsStore()
 const {
   appearance,
   quickAssistant,
@@ -28,8 +30,6 @@ const {
   quickAssistantError,
   promptPolishError,
 } = storeToRefs(settings)
-const chatGroups = ref<ChatGroup[]>([])
-const chatGroupsLoading = ref(false)
 const DEFAULT_PLANTUML_SERVER_URL = 'https://www.plantuml.com/plantuml'
 
 const PLANTUML_MODES = [
@@ -41,20 +41,12 @@ onMounted(() => {
   void settings.loadAppearance()
   void settings.loadQuickAssistant()
   void settings.loadPromptPolish()
-  void loadChatGroups()
+  if (modelsStore.services.length === 0) {
+    void modelsStore.load()
+  }
 })
 
-async function loadChatGroups() {
-  chatGroupsLoading.value = true
-  try {
-    const res = await listChatGroups()
-    chatGroups.value = res.groups
-  } catch {
-    // Non-fatal: the dropdown stays empty if groups fail to load.
-  } finally {
-    chatGroupsLoading.value = false
-  }
-}
+const usableModelOptions = computed(() => modelOptionsById(modelsStore.services))
 
 // The store keeps the last good value on a failed save; the report belongs here
 // rather than in a banner that pushes the rest of the page down (v2 §五).
@@ -103,16 +95,30 @@ async function onQuickAssistantChange(checked: boolean) {
   }
 }
 
-const promptPolishValue = computed(() =>
-  promptPolish.value.groupId > 0 ? promptPolish.value.groupId : undefined,
+const promptPolishModelValue = computed(() =>
+  promptPolish.value.modelId > 0 ? promptPolish.value.modelId : undefined,
 )
 
-async function onPromptPolishChange(value: number | undefined) {
-  const nextId = typeof value === 'number' && value > 0 ? value : 0
-  if (nextId === promptPolish.value.groupId) return
-  const ok = await settings.savePromptPolishGroupId(nextId)
+async function onPromptPolishToggle(checked: boolean) {
+  if (checked === promptPolish.value.enabled) return
+  const ok = await settings.savePromptPolish({
+    enabled: checked,
+    modelId: promptPolish.value.modelId,
+  })
   if (!ok) {
-    ElMessage.error(settings.promptPolishError || '保存提示词润色助手失败')
+    ElMessage.error(settings.promptPolishError || '保存提示词润色设置失败')
+  }
+}
+
+async function onPromptPolishModelChange(value: number | undefined) {
+  const nextModelId = typeof value === 'number' && value > 0 ? value : 0
+  if (nextModelId === promptPolish.value.modelId) return
+  const ok = await settings.savePromptPolish({
+    enabled: promptPolish.value.enabled,
+    modelId: nextModelId,
+  })
+  if (!ok) {
+    ElMessage.error(settings.promptPolishError || '保存提示词润色模型失败')
   }
 }
 </script>
@@ -281,30 +287,40 @@ async function onPromptPolishChange(value: number | undefined) {
 
           <div class="inset-switch-row mt-2">
             <div class="min-w-0">
-              <div class="inset-switch-title">提示词润色助手</div>
+              <div class="inset-switch-title">提示词润色</div>
               <p class="inset-switch-desc">
-                选择一个用于润色输入提示词的 AI 助手；未配置时会话输入框上方不显示润色按钮
+                开启后可使用内置「提示词润色助手」优化输入指令；未选模型时请先在此处或润色助手中配置模型
               </p>
             </div>
 
-            <el-select
-              class="polish-assistant-select shrink-0"
-              :model-value="promptPolishValue"
-              :loading="chatGroupsLoading || promptPolishLoading"
-              :disabled="promptPolishSaving"
-              clearable
-              placeholder="未配置（不显示）"
-              aria-label="选择提示词润色助手"
-              data-test="prompt-polish-select"
-              @change="onPromptPolishChange"
-            >
-              <el-option
-                v-for="group in chatGroups"
-                :key="group.id"
-                :label="group.name"
-                :value="group.id"
+            <div class="flex items-center gap-3 shrink-0">
+              <el-select
+                class="polish-assistant-select"
+                :model-value="promptPolishModelValue"
+                :loading="modelsStore.loading || promptPolishLoading"
+                :disabled="promptPolishSaving"
+                clearable
+                placeholder="未选择模型"
+                aria-label="选择提示词润色模型"
+                data-test="prompt-polish-select"
+                @change="onPromptPolishModelChange"
+              >
+                <el-option
+                  v-for="opt in usableModelOptions"
+                  :key="opt.value"
+                  :label="opt.label"
+                  :value="opt.value"
+                />
+              </el-select>
+
+              <el-switch
+                :model-value="promptPolish.enabled"
+                :disabled="promptPolishSaving || promptPolishLoading"
+                aria-label="启用提示词润色"
+                data-test="prompt-polish-toggle"
+                @change="onPromptPolishToggle($event as boolean)"
               />
-            </el-select>
+            </div>
           </div>
         </div>
       </section>

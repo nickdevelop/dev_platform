@@ -16,6 +16,7 @@ import (
 type Repository interface {
 	ListGroups() ([]ChatGroup, error)
 	GetGroup(id uint) (ChatGroup, error)
+	GetGroupBySystemKey(systemKey string) (ChatGroup, error)
 	CreateGroup(group *ChatGroup) error
 	UpdateGroup(group *ChatGroup) error
 	DeleteGroup(id uint) error
@@ -209,6 +210,17 @@ func (r *gormRepository) GetGroup(id uint) (ChatGroup, error) {
 			return ChatGroup{}, ErrGroupNotFound
 		}
 		return ChatGroup{}, fmt.Errorf("chat: load group %d: %w", id, err)
+	}
+	return chatGroupFromRow(row), nil
+}
+
+func (r *gormRepository) GetGroupBySystemKey(systemKey string) (ChatGroup, error) {
+	var row database.ChatGroup
+	if err := r.db.Where("system_key = ?", systemKey).First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ChatGroup{}, ErrGroupNotFound
+		}
+		return ChatGroup{}, fmt.Errorf("chat: load group by system_key %q: %w", systemKey, err)
 	}
 	return chatGroupFromRow(row), nil
 }

@@ -3484,8 +3484,8 @@ paths:
           $ref: '#/components/responses/CSRFRejected'
   /settings/prompt-polish:
     get:
-      summary: Read the global prompt-polish assistant selection
-      description: Returns the configured chat group ID used for prompt polishing (0 when disabled).
+      summary: Read the global prompt-polish configuration
+      description: Returns whether global prompt polishing is enabled and the model ID bound to the built-in prompt-polish assistant.
       operationId: getPromptPolish
       security:
         - cookieAuth: []
@@ -3496,9 +3496,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [groupId]
+                required: [enabled, modelId]
                 properties:
-                  groupId:
+                  enabled:
+                    type: boolean
+                  modelId:
                     type: integer
                     format: int64
         '401':
@@ -3506,8 +3508,8 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
     put:
-      summary: Update the global prompt-polish assistant selection
-      description: Saves the chat group ID used for prompt polishing; 0 hides the polish button.
+      summary: Update the global prompt-polish configuration
+      description: Saves the global prompt-polish toggle and updates the built-in prompt-polish assistant's model ID.
       operationId: putPromptPolish
       security:
         - cookieAuth: []
@@ -3519,9 +3521,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [groupId]
+              required: [enabled, modelId]
               properties:
-                groupId:
+                enabled:
+                  type: boolean
+                modelId:
                   type: integer
                   format: int64
       responses:
@@ -3531,9 +3535,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [groupId]
+                required: [enabled, modelId]
                 properties:
-                  groupId:
+                  enabled:
+                    type: boolean
+                  modelId:
                     type: integer
                     format: int64
         '400':
@@ -5350,7 +5356,41 @@ paths:
         '404':
           description: Group not found.
         '409':
-          description: The group is platform-reserved and cannot be deleted.
+          description: Built-in system assistant cannot be deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /chat-groups/{id}/reset-prompt:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      summary: Reset a built-in assistant's system prompt to platform default
+      operationId: resetChatGroupPrompt
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: The assistant with its restored baseline system prompt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatGroup'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '404':
+          description: Group not found.
+        '409':
+          description: Group is not a resettable built-in assistant.
           content:
             application/json:
               schema:

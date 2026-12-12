@@ -509,6 +509,10 @@ func runServer(args []string) error {
 		chat.WithScopedToolBuilder(&chatScopedToolBuilder{mcp: mcpService}),
 		chat.WithMemoryHook(&chatMemoryHook{memory: memoryService}),
 		chat.WithPromptReader(promptService),
+		chat.WithPromptPolishEnabled(func() bool {
+			cfg, err := settingsService.PromptPolish()
+			return err == nil && cfg.Enabled
+		}),
 		chat.WithDefaultMaxSteps(func() int {
 			if engines, err := settingsService.Engines(); err == nil && engines.Steward.MaxSteps > 0 {
 				return engines.Steward.MaxSteps
@@ -516,6 +520,10 @@ func runServer(args []string) error {
 			return 5
 		}),
 	)
+	if err := chatService.EnsureBuiltinGroups(); err != nil {
+		log.Fatalf("ensure builtin chat groups: %v", err)
+	}
+	settingsService.SetPromptPolishModelAccessor(chatService)
 	// Cancel in-flight generations before the database closes. Defers unwind
 	// LIFO, so this runs before the database close registered earlier.
 	defer func() {

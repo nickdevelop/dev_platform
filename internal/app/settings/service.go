@@ -66,15 +66,23 @@ func DefaultQuickAssistant() QuickAssistant {
 	return QuickAssistant{Enabled: false}
 }
 
-// PromptPolish selects the global AI assistant (chat group) used to polish
-// user prompts before sending. GroupID 0 means disabled / not configured.
+// PromptPolish configures the built-in prompt-polish feature: whether it is
+// enabled globally and which model ID the built-in prompt-polish assistant uses.
 type PromptPolish struct {
-	GroupID uint `json:"groupId"`
+	Enabled bool `json:"enabled"`
+	ModelID uint `json:"modelId"`
 }
 
 // DefaultPromptPolish is the configuration used before the operator saves one.
 func DefaultPromptPolish() PromptPolish {
-	return PromptPolish{GroupID: 0}
+	return PromptPolish{Enabled: false, ModelID: 0}
+}
+
+// PromptPolishModelAccessor links settings with the built-in prompt-polish
+// assistant's DefaultModelID so both surfaces share one source of truth.
+type PromptPolishModelAccessor interface {
+	GetPromptPolishModelID() (uint, error)
+	SetPromptPolishModelID(modelID uint) error
 }
 
 // Allowed values. The frontend's presets mirror these lists.
@@ -144,6 +152,16 @@ type Service struct {
 	platform platform.Platform
 	// dataDir is the platform data directory where authoritative files like AGENTS.md live.
 	dataDir string
+	// promptPolishModel optionally links ModelID to the built-in prompt-polish assistant.
+	promptPolishModel PromptPolishModelAccessor
+}
+
+// SetPromptPolishModelAccessor attaches the built-in prompt-polish assistant
+// model accessor after service construction.
+func (s *Service) SetPromptPolishModelAccessor(accessor PromptPolishModelAccessor) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.promptPolishModel = accessor
 }
 
 // Option configures a Service.
@@ -264,8 +282,8 @@ func (s *Service) SetQuickAssistant(config QuickAssistant) (QuickAssistant, erro
 	return config, nil
 }
 
-// PromptPolish returns the saved prompt-polish assistant selection, or the
-// default (GroupID 0, disabled) when none is saved.
+// PromptPolish returns the saved prompt-polish configuration, or the default
+// (disabled, ModelID 0) when none is saved.
 func (s *Service) PromptPolish() (PromptPolish, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -273,26 +291,37 @@ func (s *Service) PromptPolish() (PromptPolish, error) {
 }
 
 func (s *Service) loadPromptPolish() (PromptPolish, error) {
+	config := DefaultPromptPolish()
 	val, found, err := s.repo.Get(promptPolishKey)
 	if err != nil {
 		return PromptPolish{}, err
 	}
-	if !found {
-		return DefaultPromptPolish(), nil
+	if found {
+		if err := jsonUnmarshal(val, &config); err != nil {
+			return PromptPolish{}, fmt.Errorf("settings: decode prompt polish: %w", err)
+		}
 	}
-	config := DefaultPromptPolish()
-	if err := jsonUnmarshal(val, &config); err != nil {
-		return PromptPolish{}, fmt.Errorf("settings: decode prompt polish: %w", err)
+	if s.promptPolishModel != nil {
+		modelID, err := s.promptPolishModel.GetPromptPolishModelID()
+		if err != nil {
+			return PromptPolish{}, err
+		}
+		config.ModelID = modelID
 	}
 	return config, nil
 }
 
-// SetPromptPolish persists the selected prompt-polish assistant and returns
-// the stored value.
+// SetPromptPolish persists the prompt-polish configuration and returns the
+// stored value.
 func (s *Service) SetPromptPolish(config PromptPolish) (PromptPolish, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if s.promptPolishModel != nil {
+		if err := s.promptPolishModel.SetPromptPolishModelID(config.ModelID); err != nil {
+			return PromptPolish{}, err
+		}
+	}
 	data, err := jsonMarshal(config)
 	if err != nil {
 		return PromptPolish{}, fmt.Errorf("settings: encode prompt polish: %w", err)

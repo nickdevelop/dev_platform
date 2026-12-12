@@ -38,10 +38,10 @@ type EphemeralMessage struct {
 	Text string `json:"text"`
 }
 
-// EphemeralStreamInput configures a stateless streaming completion bound to an
-// existing assistant (chat group) without persisting any chat or message rows.
+// EphemeralStreamInput configures a stateless streaming completion bound to the
+// built-in prompt-polish assistant without persisting any chat or message rows.
 type EphemeralStreamInput struct {
-	GroupID  uint               `json:"groupId"`
+	GroupID  uint               `json:"groupId,omitempty"`
 	Messages []EphemeralMessage `json:"messages"`
 	// Context 为可选的主会话背景摘要；非空时后端在首条 user 消息前插入
 	// <conversation_context> 块，并把原始草稿包进 <raw_prompt>。
@@ -49,8 +49,11 @@ type EphemeralStreamInput struct {
 }
 
 func (s *Service) prepareEphemeralRequest(input EphemeralStreamInput) (CompletionRequest, error) {
-	if input.GroupID == 0 || len(input.Messages) == 0 {
+	if len(input.Messages) == 0 {
 		return CompletionRequest{}, ErrInvalidMessage
+	}
+	if s.promptPolishEnabled != nil && !s.promptPolishEnabled() {
+		return CompletionRequest{}, ErrPromptPolishDisabled
 	}
 
 	userMessages := make([]CompletionMessage, 0, len(input.Messages))
@@ -70,7 +73,7 @@ func (s *Service) prepareEphemeralRequest(input EphemeralStreamInput) (Completio
 		}
 	}
 
-	group, err := s.repo.GetGroup(input.GroupID)
+	group, err := s.EnsurePromptPolishGroup()
 	if err != nil {
 		return CompletionRequest{}, err
 	}

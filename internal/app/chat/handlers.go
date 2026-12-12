@@ -23,6 +23,7 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 		groups.POST("", s.handleCreateGroup)
 		groups.PUT("/:id", s.handleUpdateGroup)
 		groups.DELETE("/:id", s.handleDeleteGroup)
+		groups.POST("/:id/reset-prompt", s.handleResetGroupPrompt)
 	}
 
 	chats := r.Group("/chats")
@@ -68,6 +69,8 @@ func respondServiceError(c *gin.Context, err error) {
 		respondError(c, http.StatusBadRequest, "invalid_group_name")
 	case errors.Is(err, ErrGroupLocked):
 		respondError(c, http.StatusConflict, "group_locked")
+	case errors.Is(err, ErrPromptPolishDisabled):
+		respondError(c, http.StatusConflict, "prompt_polish_disabled")
 	case errors.Is(err, ErrModelUnavailable),
 		errors.Is(err, modelconfig.ErrModelNotFound),
 		errors.Is(err, modelconfig.ErrModelUnavailable):
@@ -411,6 +414,19 @@ func (s *Service) handleDeleteGroup(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+func (s *Service) handleResetGroupPrompt(c *gin.Context) {
+	id, ok := groupID(c)
+	if !ok {
+		return
+	}
+	group, err := s.ResetGroupPrompt(id)
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, group)
 }
 
 func groupID(c *gin.Context) (uint, bool) {

@@ -299,6 +299,14 @@ const emptyHint = computed(() =>
                 <div class="flex items-center gap-2.5 min-w-0">
                   <span class="row-avatar select-none">{{ getAssistantIcon(row as ChatGroup) }}</span>
                   <span class="font-medium text-foreground truncate">{{ row.name }}</span>
+                  <el-tag
+                    v-if="row.systemKey"
+                    type="info"
+                    effect="plain"
+                    disable-transitions
+                  >
+                    系统内置
+                  </el-tag>
                   <span class="id-chip font-mono">#{{ row.id }}</span>
                 </div>
               </template>
@@ -365,6 +373,8 @@ const emptyHint = computed(() =>
                     link
                     type="danger"
                     size="small"
+                    :disabled="!!row.systemKey"
+                    :title="row.systemKey ? '系统内置助手不可删除' : undefined"
                     :data-test="`btn-delete-assistant-${row.id}`"
                     @click="removeAssistant(row as ChatGroup)"
                   >

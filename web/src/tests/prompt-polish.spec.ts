@@ -22,7 +22,7 @@ describe('PromptPolishButton', () => {
 
   it('hides the button when prompt polish is not configured', () => {
     const settings = useSettingsStore()
-    settings.promptPolish = { groupId: 0 }
+    settings.promptPolish = { enabled: false, modelId: 0 }
 
     const wrapper = mount(PromptPolishButton, {
       props: { draftText: '帮我写一个脚本' },
@@ -33,7 +33,7 @@ describe('PromptPolishButton', () => {
 
   it('disables the button when draftText is empty', () => {
     const settings = useSettingsStore()
-    settings.promptPolish = { groupId: 5 }
+    settings.promptPolish = { enabled: true, modelId: 5 }
 
     const wrapper = mount(PromptPolishButton, {
       props: { draftText: '   ' },
@@ -47,7 +47,7 @@ describe('PromptPolishButton', () => {
 
   it('streams initial polish result and emits confirm with final assistant reply', async () => {
     const settings = useSettingsStore()
-    settings.promptPolish = { groupId: 5 }
+    settings.promptPolish = { enabled: true, modelId: 5 }
 
     const streamSpy = vi
       .spyOn(chatsApi, 'streamEphemeralChat')
@@ -70,7 +70,7 @@ describe('PromptPolishButton', () => {
 
     expect(streamSpy).toHaveBeenCalledTimes(1)
     expect(streamSpy).toHaveBeenCalledWith(
-      5,
+      0,
       [{ role: 'user', text: '帮我写个备份脚本' }],
       expect.any(Object),
     )
@@ -87,7 +87,7 @@ describe('PromptPolishButton', () => {
 
   it('cancels without emitting confirm', async () => {
     const settings = useSettingsStore()
-    settings.promptPolish = { groupId: 5 }
+    settings.promptPolish = { enabled: true, modelId: 5 }
 
     vi.spyOn(chatsApi, 'streamEphemeralChat').mockImplementation(
       async (_groupId, _messages, handlers) => {
@@ -115,7 +115,7 @@ describe('PromptPolishButton', () => {
 
   it('shows split dropdown only when conversationContext is present and passes context when chosen', async () => {
     const settings = useSettingsStore()
-    settings.promptPolish = { groupId: 5 }
+    settings.promptPolish = { enabled: true, modelId: 5 }
 
     const streamSpy = vi
       .spyOn(chatsApi, 'streamEphemeralChat')
@@ -141,7 +141,7 @@ describe('PromptPolishButton', () => {
     await wrapper.find('[data-test="prompt-polish-btn"]').trigger('click')
     await flushPromises()
     expect(streamSpy).toHaveBeenLastCalledWith(
-      5,
+      0,
       [{ role: 'user', text: '把上面那个加上重试' }],
       expect.objectContaining({ context: undefined }),
     )
@@ -156,7 +156,7 @@ describe('PromptPolishButton', () => {
     await flushPromises()
 
     expect(streamSpy).toHaveBeenLastCalledWith(
-      5,
+      0,
       [{ role: 'user', text: '把上面那个加上重试' }],
       expect.objectContaining({
         context: '会话名称：异步重构\n\n首轮用户输入：改成并发请求',

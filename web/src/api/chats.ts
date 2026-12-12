@@ -247,6 +247,10 @@ export function deleteChatGroup(id: number): Promise<void> {
   return mutate<void>('DELETE', `/chat-groups/${id}`)
 }
 
+export function resetChatGroupPrompt(id: number): Promise<ChatGroup> {
+  return mutate<ChatGroup>('POST', `/chat-groups/${id}/reset-prompt`, {})
+}
+
 export interface EphemeralChatMessage {
   role: ChatRole
   text: string

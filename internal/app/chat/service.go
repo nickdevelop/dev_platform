@@ -139,21 +139,31 @@ func WithToolPolicyResolver(resolver ToolPolicyResolver) Option {
 	}
 }
 
+// WithPromptPolishEnabled injects a predicate indicating whether global
+// prompt-polish is enabled in platform settings.
+func WithPromptPolishEnabled(fn func() bool) Option {
+	return func(s *Service) {
+		s.promptPolishEnabled = fn
+	}
+}
+
 // Service owns pure-chat conversations, their persistence and their in-process
 // generation state.
 type Service struct {
-	repo               Repository
-	models             ModelResolver
-	completer          Completer
-	toolExecutor       ToolExecutor
-	scopedToolBuilder  ScopedToolBuilder
-	memoryHook         TurnMemoryHook
-	promptReader       PromptReader
-	defaultMaxSteps    func() int
-	toolPolicyResolver ToolPolicyResolver
-	manager            *runManager
-	eventsMgr          *events.Manager
+	repo                Repository
+	models              ModelResolver
+	completer           Completer
+	toolExecutor        ToolExecutor
+	scopedToolBuilder   ScopedToolBuilder
+	memoryHook          TurnMemoryHook
+	promptReader        PromptReader
+	defaultMaxSteps     func() int
+	toolPolicyResolver  ToolPolicyResolver
+	promptPolishEnabled func() bool
+	manager             *runManager
+	eventsMgr           *events.Manager
 
+	builtinMu sync.Mutex
 	baseCtx   context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
@@ -1505,9 +1515,14 @@ func normalizeServerList(in []string) []string {
 }
 
 // DeleteGroup removes a chat group / assistant and all chats inside it.
+// Built-in system assistants (SystemKey != "") cannot be deleted.
 func (s *Service) DeleteGroup(id uint) error {
-	if _, err := s.repo.GetGroup(id); err != nil {
+	group, err := s.repo.GetGroup(id)
+	if err != nil {
 		return err
+	}
+	if group.SystemKey != "" {
+		return ErrGroupLocked
 	}
 	chats, _, err := s.repo.ListChats(MaxListLimit, 0)
 	if err == nil {
@@ -1530,4 +1545,87 @@ func (s *Service) DeleteGroup(id uint) error {
 		}
 	}
 	return s.repo.DeleteGroup(id)
+}
+
+// EnsureBuiltinGroups idempotently ensures all platform-owned built-in
+// assistants exist in the database.
+func (s *Service) EnsureBuiltinGroups() error {
+	_, err := s.EnsurePromptPolishGroup()
+	return err
+}
+
+// EnsurePromptPolishGroup returns the platform-owned prompt-polish assistant,
+// creating it with the default baseline system prompt if missing.
+func (s *Service) EnsurePromptPolishGroup() (ChatGroup, error) {
+	s.builtinMu.Lock()
+	defer s.builtinMu.Unlock()
+
+	if group, err := s.repo.GetGroupBySystemKey(SystemKeyPromptPolish); err == nil {
+		if s.promptReader != nil && group.PromptID > 0 {
+			if p, pErr := s.promptReader.Get(group.PromptID); pErr == nil && strings.TrimSpace(p.Content) != "" {
+				group.SystemPrompt = p.Content
+			}
+		}
+		return group, nil
+	} else if !errors.Is(err, ErrGroupNotFound) {
+		return ChatGroup{}, err
+	}
+
+	group := ChatGroup{
+		Name:              PromptPolishGroupName,
+		DefaultModelID:    0,
+		SystemPrompt:      DefaultPromptPolishSystemPrompt,
+		MaxToolSteps:      5,
+		EnabledMCPServers: []string{},
+		SystemKey:         SystemKeyPromptPolish,
+	}
+	if err := s.repo.CreateGroup(&group); err != nil {
+		if existing, lookupErr := s.repo.GetGroupBySystemKey(SystemKeyPromptPolish); lookupErr == nil {
+			return existing, nil
+		}
+		return ChatGroup{}, err
+	}
+	return group, nil
+}
+
+// ResetGroupPrompt restores a built-in assistant's system prompt to its
+// platform default baseline and clears any referenced prompt template.
+func (s *Service) ResetGroupPrompt(id uint) (ChatGroup, error) {
+	group, err := s.repo.GetGroup(id)
+	if err != nil {
+		return ChatGroup{}, err
+	}
+	if group.SystemKey != SystemKeyPromptPolish {
+		return ChatGroup{}, ErrGroupLocked
+	}
+	group.PromptID = 0
+	group.SystemPrompt = DefaultPromptPolishSystemPrompt
+	if err := s.repo.UpdateGroup(&group); err != nil {
+		return ChatGroup{}, err
+	}
+	return group, nil
+}
+
+// GetPromptPolishModelID returns the model ID configured on the built-in
+// prompt-polish assistant.
+func (s *Service) GetPromptPolishModelID() (uint, error) {
+	group, err := s.EnsurePromptPolishGroup()
+	if err != nil {
+		return 0, err
+	}
+	return group.DefaultModelID, nil
+}
+
+// SetPromptPolishModelID updates the model ID on the built-in prompt-polish
+// assistant.
+func (s *Service) SetPromptPolishModelID(modelID uint) error {
+	group, err := s.EnsurePromptPolishGroup()
+	if err != nil {
+		return err
+	}
+	if group.DefaultModelID == modelID {
+		return nil
+	}
+	group.DefaultModelID = modelID
+	return s.repo.UpdateGroup(&group)
 }

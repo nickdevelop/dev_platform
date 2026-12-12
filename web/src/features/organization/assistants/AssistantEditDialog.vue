@@ -32,6 +32,7 @@ const PRESET_ICONS = [
 
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
+const resettingPrompt = ref(false)
 const previewExpanded = ref(false)
 
 const form = reactive({
@@ -49,6 +50,25 @@ const form = reactive({
 })
 
 const isEdit = computed(() => !!props.assistant)
+const isBuiltinPromptPolish = computed(() => props.assistant?.systemKey === 'prompt-polish')
+
+async function handleResetDefaultPrompt() {
+  if (!props.assistant || resettingPrompt.value) return
+  resettingPrompt.value = true
+  try {
+    const updated = await chatsStore.resetGroupPrompt(props.assistant.id)
+    if (!updated) {
+      ElMessage.error(chatsStore.actionError || '恢复默认提示词失败')
+      return
+    }
+    form.promptSource = 'custom'
+    form.promptId = 0
+    form.systemPrompt = updated.systemPrompt || ''
+    ElMessage.success('已恢复默认提示词')
+  } finally {
+    resettingPrompt.value = false
+  }
+}
 
 const rules = computed<FormRules>(() => ({
   name: [
@@ -299,7 +319,20 @@ async function handleSubmit() {
           <template #label>
             <div class="flex items-center justify-between w-full">
               <span>自定义指令</span>
-              <span class="entity-field-hint font-mono">{{ form.systemPrompt.length }} 字</span>
+              <div class="flex items-center gap-2">
+                <el-button
+                  v-if="isBuiltinPromptPolish"
+                  link
+                  type="primary"
+                  size="small"
+                  :loading="resettingPrompt"
+                  data-test="btn-reset-assistant-prompt"
+                  @click="handleResetDefaultPrompt"
+                >
+                  恢复默认提示词
+                </el-button>
+                <span class="entity-field-hint font-mono">{{ form.systemPrompt.length }} 字</span>
+              </div>
             </div>
           </template>
           <el-input

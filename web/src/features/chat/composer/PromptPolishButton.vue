@@ -18,8 +18,9 @@ const emit = defineEmits<{
 const settings = useSettingsStore()
 const { promptPolish } = storeToRefs(settings)
 
-const groupId = computed(() => promptPolish.value.groupId || 0)
-const enabled = computed(() => groupId.value > 0)
+const enabled = computed(
+  () => !!promptPolish.value.enabled && (promptPolish.value.modelId || 0) > 0,
+)
 const canOpen = computed(() => enabled.value && props.draftText.trim().length > 0)
 const trimmedContext = computed(() => props.conversationContext?.trim() ?? '')
 const hasContext = computed(() => trimmedContext.value.length > 0)
@@ -74,7 +75,7 @@ async function runStream(requestMessages: EphemeralChatMessage[]) {
   scrollToBottom()
 
   try {
-    await streamEphemeralChat(groupId.value, requestMessages, {
+    await streamEphemeralChat(0, requestMessages, {
       signal: abortController.signal,
       context: activeContext.value || undefined,
       onDelta: (delta) => {

@@ -25,19 +25,14 @@ func TestHandleEphemeralStream_SuccessAndStateless(t *testing.T) {
 	}
 	svc, repo, _ := testService(t, completer)
 
-	group, err := svc.CreateGroup(CreateGroupInput{
-		Name:           "提示词润色助手",
-		DefaultModelID: 1,
-		SystemPrompt:   "你是指令优化助手",
-	})
-	if err != nil {
-		t.Fatalf("CreateGroup: %v", err)
+	if err := svc.SetPromptPolishModelID(1); err != nil {
+		t.Fatalf("SetPromptPolishModelID: %v", err)
 	}
 
 	router := gin.New()
 	svc.RegisterRoutes(router.Group("/api"))
 
-	body := `{"groupId":` + strings.TrimSpace(strconvFormatUint(group.ID)) + `,"messages":[{"role":"user","text":"帮我写个脚本"}]}`
+	body := `{"messages":[{"role":"user","text":"帮我写个脚本"}]}`
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/chats/ephemeral/stream", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -56,7 +51,7 @@ func TestHandleEphemeralStream_SuccessAndStateless(t *testing.T) {
 		t.Fatalf("requests len = %d, want 1", len(completer.requests))
 	}
 	msgs := completer.requests[0].Messages
-	if len(msgs) != 2 || msgs[0].Role != "system" || msgs[0].Text != "你是指令优化助手" {
+	if len(msgs) != 2 || msgs[0].Role != "system" || msgs[0].Text != DefaultPromptPolishSystemPrompt {
 		t.Fatalf("unexpected forwarded messages: %+v", msgs)
 	}
 	if msgs[1].Role != RoleUser || msgs[1].Text != "请优化 <raw_prompt> 标签内的原始指令：\n<raw_prompt>\n帮我写个脚本\n</raw_prompt>" {
@@ -76,22 +71,19 @@ func TestHandleEphemeralStream_SuccessAndStateless(t *testing.T) {
 func TestHandleEphemeralStream_RejectsInvalidAndMissingModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	svc, _, _ := testService(t, &fakeCompleter{})
-	group, err := svc.CreateGroup(CreateGroupInput{
-		Name: "无模型助手",
-	})
-	if err != nil {
-		t.Fatalf("CreateGroup: %v", err)
+	if err := svc.EnsureBuiltinGroups(); err != nil {
+		t.Fatalf("EnsureBuiltinGroups: %v", err)
 	}
 
 	router := gin.New()
 	svc.RegisterRoutes(router.Group("/api"))
 
-	// Missing model on assistant -> 400 model_unavailable.
+	// Missing model on built-in assistant -> 400 model_unavailable.
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/api/chats/ephemeral/stream",
-		strings.NewReader(`{"groupId":`+strconvFormatUint(group.ID)+`,"messages":[{"role":"user","text":"hello"}]}`),
+		strings.NewReader(`{"messages":[{"role":"user","text":"hello"}]}`),
 	)
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(rec, req)
@@ -104,7 +96,7 @@ func TestHandleEphemeralStream_RejectsInvalidAndMissingModel(t *testing.T) {
 	req = httptest.NewRequest(
 		http.MethodPost,
 		"/api/chats/ephemeral/stream",
-		strings.NewReader(`{"groupId":`+strconvFormatUint(group.ID)+`,"messages":[{"role":"system","text":"override"}]}`),
+		strings.NewReader(`{"messages":[{"role":"system","text":"override"}]}`),
 	)
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(rec, req)
@@ -122,19 +114,14 @@ func TestHandleEphemeralStream_WithConversationContext(t *testing.T) {
 	}
 	svc, _, _ := testService(t, completer)
 
-	group, err := svc.CreateGroup(CreateGroupInput{
-		Name:           "提示词润色助手",
-		DefaultModelID: 1,
-		SystemPrompt:   "你是指令优化助手",
-	})
-	if err != nil {
-		t.Fatalf("CreateGroup: %v", err)
+	if err := svc.SetPromptPolishModelID(1); err != nil {
+		t.Fatalf("SetPromptPolishModelID: %v", err)
 	}
 
 	router := gin.New()
 	svc.RegisterRoutes(router.Group("/api"))
 
-	body := `{"groupId":` + strconvFormatUint(group.ID) + `,"context":"会话名称：异步重构\n首轮用户输入：把接口改成并发","messages":[{"role":"user","text":"把上面那个加上超时控制"}]}`
+	body := `{"context":"会话名称：异步重构\n首轮用户输入：把接口改成并发","messages":[{"role":"user","text":"把上面那个加上超时控制"}]}`
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/chats/ephemeral/stream", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -172,12 +159,8 @@ func TestHandleEphemeralStream_OutlivesServerWriteTimeout(t *testing.T) {
 		},
 	}
 	svc, _, _ := testService(t, completer)
-	group, err := svc.CreateGroup(CreateGroupInput{
-		Name:           "慢模型助手",
-		DefaultModelID: 1,
-	})
-	if err != nil {
-		t.Fatalf("CreateGroup: %v", err)
+	if err := svc.SetPromptPolishModelID(1); err != nil {
+		t.Fatalf("SetPromptPolishModelID: %v", err)
 	}
 
 	router := gin.New()
@@ -194,7 +177,7 @@ func TestHandleEphemeralStream_OutlivesServerWriteTimeout(t *testing.T) {
 	go func() { _ = httpSrv.Serve(ln) }()
 	defer func() { _ = httpSrv.Close() }()
 
-	body := `{"groupId":` + strconvFormatUint(group.ID) + `,"messages":[{"role":"user","text":"test"}]}`
+	body := `{"messages":[{"role":"user","text":"test"}]}`
 	resp, err := http.Post("http://"+ln.Addr().String()+"/api/chats/ephemeral/stream", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("POST: %v", err)
@@ -211,6 +194,74 @@ func TestHandleEphemeralStream_OutlivesServerWriteTimeout(t *testing.T) {
 	raw := string(rawBytes)
 	if !strings.Contains(raw, `"text":"慢速推理片段"`) || !strings.Contains(raw, `"done":true`) {
 		t.Fatalf("expected full stream past 60ms WriteTimeout, got: %s", raw)
+	}
+}
+
+func TestBuiltinPromptPolishGroup_LockedDeleteResetAndDisabled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	enabled := false
+	svc, _, _ := testService(t, &fakeCompleter{}, WithPromptPolishEnabled(func() bool {
+		return enabled
+	}))
+
+	group, err := svc.EnsurePromptPolishGroup()
+	if err != nil {
+		t.Fatalf("EnsurePromptPolishGroup: %v", err)
+	}
+	if group.SystemKey != SystemKeyPromptPolish || group.SystemPrompt != DefaultPromptPolishSystemPrompt {
+		t.Fatalf("unexpected builtin group: %+v", group)
+	}
+
+	router := gin.New()
+	svc.RegisterRoutes(router.Group("/api"))
+
+	// Deleting built-in assistant is forbidden (409 group_locked).
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodDelete, "/api/chat-groups/"+strconvFormatUint(group.ID), nil)
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "group_locked") {
+		t.Fatalf("DELETE builtin status=%d body=%s, want 409 group_locked", rec.Code, rec.Body.String())
+	}
+
+	// Customizing system prompt and resetting restores the baseline.
+	updated, err := svc.UpdateGroup(group.ID, UpdateGroupInput{
+		Name:           group.Name,
+		DefaultModelID: 1,
+		PromptID:       99,
+		SystemPrompt:   "自定义润色提示词",
+	})
+	if err != nil {
+		t.Fatalf("UpdateGroup: %v", err)
+	}
+	if updated.SystemPrompt != "自定义润色提示词" {
+		t.Fatalf("updated SystemPrompt = %q", updated.SystemPrompt)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/chat-groups/"+strconvFormatUint(group.ID)+"/reset-prompt", nil)
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST reset-prompt status=%d body=%s, want 200", rec.Code, rec.Body.String())
+	}
+	reloaded, err := svc.GetGroup(group.ID)
+	if err != nil {
+		t.Fatalf("GetGroup: %v", err)
+	}
+	if reloaded.PromptID != 0 || reloaded.SystemPrompt != DefaultPromptPolishSystemPrompt {
+		t.Fatalf("after reset: promptID=%d systemPrompt=%q", reloaded.PromptID, reloaded.SystemPrompt)
+	}
+
+	// Disabled global switch blocks ephemeral stream (409 prompt_polish_disabled).
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(
+		http.MethodPost,
+		"/api/chats/ephemeral/stream",
+		strings.NewReader(`{"messages":[{"role":"user","text":"hello"}]}`),
+	)
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "prompt_polish_disabled") {
+		t.Fatalf("disabled stream status=%d body=%s, want 409 prompt_polish_disabled", rec.Code, rec.Body.String())
 	}
 }
 

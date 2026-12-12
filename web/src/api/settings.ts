@@ -38,10 +38,11 @@ export function putQuickAssistantSettings(
   return mutate<QuickAssistantSettings>('PUT', '/settings/quick-assistant', settings)
 }
 
-// PromptPolishSettings selects the global AI assistant (chat group) used to
-// polish user prompts before sending. groupId 0 disables the feature.
+// PromptPolishSettings configures the global prompt-polish toggle and the model
+// used by the built-in prompt-polish assistant.
 export interface PromptPolishSettings {
-  groupId: number
+  enabled: boolean
+  modelId: number
 }
 
 export function getPromptPolishSettings(): Promise<PromptPolishSettings> {

@@ -577,10 +577,11 @@ web/src/
 
 ### 9. 提示词润色辅助流（Prompt Polish Flow）
 
-- **全局配置**：在「设置 → 外观 → 快捷助手」下方通过 `GET/PUT /api/settings/prompt-polish` 选择唯一全局 AI 助手（`groupId`），未配置（`groupId=0`）时会话输入框上方不渲染润色按钮。
+- **内置润色助手与基线保护**：平台内置 `SystemKey = "prompt-polish"` 的「提示词润色助手」（`EnsureBuiltinGroups` 在启动时幂等确保其存在，预置 `DefaultPromptPolishSystemPrompt` 作为默认指令基线，禁止删除并在组织中心标记「系统内置」）；用户可微调其系统提示词或通过 `POST /api/chat-groups/:id/reset-prompt`（编辑弹窗「恢复默认提示词」）一键重置为内置基线，不允许将提示词润色切换到其他自定义 AI 助手。
+- **全局配置与双向联动**：在「设置 → 外观 → 快捷助手」下方通过 `GET/PUT /api/settings/prompt-polish` 控制全局启用开关（`enabled`）与模型选择（`modelId`，经 `PromptPolishModelAccessor` 与内置润色助手 `DefaultModelID` 读写同一数据源）；未开启或未选择模型（`modelId=0`）时会话输入框不渲染润色按钮。
 - **前端交互**：`PromptPolishButton.vue` 以纯图标按钮挂载于 `NewSessionPanel.vue` 与 `SessionChatPanel.vue` 输入区域底部动作栏的发送按钮左侧（输入框为空时禁用）。当已有会话存在历史消息时升级为分割下拉按钮：主按钮直接润色（不带上下文），下拉菜单提供「附带当前会话信息润色」。点击后以 `el-popover` 紧凑悬浮卡片形式在按钮上方展开并自动发起首轮润色；支持底部微调追问、`Esc`/取消销毁，点击「确定」后将最后一轮助手回复覆盖回主输入框。
 - **会话上下文提取与裁剪**：`polishContext.ts` 提取「会话名称 + 首轮用户输入 + 最后一轮用户输入（单轮去重） + 最后一轮助手回复」，自动折叠超过 10 行的代码块并在超长（> 800 字）时保留首尾各 400 字摘要。
-- **无状态流式接口**：前端经 `api/client.ts` 的 `streamPost` 调用 `POST /api/chats/ephemeral/stream`（支持可选 `context` 字段；后端将首条 user 消息重写为 `<raw_prompt>` 包裹形态，带上下文时先给出 `<conversation_context>` 隔离块并声明「仅作背景、不作答案」），后端 `chat.Service.StreamEphemeral` 读取所选助手的默认模型与系统提示词并直接流式返回，不落库且不污染快捷助手历史。
+- **无状态流式接口**：前端经 `api/client.ts` 的 `streamPost` 调用 `POST /api/chats/ephemeral/stream`（支持可选 `context` 字段；后端将首条 user 消息重写为 `<raw_prompt>` 包裹形态，带上下文时先给出 `<conversation_context>` 隔离块并声明「仅作背景、不作答案」），后端 `chat.Service.StreamEphemeral` 固定路由到内置 `prompt-polish` 助手读取其默认模型与系统提示词并直接流式返回，不落库且不污染快捷助手历史。
 
 ---
 

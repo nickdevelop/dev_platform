@@ -8,6 +8,7 @@ import {
   createChatGroup,
   deleteChat,
   deleteChatGroup,
+  resetChatGroupPrompt,
   editChatMessage,
   getChat,
   listChatGroups,
@@ -227,6 +228,20 @@ export const useChatsStore = defineStore('chats', {
         enableMcp: existing?.enableMcp,
         enabledMcpServers: existing?.enabledMcpServers,
       })
+    },
+
+    async resetGroupPrompt(id: number): Promise<ChatGroup | null> {
+      this.actionError = ''
+      try {
+        const updated = await resetChatGroupPrompt(id)
+        const idx = this.groups.findIndex((g) => g.id === id)
+        if (idx >= 0) this.groups[idx] = updated
+        return updated
+      } catch (error) {
+        if (error instanceof UnauthorizedError) return null
+        this.actionError = describeApiError(error)
+        return null
+      }
     },
 
     async deleteGroup(id: number): Promise<boolean> {
