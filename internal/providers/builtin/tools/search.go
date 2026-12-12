@@ -106,7 +106,12 @@ func handleGlobSearch(ctx context.Context, workDir string, argsJSON string) (str
 		sb.WriteString(fmt.Sprintf("\n[... truncated at %d matches. Refine your pattern or increase limit ...]\n", limit))
 	}
 
-	return sb.String(), nil
+	raw := sb.String()
+	trunc := TruncateHead(raw, DefaultMaxOutputLines, DefaultMaxOutputBytes)
+	if !trunc.Truncated {
+		return raw, nil
+	}
+	return formatHeadTruncatedOutput(ctx, "glob", raw, trunc), nil
 }
 
 type grepSearchArgs struct {
@@ -229,7 +234,24 @@ func handleGrepSearch(ctx context.Context, workDir string, argsJSON string) (str
 		sb.WriteString(fmt.Sprintf("\n[... truncated at %d matches ...]\n", limit))
 	}
 
-	return sb.String(), nil
+	raw := sb.String()
+	trunc := TruncateHead(raw, DefaultMaxOutputLines, DefaultMaxOutputBytes)
+	if !trunc.Truncated {
+		return raw, nil
+	}
+	return formatHeadTruncatedOutput(ctx, "grep", raw, trunc), nil
+}
+
+func formatHeadTruncatedOutput(ctx context.Context, prefix, full string, trunc TruncationResult) string {
+	note := fmt.Sprintf("\n[... output truncated: showing first %d of %d lines (%s of %s)",
+		trunc.OutputLines, trunc.TotalLines, FormatSize(trunc.OutputBytes), FormatSize(trunc.TotalBytes))
+	if sc := SessionContextFrom(ctx); sc != nil {
+		if path, err := sc.WriteTempOutput(prefix, full); err == nil {
+			note += fmt.Sprintf(". Full output saved to %s; use read_file to inspect", path)
+		}
+	}
+	note += " ...]\n"
+	return trunc.Content + note
 }
 
 // globToRegex translates a glob pattern (*, **, ?) to an anchored regexp string.

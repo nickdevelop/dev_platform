@@ -13,6 +13,8 @@ import (
 	"devplatform/internal/core/platform"
 )
 
+const maxCommandCaptureBytes = 10 * 1024 * 1024 // 10MB safety cap against OOM
+
 type execCommandArgs struct {
 	Command   string `json:"command"`
 	TimeoutMS int    `json:"timeout_ms,omitempty"`
@@ -49,18 +51,17 @@ func handleExecuteCommand(ctx context.Context, workDir string, argsJSON string) 
 		}
 	}
 
-	timeoutMs := args.TimeoutMS
-	if timeoutMs <= 0 {
-		timeoutMs = 30000 // 30s
-	} else if timeoutMs > 120000 {
-		timeoutMs = 120000 // 120s max
+	execCtx := ctx
+	var cancel context.CancelFunc
+	if args.TimeoutMS > 0 {
+		execCtx, cancel = context.WithTimeout(ctx, time.Duration(args.TimeoutMS)*time.Millisecond)
+		defer cancel()
 	}
-
-	execCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
-	defer cancel()
 
 	cmd := buildShellCommand(execCtx, cmdStr)
 	cmd.Dir = workDir
+	// Ensure child commands never block waiting for interactive stdin from the host.
+	cmd.Stdin = nil
 
 	// Configure process group via core platform abstraction
 	osPlatform := platform.New()
@@ -73,15 +74,13 @@ func handleExecuteCommand(ctx context.Context, workDir string, argsJSON string) 
 	}
 	cmd.WaitDelay = 2 * time.Second
 
-	var stdoutBuf, stderrBuf limitedBuffer
-	stdoutBuf.limit = 100 * 1024 // 100 KB
-	stderrBuf.limit = 100 * 1024
+	stdoutBuf := limitedBuffer{limit: maxCommandCaptureBytes}
+	stderrBuf := limitedBuffer{limit: maxCommandCaptureBytes}
 
 	cmd.Stdout = &stdoutBuf
 	cmd.Stderr = &stderrBuf
 
-	startErr := cmd.Start()
-	if startErr != nil {
+	if startErr := cmd.Start(); startErr != nil {
 		return "", fmt.Errorf("start command: %w", startErr)
 	}
 
@@ -91,12 +90,13 @@ func handleExecuteCommand(ctx context.Context, workDir string, argsJSON string) 
 	waitErr := cmd.Wait()
 
 	exitCode := 0
+	timedOut := false
 	if waitErr != nil {
 		var exitErr *exec.ExitError
 		if ctx.Err() != nil {
 			return "", ctx.Err()
-		} else if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
-			return fmt.Sprintf("Command timed out after %d ms:\nStdout:\n%s\nStderr:\n%s", timeoutMs, stdoutBuf.String(), stderrBuf.String()), nil
+		} else if args.TimeoutMS > 0 && errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+			timedOut = true
 		} else if errors.As(waitErr, &exitErr) {
 			exitCode = exitErr.ExitCode()
 		} else {
@@ -104,30 +104,55 @@ func handleExecuteCommand(ctx context.Context, workDir string, argsJSON string) 
 		}
 	}
 
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Exit Code: %d\n", exitCode))
+	var raw strings.Builder
+	if timedOut {
+		raw.WriteString(fmt.Sprintf("Command timed out after %d ms:\n", args.TimeoutMS))
+	} else {
+		raw.WriteString(fmt.Sprintf("Exit Code: %d\n", exitCode))
+	}
 	if stdoutBuf.Len() > 0 {
-		sb.WriteString("Stdout:\n")
-		sb.WriteString(stdoutBuf.String())
+		raw.WriteString("Stdout:\n")
+		raw.WriteString(stdoutBuf.String())
 		if stdoutBuf.truncated {
-			sb.WriteString("\n[... stdout truncated at 100KB ...]\n")
+			raw.WriteString("\n[... stdout capture capped at 10MB ...]\n")
 		}
 	}
 	if stderrBuf.Len() > 0 {
 		if stdoutBuf.Len() > 0 {
-			sb.WriteString("\n")
+			raw.WriteString("\n")
 		}
-		sb.WriteString("Stderr:\n")
-		sb.WriteString(stderrBuf.String())
+		raw.WriteString("Stderr:\n")
+		raw.WriteString(stderrBuf.String())
 		if stderrBuf.truncated {
-			sb.WriteString("\n[... stderr truncated at 100KB ...]\n")
+			raw.WriteString("\n[... stderr capture capped at 10MB ...]\n")
 		}
 	}
-	if stdoutBuf.Len() == 0 && stderrBuf.Len() == 0 {
-		sb.WriteString("(No output)")
+	if !timedOut && stdoutBuf.Len() == 0 && stderrBuf.Len() == 0 {
+		raw.WriteString("(No output)")
 	}
 
-	return sb.String(), nil
+	full := raw.String()
+	trunc := TruncateTail(full, DefaultMaxOutputLines, DefaultMaxOutputBytes)
+	if !trunc.Truncated {
+		return full, nil
+	}
+
+	var out strings.Builder
+	if timedOut {
+		out.WriteString(fmt.Sprintf("Command timed out after %d ms (showing tail):\n", args.TimeoutMS))
+	} else {
+		out.WriteString(fmt.Sprintf("Exit Code: %d (output truncated, showing tail):\n", exitCode))
+	}
+	out.WriteString(trunc.Content)
+	out.WriteString(fmt.Sprintf("\n\n[... showing last %d of %d lines (%s of %s)",
+		trunc.OutputLines, trunc.TotalLines, FormatSize(trunc.OutputBytes), FormatSize(trunc.TotalBytes)))
+	if sc := SessionContextFrom(ctx); sc != nil {
+		if path, err := sc.WriteTempOutput("cmd", full); err == nil {
+			out.WriteString(fmt.Sprintf(". Full output saved to %s; use read_file with offset/limit to inspect earlier lines", path))
+		}
+	}
+	out.WriteString(" ...]\n")
+	return out.String(), nil
 }
 
 type limitedBuffer struct {

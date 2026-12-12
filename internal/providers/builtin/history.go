@@ -34,7 +34,32 @@ func (a *Adapter) loadTranscriptRecords(ctx context.Context, sessionID string) (
 // assistant, tool_call -> assistant tool_calls, tool_result -> tool, thinking
 // -> dropped, error -> inline note.
 func renderHistoryMessages(records []TranscriptRecord, endpoint ModelEndpoint) []chatMessage {
-	messages := make([]chatMessage, 0, len(records))
+	// If a compaction checkpoint exists, start from the latest checkpoint summary
+	// and keep only records at or after KeepFromSeq.
+	var prefixMessages []chatMessage
+	lastCompactIdx := -1
+	var latestCompact compactionRecord
+	for i := len(records) - 1; i >= 0; i-- {
+		if records[i].Kind == TranscriptCompaction {
+			if err := json.Unmarshal(records[i].Payload, &latestCompact); err == nil && strings.TrimSpace(latestCompact.Summary) != "" {
+				lastCompactIdx = i
+			}
+			break
+		}
+	}
+	if lastCompactIdx >= 0 {
+		prefixMessages = append(prefixMessages, textMessage("user", formatCompactionSummaryMessage(latestCompact)))
+		trimmed := make([]TranscriptRecord, 0, len(records)-lastCompactIdx)
+		for _, r := range records[lastCompactIdx+1:] {
+			if r.Seq >= latestCompact.KeepFromSeq {
+				trimmed = append(trimmed, r)
+			}
+		}
+		records = trimmed
+	}
+
+	messages := make([]chatMessage, 0, len(prefixMessages)+len(records))
+	messages = append(messages, prefixMessages...)
 	// A call is only replayable when it carries a usable id: a model that omits
 	// one leaves the record unanswerable, and an assistant tool_calls message
 	// without its matching tool replies is rejected by OpenAI-compatible

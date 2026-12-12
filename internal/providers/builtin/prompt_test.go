@@ -92,12 +92,15 @@ description: A helpful test skill
 		t.Errorf("missing skills XML in prompt:\n%s", prompt)
 	}
 
-	// 6. Verify temporal & OS brief
-	if !strings.Contains(prompt, "2026-03-29 15:30:00 (Sunday, UTC)") {
-		t.Errorf("missing temporal string in prompt")
+	// 6. Verify static OS brief (no volatile timestamp in system prompt for prompt cache stability)
+	if strings.Contains(prompt, "当前系统时间：") {
+		t.Errorf("system prompt should stay static and not include volatile timestamp")
 	}
 	if !strings.Contains(prompt, "操作系统环境：") {
 		t.Errorf("missing OS info in prompt")
+	}
+	if brief := pa.dynamicBrief(); !strings.Contains(brief, "2026-03-29 15:30:00 (Sunday, UTC)") {
+		t.Errorf("missing temporal string in dynamicBrief, got %q", brief)
 	}
 }
 

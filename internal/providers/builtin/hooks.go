@@ -1,0 +1,287 @@
+package builtin
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// PrepareContextArgs is passed to PrepareContextHook handlers before each LLM call.
+type PrepareContextArgs struct {
+	SessionID string
+	Directory string
+	Endpoint  ModelEndpoint
+	Messages  *[]chatMessage
+}
+
+// BeforeToolCallArgs is passed to BeforeToolCallHook handlers before a tool runs.
+// Returning a non-nil error blocks execution and returns the error as an isError tool result.
+type BeforeToolCallArgs struct {
+	SessionID string
+	Directory string
+	ToolName  string
+	InputJSON string
+	Schema    *toolSchema
+}
+
+// AfterToolCallArgs is passed to AfterToolCallHook handlers after a tool finishes.
+type AfterToolCallArgs struct {
+	SessionID string
+	Directory string
+	ToolName  string
+	InputJSON string
+	Output    *string
+	IsError   *bool
+}
+
+// BeforeCompactArgs is passed to BeforeCompactHook handlers prior to context compaction.
+// Returning an error cancels the compaction attempt.
+type BeforeCompactArgs struct {
+	SessionID string
+	Directory string
+	Endpoint  ModelEndpoint
+	Records   []TranscriptRecord
+}
+
+type (
+	PrepareContextHook func(ctx context.Context, args *PrepareContextArgs) error
+	BeforeToolCallHook func(ctx context.Context, args *BeforeToolCallArgs) error
+	AfterToolCallHook  func(ctx context.Context, args *AfterToolCallArgs)
+	BeforeCompactHook  func(ctx context.Context, args *BeforeCompactArgs) error
+)
+
+// HookPipeline holds extensible lifecycle hooks around the agent loop.
+// Builtin defenses (schema validation, context compaction) and future extensions
+// attach to these four seams without coupling into the loop core.
+type HookPipeline struct {
+	PrepareContext []PrepareContextHook
+	BeforeToolCall []BeforeToolCallHook
+	AfterToolCall  []AfterToolCallHook
+	BeforeCompact  []BeforeCompactHook
+}
+
+func (hp *HookPipeline) runPrepareContext(ctx context.Context, args *PrepareContextArgs) error {
+	if hp == nil {
+		return nil
+	}
+	for _, h := range hp.PrepareContext {
+		if h == nil {
+			continue
+		}
+		if err := h(ctx, args); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (hp *HookPipeline) runBeforeToolCall(ctx context.Context, args *BeforeToolCallArgs) error {
+	if hp == nil {
+		return nil
+	}
+	for _, h := range hp.BeforeToolCall {
+		if h == nil {
+			continue
+		}
+		if err := h(ctx, args); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (hp *HookPipeline) runAfterToolCall(ctx context.Context, args *AfterToolCallArgs) {
+	if hp == nil {
+		return
+	}
+	for _, h := range hp.AfterToolCall {
+		if h == nil {
+			continue
+		}
+		h(ctx, args)
+	}
+}
+
+func (hp *HookPipeline) runBeforeCompact(ctx context.Context, args *BeforeCompactArgs) error {
+	if hp == nil {
+		return nil
+	}
+	for _, h := range hp.BeforeCompact {
+		if h == nil {
+			continue
+		}
+		if err := h(ctx, args); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateToolSchemaArgs performs lightweight JSON Schema validation (required fields
+// and basic JSON types) before invoking a tool handler.
+func validateToolSchemaArgs(_ context.Context, args *BeforeToolCallArgs) error {
+	if args == nil || args.Schema == nil {
+		return nil
+	}
+	params := args.Schema.Function.Parameters
+	if len(params) == 0 {
+		return nil
+	}
+
+	raw := strings.TrimSpace(args.InputJSON)
+	if raw == "" {
+		raw = "{}"
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+		return fmt.Errorf("工具参数不是合法的 JSON 对象: %v", err)
+	}
+	if obj == nil {
+		obj = map[string]any{}
+	}
+
+	if reqRaw, ok := params["required"]; ok {
+		if reqSlice, ok := toStringSlice(reqRaw); ok {
+			for _, field := range reqSlice {
+				val, exists := obj[field]
+				if !exists || val == nil {
+					return fmt.Errorf("缺少必填参数 %q", field)
+				}
+			}
+		}
+	}
+
+	if props, ok := params["properties"].(map[string]any); ok {
+		for field, val := range obj {
+			if val == nil {
+				continue
+			}
+			propSpec, ok := props[field].(map[string]any)
+			if !ok {
+				continue
+			}
+			expectedType, _ := propSpec["type"].(string)
+			if expectedType != "" && !matchesJSONType(val, expectedType) {
+				return fmt.Errorf("参数 %q 类型错误：期望 %s", field, expectedType)
+			}
+		}
+	}
+	return nil
+}
+
+func toStringSlice(v any) ([]string, bool) {
+	switch s := v.(type) {
+	case []string:
+		return s, true
+	case []any:
+		out := make([]string, 0, len(s))
+		for _, item := range s {
+			if str, ok := item.(string); ok {
+				out = append(out, str)
+			}
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
+func matchesJSONType(val any, expected string) bool {
+	switch expected {
+	case "string":
+		_, ok := val.(string)
+		return ok
+	case "boolean":
+		_, ok := val.(bool)
+		return ok
+	case "integer":
+		f, ok := val.(float64)
+		return ok && f == float64(int64(f))
+	case "number":
+		_, ok := val.(float64)
+		return ok
+	case "array":
+		_, ok := val.([]any)
+		return ok
+	case "object":
+		_, ok := val.(map[string]any)
+		return ok
+	default:
+		return true
+	}
+}
+
+const doomLoopFailureThreshold = 3
+
+// doomLoopTracker detects repeated identical failing tool invocations within a turn.
+type doomLoopTracker struct {
+	lastSig string
+	count   int
+}
+
+// observe records one tool call outcome and returns true when the failure threshold is hit.
+func (d *doomLoopTracker) observe(toolName, inputJSON string, isErr bool) bool {
+	if !isErr {
+		d.lastSig = ""
+		d.count = 0
+		return false
+	}
+	sig := toolName + "|" + normalizeToolArguments(inputJSON)
+	if sig == d.lastSig {
+		d.count++
+	} else {
+		d.lastSig = sig
+		d.count = 1
+	}
+	if d.count >= doomLoopFailureThreshold {
+		d.count = 0
+		return true
+	}
+	return false
+}
+
+func isRetryableStreamError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	retryables := []string{
+		"429",
+		"rate limit",
+		"too many requests",
+		"status 500",
+		"status 502",
+		"status 503",
+		"status 504",
+		"502 bad gateway",
+		"503 service unavailable",
+		"504 gateway timeout",
+		"connection reset",
+		"broken pipe",
+		"unexpected eof",
+		"tls handshake timeout",
+		"i/o timeout",
+	}
+	for _, r := range retryables {
+		if strings.Contains(msg, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}

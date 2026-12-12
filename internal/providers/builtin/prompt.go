@@ -133,24 +133,30 @@ func (pa *promptAssembler) loadSkills(projectDir string) []skills.Skill {
 	return skills.LoadSkills(paths)
 }
 
-// workspaceBrief composes environment information including time, OS, and operational guidelines.
+// workspaceBrief composes static environment information, OS, and operational guidelines.
+// Dynamic per-turn values (such as current timestamp) are intentionally excluded
+// so the system prompt prefix remains cacheable across turns.
 func (pa *promptAssembler) workspaceBrief(projectDir string) string {
-	now := pa.nowFn()
-	timeStr := now.Format("2006-01-02 15:04:05 (Monday, MST)")
 	osArch := platform.OSArch()
 
 	return fmt.Sprintf(
 		"当前工作目录：%s\n"+
-			"操作系统环境：%s\n"+
-			"当前系统时间：%s\n\n"+
+			"操作系统环境：%s\n\n"+
 			"你运行在 dev_platform 平台进程内，通过平台注入的工具读写该工作目录。遵循以下原则：\n"+
 			"- 修改文件前先用 read_file 读取目标文件，避免盲目覆盖；edit_file 的 old_string 必须精确且唯一。\n"+
 			"- 修改代码后按需运行项目自身的测试或构建命令验证。\n"+
 			"- 工具长输出会被截断，重要信息请分步获取。\n"+
 			"- 若已挂载 memory_search / memory_save 记忆工具，在涉及跨会话偏好、历史经验或架构约束时可主动检索或沉淀长期记忆。\n"+
 			"- 回复使用简体中文。",
-		projectDir, osArch, timeStr,
+		projectDir, osArch,
 	)
+}
+
+// dynamicBrief returns per-turn volatile context (such as current wall-clock time)
+// to be prepended to the current user turn rather than the static system prompt.
+func (pa *promptAssembler) dynamicBrief() string {
+	now := pa.nowFn()
+	return fmt.Sprintf("当前系统时间：%s", now.Format("2006-01-02 15:04:05 (Monday, MST)"))
 }
 
 // readContextFile reads a single context file safely with size and BOM guards.

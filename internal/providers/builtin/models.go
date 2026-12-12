@@ -17,6 +17,8 @@ type ModelEndpoint struct {
 	ModelID string
 	// SupportsImage reports whether the model accepts image parts.
 	SupportsImage bool
+	// ContextWindow is the model's optional token limit; 0 falls back to a conservative default.
+	ContextWindow int
 }
 
 // ModelResolver answers which model endpoints exist and how a model choice

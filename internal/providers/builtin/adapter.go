@@ -105,6 +105,21 @@ type sessionState struct {
 	cancelled context.CancelFunc
 	// recordSeq counts appended transcript records (1-based).
 	recordSeq int
+	// toolCtx tracks per-session read snapshots and spilled temp outputs.
+	toolCtx *tools.SessionContext
+	// steering queues mid-turn user messages to be injected between tool calls.
+	steering []agents.SendMessageRequest
+}
+
+func newSessionState(title, model, permissionMode string) *sessionState {
+	return &sessionState{
+		title:          title,
+		model:          model,
+		permissionMode: strings.TrimSpace(permissionMode),
+		approvals:      make(map[string]bool),
+		pending:        make(map[string]*permissionPending),
+		toolCtx:        tools.NewSessionContext(),
+	}
 }
 
 // allPermissions returns pending permission payload snapshots.
@@ -136,8 +151,10 @@ type Adapter struct {
 	resolveSteps  func() int
 	registry      *tools.Registry
 	externalTools ExternalToolProvider
-	memoryHook    TurnMemoryHook
-	completions   *completer
+	memoryHook     TurnMemoryHook
+	hooks          HookPipeline
+	retryBaseDelay time.Duration
+	completions    *completer
 	now          func() time.Time
 	newID        func() (string, error)
 
@@ -171,8 +188,9 @@ func New(options Options) *Adapter {
 		resolveSteps:  options.ResolveMaxTurnSteps,
 		registry:      tools.NewRegistry(),
 		externalTools: options.ExternalTools,
-		memoryHook:    options.TurnMemoryHook,
-		completions:   &completer{client: options.HTTPClient},
+		memoryHook:     options.TurnMemoryHook,
+		retryBaseDelay: 200 * time.Millisecond,
+		completions:    &completer{client: options.HTTPClient},
 		now:          options.Now,
 		newID:        options.NewID,
 		instances:    make(map[string]*instance),
@@ -185,6 +203,7 @@ func New(options Options) *Adapter {
 	if adapter.maxSteps == 0 {
 		adapter.maxSteps = defaultTurnSteps
 	}
+	adapter.hooks.BeforeToolCall = append(adapter.hooks.BeforeToolCall, validateToolSchemaArgs)
 	if adapter.now == nil {
 		adapter.now = func() time.Time { return time.Now().UTC() }
 	}
@@ -353,10 +372,12 @@ func (a *Adapter) StopInstance(ctx context.Context, instanceID string) error {
 	}
 	a.mu.Lock()
 	inst, ok := a.instances[instanceID]
+	var closedSessions []*sessionState
 	if ok {
 		delete(a.instances, instanceID)
-		for key := range a.sessions {
+		for key, state := range a.sessions {
 			if key.instanceID == instanceID {
+				closedSessions = append(closedSessions, state)
 				delete(a.sessions, key)
 			}
 		}
@@ -366,6 +387,11 @@ func (a *Adapter) StopInstance(ctx context.Context, instanceID string) error {
 		return nil
 	}
 	inst.stop()
+	for _, state := range closedSessions {
+		if state != nil && state.toolCtx != nil {
+			state.toolCtx.Close()
+		}
+	}
 	return nil
 }
 
@@ -409,13 +435,7 @@ func (a *Adapter) CreateSession(ctx context.Context, instanceID string, options 
 		a.mu.Unlock()
 		return nil, fmt.Errorf("builtin: allocate session id: %w", err)
 	}
-	a.sessions[sessionKey{instanceID: instanceID, sessionID: id}] = &sessionState{
-		title:          options.Title,
-		model:          options.Model,
-		permissionMode: strings.TrimSpace(options.PermissionMode),
-		approvals:      make(map[string]bool),
-		pending:        make(map[string]*permissionPending),
-	}
+	a.sessions[sessionKey{instanceID: instanceID, sessionID: id}] = newSessionState(options.Title, options.Model, options.PermissionMode)
 	a.mu.Unlock()
 
 	if err := a.store.CreateSession(ctx, TranscriptSession{
@@ -454,11 +474,7 @@ func (a *Adapter) ContinueSession(ctx context.Context, ref agents.SessionRef) (*
 	a.mu.Lock()
 	state, ok := a.sessions[sessionKey{instanceID: ref.InstanceID, sessionID: ref.SessionID}]
 	if !ok {
-		state = &sessionState{
-			title:     ref.Title,
-			approvals: make(map[string]bool),
-			pending:   make(map[string]*permissionPending),
-		}
+		state = newSessionState(ref.Title, "", "")
 		a.sessions[sessionKey{instanceID: ref.InstanceID, sessionID: ref.SessionID}] = state
 	}
 	if ref.Title != "" && state.title == "" {
@@ -503,18 +519,14 @@ func (a *Adapter) SendMessage(ctx context.Context, ref agents.SessionRef, messag
 	a.mu.Lock()
 	state, ok := a.sessions[sessionKey{instanceID: ref.InstanceID, sessionID: ref.SessionID}]
 	if !ok {
-		state = &sessionState{
-			title:          ref.Title,
-			model:          message.Model,
-			permissionMode: strings.TrimSpace(message.PermissionMode),
-			approvals:      make(map[string]bool),
-			pending:        make(map[string]*permissionPending),
-		}
+		state = newSessionState(ref.Title, message.Model, message.PermissionMode)
 		a.sessions[sessionKey{instanceID: ref.InstanceID, sessionID: ref.SessionID}] = state
 	}
 	if state.running != nil {
+		// Queue as a steering message to be injected at the next tool boundary.
+		state.steering = append(state.steering, message)
 		a.mu.Unlock()
-		return fmt.Errorf("builtin: session %q already has a running turn", ref.SessionID)
+		return nil
 	}
 	if message.Model != "" {
 		state.model = message.Model

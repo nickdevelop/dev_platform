@@ -24,6 +24,9 @@ const (
 	TranscriptToolResult TranscriptKind = "tool_result"
 	// TranscriptError is one turn failure record.
 	TranscriptError TranscriptKind = "error"
+	// TranscriptCompaction is a context compaction checkpoint carrying a summary
+	// of earlier turns and deterministic file operation tracking.
+	TranscriptCompaction TranscriptKind = "compaction"
 )
 
 // TranscriptSession describes the owning record of one stored conversation.
@@ -77,6 +80,15 @@ type toolResultRecord struct {
 	CallID  string `json:"callId"`
 	Output  string `json:"output"`
 	IsError bool   `json:"isError,omitempty"`
+}
+
+// compactionRecord stores a context compaction checkpoint: the generated summary,
+// the first transcript sequence kept verbatim after the checkpoint, and tracked files.
+type compactionRecord struct {
+	Summary       string   `json:"summary"`
+	KeepFromSeq   int      `json:"keepFromSeq"`
+	ReadFiles     []string `json:"readFiles,omitempty"`
+	ModifiedFiles []string `json:"modifiedFiles,omitempty"`
 }
 
 // maxStoredImageBytes bounds one image's stored base64 body. Borderline

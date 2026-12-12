@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"devplatform/internal/core/agents"
+	"devplatform/internal/providers/builtin/tools"
 )
 
 // turn is one in-flight conversation turn: its context cancels on interrupt
@@ -53,6 +54,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		if state.running == current {
 			state.running = nil
 			state.cancelled = nil
+			state.steering = nil
 		}
 		a.mu.Unlock()
 		current.cancel()
@@ -95,23 +97,40 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 
 	// Rebuild the conversation context from the pre-turn snapshot (so a
 	// session survives restarts) and add the fresh user message exactly once.
-	history := renderHistoryMessages(records, endpoint)
-	messages := make([]chatMessage, 0, len(history)+3)
-	prompt := a.systemPrompt(ctx, inst.directory)
-	if a.memoryHook != nil && strings.TrimSpace(message.Text) != "" {
-		if recalled, rErr := a.memoryHook.RecallContext(ctx, inst.directory, message.Text); rErr == nil && strings.TrimSpace(recalled) != "" {
-			if prompt != "" {
-				prompt += "\n\n---\n\n" + recalled
-			} else {
-				prompt = recalled
-			}
+	// Keep systemPrompt static for prompt cache stability; per-turn volatile
+	// context (clock, recalled memory) rides on the current user message.
+	staticPrompt := a.systemPrompt(ctx, inst.directory)
+	rebuildMessages := func(currentUserMsg chatMessage) ([]chatMessage, error) {
+		latestRecords, lerr := a.loadTranscriptRecords(ctx, ref.SessionID)
+		if lerr != nil {
+			return nil, lerr
 		}
+		history := renderHistoryMessages(latestRecords, endpoint)
+		out := make([]chatMessage, 0, len(history)+2)
+		if staticPrompt != "" {
+			out = append(out, textMessage("system", staticPrompt))
+		}
+		out = append(out, history...)
+		// Only append currentUserMsg if not already persisted in latestRecords;
+		// since buildTurnUserMessage is only used for the active turn, latestRecords
+		// after recordSession already includes the raw user record, so replace the
+		// trailing plain user message with the dynamically enriched one when needed.
+		if len(out) > 0 && out[len(out)-1].Role == "user" {
+			out[len(out)-1] = currentUserMsg
+		} else {
+			out = append(out, currentUserMsg)
+		}
+		return out, nil
 	}
-	if prompt != "" {
-		messages = append(messages, textMessage("system", prompt))
+
+	_ = records
+	currentUserMsg := a.buildTurnUserMessage(ctx, inst.directory, message, endpoint)
+	messages := make([]chatMessage, 0, len(records)+2)
+	if staticPrompt != "" {
+		messages = append(messages, textMessage("system", staticPrompt))
 	}
-	messages = append(messages, history...)
-	messages = append(messages, userChatMessage(message, endpoint))
+	messages = append(messages, renderHistoryMessages(records, endpoint)...)
+	messages = append(messages, currentUserMsg)
 
 	var extTools []ExternalToolDef
 	if a.externalTools != nil {
@@ -120,16 +139,39 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		}
 	}
 	schemas, extMap := buildSchemas(a.registry, extTools)
+	schemaByName := indexToolSchemas(schemas)
 	mode := a.permMode()
 	if state.permissionMode != "" {
 		mode = state.permissionMode
 	}
 	limit := a.stepLimit()
+	doom := &doomLoopTracker{}
+	overflowRetries := 0
 	for steps := 1; ctx.Err() == nil; steps++ {
 		if limit > 0 && steps > limit {
 			a.failTurn(inst, ref, current, "step_limit",
 				fmt.Sprintf("单轮工具调用步数超过上限（%d 步），回合已终止。", limit))
 			return
+		}
+
+		if err := a.hooks.runPrepareContext(ctx, &PrepareContextArgs{
+			SessionID: ref.SessionID,
+			Directory: inst.directory,
+			Endpoint:  endpoint,
+			Messages:  &messages,
+		}); err != nil {
+			a.failTurn(inst, ref, current, "hook_error", err.Error())
+			return
+		}
+
+		// Proactive context compaction when approaching the model context window.
+		if shouldCompactProactively(messages, endpoint) {
+			keepTokens := contextWindowFor(endpoint) / compactionKeepFraction
+			if compacted, cerr := a.tryCompact(ctx, ref, state, inst.directory, endpoint, keepTokens, false); cerr == nil && compacted {
+				if rebuilt, rerr := rebuildMessages(currentUserMsg); rerr == nil {
+					messages = rebuilt
+				}
+			}
 		}
 
 		stepStartTime := time.Now()
@@ -168,7 +210,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		// preceded, so a client saw the card before the sentence explaining it.
 		// Reasoning closes as soon as the model transitions into text or tool
 		// calls so settled thinking precedes assistant speech in live order.
-		result, streamErr := a.completions.streamChat(ctx, endpoint, messages, schemas, func(delta streamDelta) {
+		result, streamErr := a.streamWithRetry(ctx, endpoint, messages, schemas, func(delta streamDelta) {
 			if delta.Reasoning != "" {
 				if reasoningStartedAt.IsZero() {
 					reasoningStartedAt = time.Now()
@@ -187,6 +229,19 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 				a.cancelTurn(inst, ref, current)
 				return
 			}
+			// Passive overflow recovery: compact older turns and retry when the
+			// provider rejects the request for exceeding context length.
+			if isContextOverflowError(streamErr) && overflowRetries < maxOverflowCompactionRetries {
+				overflowRetries++
+				keepTokens := contextWindowFor(endpoint) / (compactionKeepFraction * 2)
+				if compacted, cerr := a.tryCompact(ctx, ref, state, inst.directory, endpoint, keepTokens, true); cerr == nil && compacted {
+					if rebuilt, rerr := rebuildMessages(currentUserMsg); rerr == nil {
+						messages = rebuilt
+						steps--
+						continue
+					}
+				}
+			}
 			a.failTurn(inst, ref, current, "model_error", streamErr.Error())
 			return
 		}
@@ -198,6 +253,10 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		}
 
 		if len(result.ToolCalls) == 0 {
+			if steerMsgs := a.popSteering(state); len(steerMsgs) > 0 {
+				a.applySteeringMessages(ctx, inst, ref, state, endpoint, &messages, steerMsgs)
+				continue
+			}
 			a.finalizeTurn(inst, ref, state, current, endpoint, message.Text, result)
 			return
 		}
@@ -211,10 +270,23 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 			return buildAssistantNoteRecords(seq, result, a.now()), nil
 		})
 
-		for _, call := range result.ToolCalls {
-			if exit := a.executeToolCall(ctx, inst, ref, state, mode, current, &messages, call, extMap); exit == toolLoopExitCancelled {
+		for idx, call := range result.ToolCalls {
+			exit, toolFailed := a.executeToolCall(ctx, inst, ref, state, mode, current, &messages, call, extMap, schemaByName)
+			if exit == toolLoopExitCancelled {
 				a.cancelTurn(inst, ref, current)
 				return
+			}
+			if doom.observe(call.Function.Name, call.Function.Arguments, toolFailed) {
+				messages = append(messages, textMessage("user",
+					fmt.Sprintf("系统提示：你已连续 %d 次使用相同参数调用 %s 且均失败。请停止重复尝试，换一种思路、检查前置条件或直接向用户说明情况并求助。",
+						doomLoopFailureThreshold, call.Function.Name)))
+			}
+			if steerMsgs := a.popSteering(state); len(steerMsgs) > 0 {
+				for _, skipped := range result.ToolCalls[idx+1:] {
+					a.skipToolCallForSteering(inst, ref, state, &messages, skipped)
+				}
+				a.applySteeringMessages(ctx, inst, ref, state, endpoint, &messages, steerMsgs)
+				break
 			}
 		}
 	}
@@ -300,7 +372,8 @@ func (a *Adapter) executeToolCall(
 	messages *[]chatMessage,
 	call wireToolCall,
 	extMap map[string]ExternalToolDef,
-) toolLoopExit {
+	schemaByName map[string]*toolSchema,
+) (toolLoopExit, bool) {
 	callID := call.ID
 	if callID == "" {
 		callID = fmt.Sprintf("call-%d", time.Now().UnixNano())
@@ -344,29 +417,53 @@ func (a *Adapter) executeToolCall(
 		// The call was announced before the interrupt landed. Answer it anyway,
 		// so the card settles instead of showing "running" forever.
 		a.publishToolResult(inst, ref, state, callID, "工具调用已中断，未产生结果。", true)
-		return toolLoopExitCancelled
+		return toolLoopExitCancelled, true
 	case !approved:
 		output = "用户拒绝本次执行。如果需要继续，请先解释方案并重新请求授权。"
 		isErr = true
 	default:
-		var executed string
-		var execErr error
-		if extMeta != nil && a.externalTools != nil {
-			executed, execErr = a.externalTools.CallTool(ctx, inst.directory, ref.SessionID, toolName, inputJSON)
-		} else {
-			executed, execErr = a.registry.Execute(ctx, inst.directory, toolName, inputJSON)
+		beforeArgs := &BeforeToolCallArgs{
+			SessionID: ref.SessionID,
+			Directory: inst.directory,
+			ToolName:  toolName,
+			InputJSON: inputJSON,
+			Schema:    schemaByName[toolName],
 		}
-		if execErr != nil && ctx.Err() != nil {
-			a.publishToolResult(inst, ref, state, callID, "工具调用已中断，未产生结果。", true)
-			return toolLoopExitCancelled
-		}
-		if execErr != nil {
-			output = fmt.Sprintf("工具执行失败：%v", execErr)
+		if hookErr := a.hooks.runBeforeToolCall(ctx, beforeArgs); hookErr != nil {
+			output = fmt.Sprintf("工具参数或前置检查失败：%v", hookErr)
 			isErr = true
 		} else {
-			output = executed
+			var executed string
+			var execErr error
+			if extMeta != nil && a.externalTools != nil {
+				executed, execErr = a.externalTools.CallTool(ctx, inst.directory, ref.SessionID, toolName, beforeArgs.InputJSON)
+			} else {
+				execCtx := ctx
+				if state != nil && state.toolCtx != nil {
+					execCtx = tools.WithSessionContext(ctx, state.toolCtx)
+				}
+				executed, execErr = a.registry.Execute(execCtx, inst.directory, toolName, beforeArgs.InputJSON)
+			}
+			if execErr != nil && ctx.Err() != nil {
+				a.publishToolResult(inst, ref, state, callID, "工具调用已中断，未产生结果。", true)
+				return toolLoopExitCancelled, true
+			}
+			if execErr != nil {
+				output = fmt.Sprintf("工具执行失败：%v", execErr)
+				isErr = true
+			} else {
+				output = executed
+			}
 		}
 	}
+	a.hooks.runAfterToolCall(ctx, &AfterToolCallArgs{
+		SessionID: ref.SessionID,
+		Directory: inst.directory,
+		ToolName:  toolName,
+		InputJSON: inputJSON,
+		Output:    &output,
+		IsError:   &isErr,
+	})
 	// Publish the raw tool output; the stored transcript keeps the same
 	// model-facing output so later turns rebuild an honest context.
 	a.publishToolResult(inst, ref, state, callID, output, isErr)
@@ -376,7 +473,7 @@ func (a *Adapter) executeToolCall(
 		Content:    jsonOrString(output),
 		ToolCallID: callID,
 	})
-	return toolLoopExitContinue
+	return toolLoopExitContinue, isErr
 }
 
 // publishToolResult publishes one tool outcome and records it. The event and
@@ -574,4 +671,167 @@ func (a *Adapter) seededRecordCount(sessionID string) int {
 		return 0
 	}
 	return len(records)
+}
+
+func (a *Adapter) buildTurnUserMessage(ctx context.Context, directory string, message agents.SendMessageRequest, endpoint ModelEndpoint) chatMessage {
+	var prefixes []string
+	if a.prompts != nil {
+		if brief := strings.TrimSpace(a.prompts.dynamicBrief()); brief != "" {
+			prefixes = append(prefixes, brief)
+		}
+	}
+	if a.memoryHook != nil && strings.TrimSpace(message.Text) != "" {
+		if recalled, rErr := a.memoryHook.RecallContext(ctx, directory, message.Text); rErr == nil && strings.TrimSpace(recalled) != "" {
+			prefixes = append(prefixes, strings.TrimSpace(recalled))
+		}
+	}
+	if len(prefixes) == 0 {
+		return userChatMessage(message, endpoint)
+	}
+	enriched := message
+	prefixBlock := "[当前轮次上下文]\n" + strings.Join(prefixes, "\n\n")
+	if strings.TrimSpace(enriched.Text) != "" {
+		enriched.Text = prefixBlock + "\n\n---\n\n" + enriched.Text
+	} else {
+		enriched.Text = prefixBlock
+	}
+	return userChatMessage(enriched, endpoint)
+}
+
+func indexToolSchemas(schemas []toolSchema) map[string]*toolSchema {
+	out := make(map[string]*toolSchema, len(schemas))
+	for i := range schemas {
+		s := schemas[i]
+		out[s.Function.Name] = &s
+	}
+	return out
+}
+
+func (a *Adapter) tryCompact(
+	ctx context.Context,
+	ref agents.SessionRef,
+	state *sessionState,
+	directory string,
+	endpoint ModelEndpoint,
+	keepTokens int,
+	force bool,
+) (bool, error) {
+	records, err := a.loadTranscriptRecords(ctx, ref.SessionID)
+	if err != nil {
+		return false, err
+	}
+	if herr := a.hooks.runBeforeCompact(ctx, &BeforeCompactArgs{
+		SessionID: ref.SessionID,
+		Directory: directory,
+		Endpoint:  endpoint,
+		Records:   records,
+	}); herr != nil {
+		return false, herr
+	}
+	_, compacted, err := a.compactTranscript(ctx, ref, state, endpoint, keepTokens, force)
+	return compacted, err
+}
+
+func (a *Adapter) streamWithRetry(
+	ctx context.Context,
+	endpoint ModelEndpoint,
+	messages []chatMessage,
+	schemas []toolSchema,
+	onDelta func(streamDelta),
+) (*assistantResult, error) {
+	const maxAttempts = 3
+	baseDelay := a.retryBaseDelay
+	if baseDelay <= 0 {
+		baseDelay = 200 * time.Millisecond
+	}
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			delay := baseDelay << (attempt - 1)
+			if !sleepWithContext(ctx, delay) {
+				return nil, ctx.Err()
+			}
+		}
+		res, err := a.completions.streamChat(ctx, endpoint, messages, schemas, onDelta)
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil || !isRetryableStreamError(err) {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+func (a *Adapter) popSteering(state *sessionState) []agents.SendMessageRequest {
+	if state == nil {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(state.steering) == 0 {
+		return nil
+	}
+	out := make([]agents.SendMessageRequest, len(state.steering))
+	copy(out, state.steering)
+	state.steering = nil
+	return out
+}
+
+func (a *Adapter) skipToolCallForSteering(
+	inst *instance,
+	ref agents.SessionRef,
+	state *sessionState,
+	messages *[]chatMessage,
+	call wireToolCall,
+) {
+	callID := call.ID
+	if callID == "" {
+		callID = fmt.Sprintf("call-%d", time.Now().UnixNano())
+	}
+	inst.publish(agents.NormalizedEvent{
+		Type:      agents.EventToolCall,
+		SessionID: ref.SessionID,
+		Timestamp: a.now(),
+		ToolCall: &agents.ToolCallPayload{
+			CallID: callID,
+			Name:   call.Function.Name,
+			Input:  json.RawMessage(normalizeToolArguments(call.Function.Arguments)),
+		},
+	})
+	a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
+		return []TranscriptRecord{buildToolCallRecordWithApproval(seq, call.Function.Name, callID, json.RawMessage(call.Function.Arguments), false, a.now())}, nil
+	})
+	const skippedMsg = "因用户发送了新的插队纠偏指令，已跳过本次工具执行。"
+	a.publishToolResult(inst, ref, state, callID, skippedMsg, true)
+	*messages = append(*messages, chatMessage{
+		Role:       "tool",
+		Content:    jsonOrString(skippedMsg),
+		ToolCallID: callID,
+	})
+}
+
+func (a *Adapter) applySteeringMessages(
+	ctx context.Context,
+	inst *instance,
+	ref agents.SessionRef,
+	state *sessionState,
+	endpoint ModelEndpoint,
+	messages *[]chatMessage,
+	steerings []agents.SendMessageRequest,
+) {
+	for _, steer := range steerings {
+		now := a.now()
+		a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
+			return []TranscriptRecord{buildUserRecord(seq, steer, now)}, nil
+		})
+		inst.publish(agents.NormalizedEvent{
+			Type:      agents.EventMessage,
+			SessionID: ref.SessionID,
+			Timestamp: now,
+			Message:   &agents.MessagePayload{Role: "user", Text: steer.Text, Images: steer.Images, Final: true},
+		})
+		*messages = append(*messages, a.buildTurnUserMessage(ctx, inst.directory, steer, endpoint))
+	}
 }

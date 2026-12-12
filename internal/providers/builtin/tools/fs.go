@@ -106,6 +106,25 @@ func handleReadFile(ctx context.Context, workDir string, argsJSON string) (strin
 		return fmt.Sprintf("[File %s has only %d lines; requested offset was %d]", args.Path, lineNum, offset), nil
 	}
 
+	// Record file snapshot in session context when active so edit_file can verify
+	// read-before-edit and detect external modifications.
+	if sc := SessionContextFrom(ctx); sc != nil {
+		if fullBytes, rerr := os.ReadFile(targetPath); rerr == nil {
+			sc.RecordFileState(targetPath, info, fullBytes)
+		}
+	}
+
+	rawOut := sb.String()
+	trunc := TruncateHead(rawOut, limit, DefaultMaxOutputBytes)
+	if trunc.FirstLineExceedsLimit {
+		return fmt.Sprintf("[Line %d in %s exceeds %s byte limit; file cannot be displayed inline]",
+			offset, args.Path, FormatSize(DefaultMaxOutputBytes)), nil
+	}
+	if trunc.Truncated {
+		nextOffset := offset + trunc.OutputLines
+		return trunc.Content + fmt.Sprintf("\n[... output truncated at %s (%d lines shown starting at line %d). Use offset=%d to read more ...]\n",
+			FormatSize(trunc.OutputBytes), trunc.OutputLines, offset, nextOffset), nil
+	}
 	if hasMore {
 		sb.WriteString(fmt.Sprintf("\n[... output truncated: read %d lines starting at line %d. Use offset=%d to read more ...]\n", limit, offset, lineNum))
 	}
@@ -132,13 +151,28 @@ func handleWriteFile(ctx context.Context, workDir string, argsJSON string) (stri
 		return "", err
 	}
 
+	if sc := SessionContextFrom(ctx); sc != nil {
+		if info, serr := os.Stat(targetPath); serr == nil && !info.IsDir() {
+			if existing, rerr := os.ReadFile(targetPath); rerr == nil {
+				if cerr := sc.CheckEditable(targetPath, args.Path, info, existing); cerr != nil {
+					return "", cerr
+				}
+			}
+		}
+	}
+
 	dir := filepath.Dir(targetPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("create parent directory: %w", err)
 	}
 
-	if err := os.WriteFile(targetPath, []byte(args.Content), 0o644); err != nil {
+	newBytes := []byte(args.Content)
+	if err := os.WriteFile(targetPath, newBytes, 0o644); err != nil {
 		return "", fmt.Errorf("write file: %w", err)
+	}
+	if sc := SessionContextFrom(ctx); sc != nil {
+		info, _ := os.Stat(targetPath)
+		sc.RecordFileState(targetPath, info, newBytes)
 	}
 
 	lineCount := strings.Count(args.Content, "\n")
@@ -176,6 +210,14 @@ func handleEditFile(ctx context.Context, workDir string, argsJSON string) (strin
 		return "", err
 	}
 
+	info, err := os.Stat(targetPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("file not found: %s", args.Path)
+		}
+		return "", fmt.Errorf("stat file: %w", err)
+	}
+
 	contentBytes, err := os.ReadFile(targetPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -183,47 +225,25 @@ func handleEditFile(ctx context.Context, workDir string, argsJSON string) (strin
 		}
 		return "", fmt.Errorf("read file for edit: %w", err)
 	}
-	content := string(contentBytes)
-
-	// Step 1: exact match count
-	occurrences := strings.Count(content, args.OldString)
-	if occurrences == 0 {
-		// Normalize line endings to test CRLF vs LF
-		normalizedContent := strings.ReplaceAll(content, "\r\n", "\n")
-		normalizedOld := strings.ReplaceAll(args.OldString, "\r\n", "\n")
-		if strings.Contains(normalizedContent, normalizedOld) {
-			// Content has line ending mismatch; convert old_string to match target
-			if strings.Contains(content, "\r\n") {
-				args.OldString = strings.ReplaceAll(normalizedOld, "\n", "\r\n")
-				args.NewString = strings.ReplaceAll(strings.ReplaceAll(args.NewString, "\r\n", "\n"), "\n", "\r\n")
-			} else {
-				args.OldString = normalizedOld
-				args.NewString = strings.ReplaceAll(args.NewString, "\r\n", "\n")
-			}
-			occurrences = strings.Count(content, args.OldString)
+	if sc := SessionContextFrom(ctx); sc != nil {
+		if cerr := sc.CheckEditable(targetPath, args.Path, info, contentBytes); cerr != nil {
+			return "", cerr
 		}
 	}
+	content := string(contentBytes)
 
-	if occurrences == 0 {
-		return "", fmt.Errorf("edit_file failed: old_string not found in %s. Please verify the exact text including whitespace and line breaks", args.Path)
+	newContent, replacementsMade, err := applyEditMatch(content, args.OldString, args.NewString, args.ReplaceAll, args.Path)
+	if err != nil {
+		return "", err
 	}
 
-	if occurrences > 1 && !args.ReplaceAll {
-		return "", fmt.Errorf("edit_file failed: old_string matches %d occurrences in %s. Please provide more surrounding context to uniquely identify the location, or set replace_all: true", occurrences, args.Path)
-	}
-
-	var newContent string
-	var replacementsMade int
-	if args.ReplaceAll {
-		newContent = strings.ReplaceAll(content, args.OldString, args.NewString)
-		replacementsMade = occurrences
-	} else {
-		newContent = strings.Replace(content, args.OldString, args.NewString, 1)
-		replacementsMade = 1
-	}
-
-	if err := os.WriteFile(targetPath, []byte(newContent), 0o644); err != nil {
+	newBytes := []byte(newContent)
+	if err := os.WriteFile(targetPath, newBytes, 0o644); err != nil {
 		return "", fmt.Errorf("save edited file: %w", err)
+	}
+	if sc := SessionContextFrom(ctx); sc != nil {
+		newInfo, _ := os.Stat(targetPath)
+		sc.RecordFileState(targetPath, newInfo, newBytes)
 	}
 
 	return fmt.Sprintf("Successfully replaced %d occurrence(s) in %s", replacementsMade, args.Path), nil
