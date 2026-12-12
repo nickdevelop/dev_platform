@@ -15,7 +15,6 @@ import {
   imageValidationError,
 } from '../composer/imageFiles'
 import { useComposerKeyboard } from '../composer/useComposerKeyboard'
-import { UiAlert } from '../../../shared/ui'
 
 const MAX_IMAGES = 4
 
@@ -183,15 +182,30 @@ function closePreview() {
       <button type="button" class="chat-edit-cancel font-medium text-accent hover:underline" @click="emit('cancel-edit')">取消</button>
     </div>
 
-    <UiAlert v-if="!props.hasModels" variant="warning" class="chat-composer-note">
-      尚未配置可用模型，请先到「设置 → 模型管理」添加并启用模型。
-    </UiAlert>
-    <UiAlert v-else-if="imageModeBlocked" variant="warning" class="chat-composer-note">
-      当前模型不支持图片输入，请更换模型或移除图片。
-    </UiAlert>
-    <UiAlert v-if="notice" variant="warning" class="chat-composer-note">
-      {{ notice }}
-    </UiAlert>
+    <el-alert
+      v-if="!props.hasModels"
+      type="warning"
+      :closable="false"
+      show-icon
+      class="chat-composer-note"
+      title="尚未配置可用模型，请先到「设置 → 模型管理」添加并启用模型。"
+    />
+    <el-alert
+      v-else-if="imageModeBlocked"
+      type="warning"
+      :closable="false"
+      show-icon
+      class="chat-composer-note"
+      title="当前模型不支持图片输入，请更换模型或移除图片。"
+    />
+    <el-alert
+      v-if="notice"
+      type="warning"
+      :closable="false"
+      show-icon
+      class="chat-composer-note"
+      :title="notice"
+    />
 
     <ChatComposerFrame
       :model-value="props.text"

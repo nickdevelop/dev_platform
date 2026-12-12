@@ -9,12 +9,23 @@ import (
 	"devplatform/internal/app/database"
 )
 
-type Repository struct {
+// Repository abstracts prompt persistence.
+type Repository interface {
+	Create(p Prompt) (Prompt, error)
+	Get(id uint) (Prompt, error)
+	List(keyword string, promptType string) ([]Prompt, error)
+	Update(p Prompt) (Prompt, error)
+	IsInUse(id uint) (bool, error)
+	Delete(id uint) error
+}
+
+// GORMRepository implements Repository over GORM.
+type GORMRepository struct {
 	db *gorm.DB
 }
 
-func NewRepository(db *gorm.DB) *Repository {
-	return &Repository{db: db}
+func NewRepository(db *gorm.DB) *GORMRepository {
+	return &GORMRepository{db: db}
 }
 
 func toDB(p Prompt) database.Prompt {
@@ -41,7 +52,7 @@ func fromDB(row database.Prompt) Prompt {
 	}
 }
 
-func (r *Repository) Create(p Prompt) (Prompt, error) {
+func (r *GORMRepository) Create(p Prompt) (Prompt, error) {
 	row := toDB(p)
 	if err := r.db.Create(&row).Error; err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -52,7 +63,7 @@ func (r *Repository) Create(p Prompt) (Prompt, error) {
 	return fromDB(row), nil
 }
 
-func (r *Repository) Get(id uint) (Prompt, error) {
+func (r *GORMRepository) Get(id uint) (Prompt, error) {
 	var row database.Prompt
 	if err := r.db.First(&row, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -63,7 +74,7 @@ func (r *Repository) Get(id uint) (Prompt, error) {
 	return fromDB(row), nil
 }
 
-func (r *Repository) List(keyword string, promptType string) ([]Prompt, error) {
+func (r *GORMRepository) List(keyword string, promptType string) ([]Prompt, error) {
 	var rows []database.Prompt
 	q := r.db.Model(&database.Prompt{})
 	if strings.TrimSpace(keyword) != "" {
@@ -83,7 +94,7 @@ func (r *Repository) List(keyword string, promptType string) ([]Prompt, error) {
 	return out, nil
 }
 
-func (r *Repository) Update(p Prompt) (Prompt, error) {
+func (r *GORMRepository) Update(p Prompt) (Prompt, error) {
 	row := toDB(p)
 	if err := r.db.Save(&row).Error; err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -94,7 +105,7 @@ func (r *Repository) Update(p Prompt) (Prompt, error) {
 	return fromDB(row), nil
 }
 
-func (r *Repository) IsInUse(id uint) (bool, error) {
+func (r *GORMRepository) IsInUse(id uint) (bool, error) {
 	if r.db.Migrator().HasTable(&database.AgentRole{}) {
 		var count int64
 		if err := r.db.Model(&database.AgentRole{}).Where("prompt_id = ?", id).Count(&count).Error; err != nil {
@@ -125,7 +136,7 @@ func (r *Repository) IsInUse(id uint) (bool, error) {
 	return false, nil
 }
 
-func (r *Repository) Delete(id uint) error {
+func (r *GORMRepository) Delete(id uint) error {
 	res := r.db.Delete(&database.Prompt{}, "id = ?", id)
 	if res.Error != nil {
 		return res.Error

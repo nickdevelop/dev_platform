@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+
+	"devplatform/internal/transport/httpx"
 )
 
 // RegisterRoutes registers the settings routes under r. The caller must
@@ -33,14 +35,9 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	r.POST("/agents/:backend/detect", s.handleDetectAgent)
 }
 
-// errorResponse is the JSON error envelope for settings API failures.
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 // respondError stops the chain and writes a JSON error envelope.
 func respondError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 func (s *Service) handleGetAppearance(c *gin.Context) {

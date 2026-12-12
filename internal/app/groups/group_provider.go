@@ -9,11 +9,11 @@ import (
 
 // Provider implements flow.GroupProvider to allow flow.Engine to load group task metadata.
 type Provider struct {
-	repo *Repository
+	repo Repository
 }
 
 // NewProvider creates a new flow group provider.
-func NewProvider(repo *Repository) *Provider {
+func NewProvider(repo Repository) *Provider {
 	return &Provider{repo: repo}
 }
 

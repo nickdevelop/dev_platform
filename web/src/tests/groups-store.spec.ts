@@ -80,35 +80,7 @@ describe('useGroupsStore', () => {
     expect(store.activeGroupDetail?.members.length).toBe(1)
   })
 
-  it('manages group tasks with worktree scoping', async () => {
-    const mockTasks: groupsApi.GroupTask[] = [
-      {
-        id: 101,
-        groupId: 1,
-        title: '用户鉴权工作树开发',
-        description: '在 feat/auth 工作树下完成',
-        projectId: 7,
-        worktreeId: 12,
-        prompt: '实现基于 session 的跨域单点登录',
-        scheduleType: 'manual',
-        scheduleEnabled: false,
-        status: 'active',
-        createdAt: '2026-11-18T12:00:00Z',
-        updatedAt: '2026-11-18T12:00:00Z',
-      },
-    ]
-
-    vi.spyOn(groupsApi, 'listGroupTasks').mockResolvedValue(mockTasks)
-
-    const store = useGroupsStore()
-    await store.loadGroupTasks(1)
-
-    expect(store.groupTasks.length).toBe(1)
-    expect(store.groupTasks[0].worktreeId).toBe(12)
-    expect(store.groupTasks[0].projectId).toBe(7)
-  })
-
-  it('triggers task and creates collaborative flow run', async () => {
+  it('loads collaborative session context with runs and messages', async () => {
     const mockRun = {
       id: 88,
       taskId: 101,
@@ -122,31 +94,69 @@ describe('useGroupsStore', () => {
       createdAt: '2026-11-18T12:00:00Z',
       updatedAt: '2026-11-18T12:00:00Z',
     }
-
-    vi.spyOn(groupsApi, 'triggerGroupTask').mockResolvedValue(mockRun)
-
-    const store = useGroupsStore()
-    vi.spyOn(store, 'subscribeRunEvents').mockImplementation(() => {})
-    store.groupTasks = [
-      {
+    vi.spyOn(groupsApi, 'getCollabSessionContext').mockResolvedValue({
+      session: {
+        id: 'gt-101',
+        projectId: 7,
+        kind: 'collab',
+        backend: '',
+        instanceId: '',
+        nativeSessionId: 'gt-101',
+        title: '鉴权开发',
+        status: 'active',
+        turn: 'idle',
+        capabilities: {
+          streaming: true,
+          sessionDiscovery: false,
+          sessionContinue: true,
+          stop: true,
+          interrupt: false,
+          modelSelection: false,
+          toolCallEvents: false,
+          toolConfirmation: false,
+          sessionHistory: false,
+          rawEvents: false,
+        },
+        createdAt: '2026-11-18T12:00:00Z',
+        updatedAt: '2026-11-18T12:00:00Z',
+      },
+      group: {
+        id: 1,
+        name: '架构组',
+        description: '',
+        orchestratorModel: 'gpt-4o',
+        orchestratorPrompt: '',
+        memberCount: 1,
+        taskCount: 1,
+        createdAt: '2026-11-18T12:00:00Z',
+        updatedAt: '2026-11-18T12:00:00Z',
+        members: [],
+      },
+      task: {
         id: 101,
         groupId: 1,
-        title: '任务A',
+        title: '鉴权开发',
         description: '',
         projectId: 7,
-        worktreeId: 0,
-        prompt: '目标',
+        worktreeId: 12,
+        prompt: '执行鉴权开发',
         scheduleType: 'manual',
         scheduleEnabled: false,
         status: 'active',
         createdAt: '2026-11-18T12:00:00Z',
         updatedAt: '2026-11-18T12:00:00Z',
       },
-    ]
+      runs: [mockRun],
+      activeRun: mockRun,
+    })
+    vi.spyOn(groupsApi, 'listGroupRunMessages').mockResolvedValue([])
 
-    const run = await store.triggerTask(1, 101)
-    expect(run.id).toBe(88)
+    const store = useGroupsStore()
+    vi.spyOn(store, 'subscribeRunEvents').mockImplementation(() => {})
+    const ctx = await store.loadCollabSessionContext('gt-101')
+
+    expect(ctx.task.worktreeId).toBe(12)
+    expect(store.activeTaskRuns).toHaveLength(1)
     expect(store.activeRun?.id).toBe(88)
-    expect(store.groupTasks[0].lastRunStatus).toBe('running')
   })
 })

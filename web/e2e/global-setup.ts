@@ -38,6 +38,7 @@ export default async function globalSetup(): Promise<void> {
     }
     for (const entry of backends.backends ?? []) {
       if (!entry.capabilities?.modelSelection) continue
+      if (entry.backend !== 'opencode-v2' && entry.backend !== 'pi') continue
       const refresh = await context.post(
         `/api/agent-backends/${encodeURIComponent(entry.backend)}/models/refresh`,
         { headers: { 'X-CSRF-Token': token } },

@@ -14,17 +14,32 @@ import (
 
 const policySettingKey = "platform:memory:config"
 
-// Repository persists memories and memory policy configuration.
-type Repository struct {
+// Repository abstracts persistence for memories and memory policy configuration.
+type Repository interface {
+	GetPolicy() (PolicyConfig, error)
+	SavePolicy(cfg PolicyConfig) (PolicyConfig, error)
+	List(q ListQuery) ([]database.Memory, int, error)
+	LoadCandidates(scope string, projectID uint, category string) ([]database.Memory, error)
+	ListAll() ([]database.Memory, error)
+	Get(id uint) (database.Memory, error)
+	FindByDedupKey(scope string, projectID uint, dedupKey string) (database.Memory, bool, error)
+	Create(row *database.Memory) error
+	Update(row *database.Memory) error
+	Delete(id uint) error
+	RecordHits(ids []uint, at time.Time)
+}
+
+// GORMRepository implements Repository over GORM.
+type GORMRepository struct {
 	db *gorm.DB
 }
 
 // NewRepository builds a GORM-backed memory repository.
-func NewRepository(db *gorm.DB) *Repository {
-	return &Repository{db: db}
+func NewRepository(db *gorm.DB) *GORMRepository {
+	return &GORMRepository{db: db}
 }
 
-func (r *Repository) GetPolicy() (PolicyConfig, error) {
+func (r *GORMRepository) GetPolicy() (PolicyConfig, error) {
 	cfg := DefaultPolicyConfig()
 	if r.db == nil {
 		return cfg, nil
@@ -43,7 +58,7 @@ func (r *Repository) GetPolicy() (PolicyConfig, error) {
 	return normalizePolicy(cfg), nil
 }
 
-func (r *Repository) SavePolicy(cfg PolicyConfig) (PolicyConfig, error) {
+func (r *GORMRepository) SavePolicy(cfg PolicyConfig) (PolicyConfig, error) {
 	cfg = normalizePolicy(cfg)
 	cfg.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	raw, err := json.Marshal(cfg)
@@ -57,7 +72,7 @@ func (r *Repository) SavePolicy(cfg PolicyConfig) (PolicyConfig, error) {
 	return cfg, nil
 }
 
-func (r *Repository) List(q ListQuery) ([]database.Memory, int, error) {
+func (r *GORMRepository) List(q ListQuery) ([]database.Memory, int, error) {
 	tx := r.db.Model(&database.Memory{})
 	switch q.Scope {
 	case ScopeGlobal:
@@ -104,7 +119,7 @@ func (r *Repository) List(q ListQuery) ([]database.Memory, int, error) {
 	return rows, int(total), nil
 }
 
-func (r *Repository) LoadCandidates(scope string, projectID uint, category string) ([]database.Memory, error) {
+func (r *GORMRepository) LoadCandidates(scope string, projectID uint, category string) ([]database.Memory, error) {
 	tx := r.db.Model(&database.Memory{})
 	switch scope {
 	case ScopeGlobal:
@@ -132,7 +147,7 @@ func (r *Repository) LoadCandidates(scope string, projectID uint, category strin
 	return rows, nil
 }
 
-func (r *Repository) ListAll() ([]database.Memory, error) {
+func (r *GORMRepository) ListAll() ([]database.Memory, error) {
 	var rows []database.Memory
 	if err := r.db.Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("memory: list all: %w", err)
@@ -140,7 +155,7 @@ func (r *Repository) ListAll() ([]database.Memory, error) {
 	return rows, nil
 }
 
-func (r *Repository) Get(id uint) (database.Memory, error) {
+func (r *GORMRepository) Get(id uint) (database.Memory, error) {
 	var row database.Memory
 	err := r.db.First(&row, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -152,7 +167,7 @@ func (r *Repository) Get(id uint) (database.Memory, error) {
 	return row, nil
 }
 
-func (r *Repository) FindByDedupKey(scope string, projectID uint, dedupKey string) (database.Memory, bool, error) {
+func (r *GORMRepository) FindByDedupKey(scope string, projectID uint, dedupKey string) (database.Memory, bool, error) {
 	if strings.TrimSpace(dedupKey) == "" {
 		return database.Memory{}, false, nil
 	}
@@ -167,21 +182,21 @@ func (r *Repository) FindByDedupKey(scope string, projectID uint, dedupKey strin
 	return row, true, nil
 }
 
-func (r *Repository) Create(row *database.Memory) error {
+func (r *GORMRepository) Create(row *database.Memory) error {
 	if err := r.db.Create(row).Error; err != nil {
 		return fmt.Errorf("memory: create: %w", err)
 	}
 	return nil
 }
 
-func (r *Repository) Update(row *database.Memory) error {
+func (r *GORMRepository) Update(row *database.Memory) error {
 	if err := r.db.Save(row).Error; err != nil {
 		return fmt.Errorf("memory: update %d: %w", row.ID, err)
 	}
 	return nil
 }
 
-func (r *Repository) Delete(id uint) error {
+func (r *GORMRepository) Delete(id uint) error {
 	res := r.db.Delete(&database.Memory{}, id)
 	if res.Error != nil {
 		return fmt.Errorf("memory: delete %d: %w", id, res.Error)
@@ -192,7 +207,7 @@ func (r *Repository) Delete(id uint) error {
 	return nil
 }
 
-func (r *Repository) RecordHits(ids []uint, at time.Time) {
+func (r *GORMRepository) RecordHits(ids []uint, at time.Time) {
 	if len(ids) == 0 || r.db == nil {
 		return
 	}

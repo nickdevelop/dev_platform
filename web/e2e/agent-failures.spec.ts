@@ -71,6 +71,25 @@ function sessionRow(page: Page, title: string) {
   return page.locator('.session', { hasText: title })
 }
 
+async function verifyBackendDiagnostics(
+  page: Page,
+  backend: 'pi' | 'opencode-v2',
+  expectedVersion: string,
+) {
+  await page.goto(`/agents/${backend}`)
+  const section = page.locator(`[data-test="agent-diagnostics-${backend}"]`)
+  await expect(section).toBeVisible()
+  await page.locator('[data-test="agent-diagnostics-refresh"]').click()
+  await expect(section).toContainText('正常', { timeout: 15_000 })
+  const report = page.locator(`[data-backend-diagnostics="${backend}"]`)
+  if (!(await report.isVisible())) {
+    await section.locator('.el-collapse-item__header').click()
+  }
+  await expect(report).toBeVisible({ timeout: 10_000 })
+  await expect(report.locator('[data-diagnostics-status]')).toHaveText('正常')
+  await expect(report).toContainText(expectedVersion)
+}
+
 test('a failing pi turn never disturbs the opencode instance in the same project', async ({ page, request }) => {
   test.slow()
 
@@ -78,16 +97,11 @@ test('a failing pi turn never disturbs the opencode instance in the same project
   const project = await registerProject(request, csrf)
   await uiLogin(page)
 
-  // The platform Agent page reports both backends with the versions their
+  // The platform Agent pages report both backends with the versions their
   // fixtures mimic, inside the tested ranges.
-  await page.goto('/settings/agents')
-  await expect(page.getByRole('heading', { name: 'Agent' })).toBeVisible()
-  const piReport = page.locator('[data-backend-diagnostics="pi"]')
-  const ocReport = page.locator('[data-backend-diagnostics="opencode-v2"]')
-  await expect(piReport.locator('[data-diagnostics-status]')).toHaveText('正常')
-  await expect(ocReport.locator('[data-diagnostics-status]')).toHaveText('正常')
-  await expect(piReport).toContainText('1.1.0')
-  await expect(ocReport).toContainText('2.0.24')
+  await verifyBackendDiagnostics(page, 'pi', '1.1.0')
+  await verifyBackendDiagnostics(page, 'opencode-v2', '2.0.24')
+  await page.goto('/')
 
   // One session per backend, created by choosing the agent and giving a first
   // message; the platform
@@ -118,9 +132,8 @@ test('a failing pi turn never disturbs the opencode instance in the same project
 
   // The diagnostics panel still reports both backends usable after the
   // failure: a failed turn is a session problem, not a broken backend.
-  await page.goto('/settings/agents')
-  await expect(piReport.locator('[data-diagnostics-status]')).toHaveText('正常')
-  await expect(ocReport.locator('[data-diagnostics-status]')).toHaveText('正常')
+  await verifyBackendDiagnostics(page, 'pi', '1.1.0')
+  await verifyBackendDiagnostics(page, 'opencode-v2', '2.0.24')
 })
 
 test('starting an unknown backend is rejected without touching existing instances', async ({ request }) => {

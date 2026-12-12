@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	"devplatform/internal/app/database"
+	"devplatform/internal/transport/httpx"
 )
 
 func TestMain(m *testing.M) {
@@ -822,7 +823,7 @@ func TestSetupPasswordRejectsNonLocalhostRequests(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("non-local setup status = %d, want 403 Forbidden", rec.Code)
 	}
-	var errResp errorResponse
+	var errResp httpx.ErrorResponse
 	if err := json.NewDecoder(rec.Body).Decode(&errResp); err != nil {
 		t.Fatalf("decode error response: %v", err)
 	}

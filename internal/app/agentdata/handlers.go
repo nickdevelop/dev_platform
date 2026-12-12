@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"devplatform/internal/transport/httpx"
 )
 
 // Routes the transcript data management API. All routes operate strictly on
@@ -17,13 +19,8 @@ const (
 	pageSizeDefault    = 20
 )
 
-// errorResponse is the JSON error envelope for the management API.
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 func respondError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 // sessionSummaryDTO is one transcript session as the API lists it.

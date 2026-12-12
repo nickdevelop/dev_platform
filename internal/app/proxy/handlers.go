@@ -6,6 +6,8 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+
+	"devplatform/internal/transport/httpx"
 )
 
 func (s *Service) RegisterRoutes(r gin.IRouter) {
@@ -21,12 +23,8 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	}
 }
 
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 func respondError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 func parseProxyID(c *gin.Context) (uint, bool) {

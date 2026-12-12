@@ -7,9 +7,7 @@ import type { AgentSession } from '../../api/sessions'
 import type { GroupTask, GroupMemberDetail } from '../../api/groups'
 import type { FlowMessage, FlowRole, FlowRun } from '../../api/tasks'
 import { useGroupsStore } from '../../stores/groups'
-import { useProjectsStore } from '../../stores/projects'
 import FlowMessageItem from '../../shared/components/flow/FlowMessageItem.vue'
-import { UiButton, UiAlert } from '../../shared/ui'
 
 const props = defineProps<{
   projectId: number
@@ -23,24 +21,17 @@ const emit = defineEmits<{
 }>()
 
 const groupsStore = useGroupsStore()
-const projectsStore = useProjectsStore()
 
 const messagesContainer = ref<HTMLElement | null>(null)
 const userInput = ref('')
 const sending = ref(false)
 const canceling = ref(false)
-const starting = ref(false)
 const loadingContext = ref(true)
 const flowError = ref('')
 
 const group = computed(() => groupsStore.activeGroupDetail)
 const members = computed<GroupMemberDetail[]>(() => group.value?.members || [])
-const currentTask = computed<GroupTask | null>(() => {
-  if (groupsStore.activeTaskId) {
-    return groupsStore.taskById(groupsStore.activeTaskId) || null
-  }
-  return null
-})
+const currentTask = computed<GroupTask | null>(() => groupsStore.activeTask)
 
 // Map GroupMemberDetail into FlowRole interface for FlowMessageItem
 const memberFlowRoles = computed<FlowRole[]>(() => {
@@ -137,24 +128,6 @@ watch(
 onBeforeUnmount(() => {
   groupsStore.resetFlowState()
 })
-
-async function handleStartTask() {
-  if (!group.value || !currentTask.value) return
-  starting.value = true
-  flowError.value = ''
-  try {
-    const run = await groupsStore.triggerTask(group.value.id, currentTask.value.id)
-    if (run) {
-      await groupsStore.loadRunMessages(run.id)
-      groupsStore.subscribeRunEvents(run.id)
-      scrollToBottom()
-    }
-  } catch (err: any) {
-    flowError.value = err?.message || '启动协同任务失败'
-  } finally {
-    starting.value = false
-  }
-}
 
 async function handleSendMessage() {
   const text = userInput.value.trim()
@@ -254,17 +227,17 @@ function onViewSession(sessionId: string) {
           </select>
         </div>
 
-        <UiButton
+        <el-button
           v-if="isRunning"
-          variant="secondary"
-          size="sm"
-          class="text-2xs h-7 px-2.5 text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20"
+          size="small"
+          type="danger"
+          plain
           :loading="canceling"
           :disabled="canceling"
           @click="handleCancelRun"
         >
           中断协同
-        </UiButton>
+        </el-button>
 
         <button
           type="button"
@@ -286,9 +259,13 @@ function onViewSession(sessionId: string) {
       ref="messagesContainer"
       class="collab-stream-body flex-1 min-h-0 overflow-y-auto p-4 md:p-6 space-y-4"
     >
-      <UiAlert v-if="flowError" variant="error" class="py-2 text-xs">
-        {{ flowError }}
-      </UiAlert>
+      <el-alert
+        v-if="flowError"
+        type="error"
+        :title="flowError"
+        :closable="false"
+        show-icon
+      />
 
       <!-- Loading state -->
       <div v-if="loadingContext" class="py-16 text-center text-xs text-[var(--color-text-muted)]">
@@ -307,21 +284,12 @@ function onViewSession(sessionId: string) {
         </div>
         <div class="space-y-1">
           <h3 class="text-sm font-semibold text-[var(--color-text)]">
-            协同任务准备就绪
+            暂无协同执行记录
           </h3>
           <p class="text-xs text-[var(--color-text-muted)] max-w-md leading-relaxed">
-            中控调度大脑已绑定团队群组「{{ group?.name }}」，可立即启动协同或发送干预指令。
+            中控调度大脑已绑定团队群组「{{ group?.name }}」，请在新建协同会话时发起首轮任务。
           </p>
         </div>
-        <UiButton
-          variant="primary"
-          class="text-xs px-5 py-2 font-medium"
-          :loading="starting"
-          :disabled="starting"
-          @click="handleStartTask"
-        >
-          立即启动协同
-        </UiButton>
       </div>
 
       <!-- Empty State: Started and planning -->
@@ -372,16 +340,15 @@ function onViewSession(sessionId: string) {
             @keydown.enter.exact.prevent="handleSendMessage"
           />
         </div>
-        <UiButton
-          type="submit"
-          variant="primary"
-          class="h-10 px-5 text-xs font-medium shrink-0"
+        <el-button
+          native-type="submit"
+          type="primary"
           data-test="btn-send-message"
           :disabled="!userInput.trim() || !currentRun || sending"
           :loading="sending"
         >
           发送
-        </UiButton>
+        </el-button>
       </form>
     </footer>
   </div>

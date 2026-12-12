@@ -3,11 +3,21 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
+)
+
+const (
+	// ephemeralStreamTimeout bounds one stateless prompt-polish generation so a
+	// slow reasoning model is not cut off by the server's 60s WriteTimeout while
+	// still preventing indefinitely wedged requests.
+	ephemeralStreamTimeout = 5 * time.Minute
+	ephemeralWriteTimeout  = 30 * time.Second
 )
 
 // 润色请求的首条用户消息模板：把原始草稿包进 <raw_prompt>，带上会话上下文时
@@ -121,10 +131,13 @@ type ephemeralSSEChunk struct {
 	Error string `json:"error,omitempty"`
 }
 
-func writeEphemeralSSE(w http.ResponseWriter, flusher http.Flusher, chunk ephemeralSSEChunk) error {
+func writeEphemeralSSE(w http.ResponseWriter, flusher http.Flusher, rc *http.ResponseController, chunk ephemeralSSEChunk) error {
 	data, err := json.Marshal(chunk)
 	if err != nil {
 		return err
+	}
+	if rc != nil {
+		_ = rc.SetWriteDeadline(time.Now().Add(ephemeralWriteTimeout))
 	}
 	if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
 		return err
@@ -153,6 +166,8 @@ func (s *Service) handleEphemeralStream(c *gin.Context) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
 	w.WriteHeader(http.StatusOK)
 
 	flusher, _ := w.(http.Flusher)
@@ -160,18 +175,25 @@ func (s *Service) handleEphemeralStream(c *gin.Context) {
 		flusher.Flush()
 	}
 
-	err = s.completer.Stream(c.Request.Context(), req, func(delta CompletionDelta) error {
+	streamCtx, cancel := context.WithTimeout(c.Request.Context(), ephemeralStreamTimeout)
+	defer cancel()
+
+	err = s.completer.Stream(streamCtx, req, func(delta CompletionDelta) error {
 		if delta.Text == "" {
 			return nil
 		}
-		return writeEphemeralSSE(w, flusher, ephemeralSSEChunk{Text: delta.Text})
+		return writeEphemeralSSE(w, flusher, rc, ephemeralSSEChunk{Text: delta.Text})
 	})
 	if err != nil {
 		if c.Request.Context().Err() == nil {
-			_ = writeEphemeralSSE(w, flusher, ephemeralSSEChunk{Error: err.Error()})
+			msg := err.Error()
+			if errors.Is(err, context.DeadlineExceeded) && errors.Is(streamCtx.Err(), context.DeadlineExceeded) {
+				msg = "generation_timeout"
+			}
+			_ = writeEphemeralSSE(w, flusher, rc, ephemeralSSEChunk{Error: msg})
 		}
 		return
 	}
 
-	_ = writeEphemeralSSE(w, flusher, ephemeralSSEChunk{Done: true})
+	_ = writeEphemeralSSE(w, flusher, rc, ephemeralSSEChunk{Done: true})
 }

@@ -76,41 +76,8 @@ export interface GroupTask {
   updatedAt: string
 }
 
-export interface CreateGroupTaskPayload {
-  title: string
-  description?: string
-  projectId: number
-  worktreeId?: number
-  prompt: string
-  scheduleType?: 'manual' | 'once' | 'cron'
-  scheduledAt?: string
-  cronExpr?: string
-  scheduleEnabled?: boolean
-}
-
-export interface UpdateGroupTaskPayload {
-  title?: string
-  description?: string
-  projectId?: number
-  worktreeId?: number
-  prompt?: string
-  scheduleType?: 'manual' | 'once' | 'cron'
-  scheduledAt?: string
-  cronExpr?: string
-  scheduleEnabled?: boolean
-  status?: 'active' | 'disabled'
-}
-
 interface GroupListResponse {
   groups: Group[]
-}
-
-interface GroupTasksResponse {
-  tasks: GroupTask[]
-}
-
-interface GroupRunsResponse {
-  runs: FlowRun[]
 }
 
 // Group Operations
@@ -140,44 +107,9 @@ export async function setGroupMembers(groupId: number, roleIds: number[]): Promi
   return res.members
 }
 
-// Group Task Operations
-export async function listGroupTasks(groupId: number): Promise<GroupTask[]> {
-  const res = await get<GroupTasksResponse>(`/groups/${groupId}/tasks`)
-  return res.tasks
-}
-
-export async function getGroupTask(groupId: number, taskId: number): Promise<GroupTask> {
-  return get<GroupTask>(`/groups/${groupId}/tasks/${taskId}`)
-}
-
-export async function createGroupTask(groupId: number, payload: CreateGroupTaskPayload): Promise<GroupTask> {
-  return mutate<GroupTask>('POST', `/groups/${groupId}/tasks`, payload)
-}
-
-export async function updateGroupTask(
-  groupId: number,
-  taskId: number,
-  payload: UpdateGroupTaskPayload,
-): Promise<GroupTask> {
-  return mutate<GroupTask>('PUT', `/groups/${groupId}/tasks/${taskId}`, payload)
-}
-
-export async function deleteGroupTask(groupId: number, taskId: number): Promise<void> {
-  await mutate<void>('DELETE', `/groups/${groupId}/tasks/${taskId}`)
-}
-
-export async function listGroupTaskRuns(groupId: number, taskId: number): Promise<FlowRun[]> {
-  const res = await get<GroupRunsResponse>(`/groups/${groupId}/tasks/${taskId}/runs`)
-  return res.runs
-}
-
 export async function listGroupRunMessages(runId: number): Promise<FlowMessage[]> {
   const res = await get<{ messages: FlowMessage[] }>(`/groups/runs/${runId}/messages`)
   return res.messages
-}
-
-export async function triggerGroupTask(groupId: number, taskId: number, prompt?: string): Promise<FlowRun> {
-  return mutate<FlowRun>('POST', `/groups/${groupId}/tasks/${taskId}/trigger`, { prompt: prompt || '' })
 }
 
 export async function postGroupRunMessage(runId: number, content: string): Promise<FlowMessage> {

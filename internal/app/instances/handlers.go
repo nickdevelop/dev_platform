@@ -7,9 +7,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"devplatform/internal/core/agents"
 	"devplatform/internal/app/paths"
 	"devplatform/internal/app/projects"
+	"devplatform/internal/core/agents"
+	"devplatform/internal/transport/httpx"
 )
 
 // RegisterRoutes registers the project-scoped agent instance routes under r.
@@ -21,14 +22,9 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	r.POST("/projects/:id/instances/:instanceId/stop", s.handleStop)
 }
 
-// errorResponse is the JSON error envelope for instance API failures.
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 // respondError stops the chain and writes a JSON error envelope.
 func respondError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 // respondServiceError maps a service error to an HTTP status and error code.

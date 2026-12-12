@@ -78,7 +78,7 @@ type inboundWork struct {
 // inbound routing (bound to either an AI Assistant or an embedded Agent session),
 // and asynchronous session completion watches.
 type Service struct {
-	repo                *Repository
+	repo                Repository
 	registry            *channels.Registry
 	secrets             SecretStore
 	chats               ChatBridge
@@ -104,7 +104,7 @@ type Service struct {
 // NewService constructs a Channel Bot Service. The defaultAgentBackend is injected
 // by the composition root so generic app code stays free of concrete provider names.
 func NewService(
-	repo *Repository,
+	repo Repository,
 	registry *channels.Registry,
 	secretStore SecretStore,
 	chatSvc ChatBridge,

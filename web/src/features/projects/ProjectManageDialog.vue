@@ -11,7 +11,6 @@ import {
   updateProjectName,
   type Project,
 } from '../../api/projects'
-import { UiDialog, UiButton, UiInput, UiAlert } from '../../shared/ui'
 import ServerDirectoryPicker from '../../shared/components/ServerDirectoryPicker.vue'
 
 type DialogKind = 'register' | 'create'
@@ -118,12 +117,19 @@ async function submit() {
 </script>
 
 <template>
-  <UiDialog :title="dialogTitle" width-class="w-full max-w-lg" @close="emit('close')">
+  <el-dialog
+    :model-value="true"
+    :title="dialogTitle"
+    width="480px"
+    destroy-on-close
+    @update:model-value="(val: boolean) => { if (!val) emit('close') }"
+    @close="emit('close')"
+  >
     <form class="dialog-form space-y-4" @submit.prevent="submit">
       <template v-if="kind === 'register'">
         <div class="flex flex-col gap-1.5">
           <label for="dialog-path" class="text-xs font-semibold text-platform-text">目录的绝对路径</label>
-          <UiInput id="dialog-path" v-model="pathInput" autocomplete="off" spellcheck="false" block />
+          <el-input id="dialog-path" v-model="pathInput" autocomplete="off" spellcheck="false" />
           <p class="hint text-xs text-platform-text-muted">目录必须位于已授权的工作区内；平台只记录路径，不会修改目录内容</p>
         </div>
       </template>
@@ -133,13 +139,12 @@ async function submit() {
           <label for="dialog-project-name" class="text-xs font-semibold text-platform-text">
             项目名称 <span class="text-platform-danger">*</span>
           </label>
-          <UiInput
+          <el-input
             id="dialog-project-name"
             v-model="nameInput"
             placeholder="例如：my-awesome-app"
             autocomplete="off"
             spellcheck="false"
-            block
           />
           <p class="hint text-xs text-platform-text-muted">在平台工作区和侧边栏中显示的项目友好名称</p>
         </div>
@@ -149,24 +154,20 @@ async function submit() {
             项目路径 <span class="text-platform-danger">*</span>
           </label>
           <div class="flex items-center gap-2">
-            <UiInput
+            <el-input
               id="dialog-path"
               v-model="pathInput"
               class="flex-1"
               placeholder="例如：/data/projects"
               autocomplete="off"
               spellcheck="false"
-              block
             />
-            <UiButton
-              type="button"
-              variant="secondary"
-              size="md"
-              class="shrink-0 text-xs px-3"
+            <el-button
+              class="shrink-0"
               @click="showDirPicker = true"
             >
               浏览…
-            </UiButton>
+            </el-button>
           </div>
           <p class="hint text-xs text-platform-text-muted">
             {{ createNewDir ? '将在该父目录下创建项目子目录' : '将直接把此目录登记为项目根目录' }}
@@ -186,13 +187,12 @@ async function submit() {
 
         <div v-if="createNewDir" class="flex flex-col gap-1.5 pl-6">
           <label for="dialog-subdir" class="text-xs font-medium text-platform-text-muted">新建目录名</label>
-          <UiInput
+          <el-input
             id="dialog-subdir"
             :model-value="subDirName"
             placeholder="项目目录名"
             autocomplete="off"
             spellcheck="false"
-            block
             @update:model-value="onSubDirInput"
           />
           <p class="hint text-xs text-platform-text-muted">
@@ -201,32 +201,36 @@ async function submit() {
         </div>
       </template>
 
-      <UiAlert v-if="dialogError" variant="error" class="dialog-error">
-        {{ dialogError }}
-      </UiAlert>
+      <el-alert
+        v-if="dialogError"
+        type="error"
+        :title="dialogError"
+        :closable="false"
+        show-icon
+        class="dialog-error"
+      />
+    </form>
 
-      <div class="dialog-actions flex items-center justify-end gap-2.5 pt-3 border-t border-platform-border">
-        <UiButton
-          type="button"
-          variant="secondary"
+    <template #footer>
+      <div class="dialog-actions flex items-center justify-end gap-2.5">
+        <el-button
           class="cancel"
           @click="emit('close')"
         >
           取消
-        </UiButton>
-        <UiButton
-          type="button"
-          variant="primary"
+        </el-button>
+        <el-button
+          type="primary"
           class="confirm"
           :disabled="!canSubmit"
           :loading="submitting"
           @click="submit"
         >
           {{ confirmLabel }}
-        </UiButton>
+        </el-button>
       </div>
-    </form>
-  </UiDialog>
+    </template>
+  </el-dialog>
 
   <ServerDirectoryPicker
     v-if="showDirPicker"

@@ -9,12 +9,24 @@ import (
 	"devplatform/internal/app/database"
 )
 
-type Repository struct {
+// Repository abstracts service proxy persistence.
+type Repository interface {
+	Create(p ServiceProxy) (ServiceProxy, error)
+	Get(id uint) (ServiceProxy, error)
+	GetByAlias(alias string) (ServiceProxy, error)
+	List() ([]ServiceProxy, error)
+	Update(id uint, p ServiceProxy) (ServiceProxy, error)
+	Delete(id uint) error
+	ToggleEnabled(id uint) (ServiceProxy, error)
+}
+
+// GORMRepository implements Repository over GORM.
+type GORMRepository struct {
 	db *gorm.DB
 }
 
-func NewRepository(db *gorm.DB) *Repository {
-	return &Repository{db: db}
+func NewRepository(db *gorm.DB) *GORMRepository {
+	return &GORMRepository{db: db}
 }
 
 func toDB(p ServiceProxy) database.ServiceProxy {
@@ -43,7 +55,7 @@ func fromDB(row database.ServiceProxy) ServiceProxy {
 	}
 }
 
-func (r *Repository) Create(p ServiceProxy) (ServiceProxy, error) {
+func (r *GORMRepository) Create(p ServiceProxy) (ServiceProxy, error) {
 	row := toDB(p)
 	if err := r.db.Create(&row).Error; err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -54,7 +66,7 @@ func (r *Repository) Create(p ServiceProxy) (ServiceProxy, error) {
 	return fromDB(row), nil
 }
 
-func (r *Repository) Get(id uint) (ServiceProxy, error) {
+func (r *GORMRepository) Get(id uint) (ServiceProxy, error) {
 	var row database.ServiceProxy
 	if err := r.db.First(&row, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -65,7 +77,7 @@ func (r *Repository) Get(id uint) (ServiceProxy, error) {
 	return fromDB(row), nil
 }
 
-func (r *Repository) GetByAlias(alias string) (ServiceProxy, error) {
+func (r *GORMRepository) GetByAlias(alias string) (ServiceProxy, error) {
 	var row database.ServiceProxy
 	if err := r.db.First(&row, "alias = ?", alias).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -76,7 +88,7 @@ func (r *Repository) GetByAlias(alias string) (ServiceProxy, error) {
 	return fromDB(row), nil
 }
 
-func (r *Repository) List() ([]ServiceProxy, error) {
+func (r *GORMRepository) List() ([]ServiceProxy, error) {
 	var rows []database.ServiceProxy
 	if err := r.db.Order("id DESC").Find(&rows).Error; err != nil {
 		return nil, err
@@ -88,7 +100,7 @@ func (r *Repository) List() ([]ServiceProxy, error) {
 	return out, nil
 }
 
-func (r *Repository) Update(id uint, p ServiceProxy) (ServiceProxy, error) {
+func (r *GORMRepository) Update(id uint, p ServiceProxy) (ServiceProxy, error) {
 	var row database.ServiceProxy
 	if err := r.db.First(&row, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -112,7 +124,7 @@ func (r *Repository) Update(id uint, p ServiceProxy) (ServiceProxy, error) {
 	return fromDB(row), nil
 }
 
-func (r *Repository) Delete(id uint) error {
+func (r *GORMRepository) Delete(id uint) error {
 	res := r.db.Delete(&database.ServiceProxy{}, "id = ?", id)
 	if res.Error != nil {
 		return res.Error
@@ -123,7 +135,7 @@ func (r *Repository) Delete(id uint) error {
 	return nil
 }
 
-func (r *Repository) ToggleEnabled(id uint) (ServiceProxy, error) {
+func (r *GORMRepository) ToggleEnabled(id uint) (ServiceProxy, error) {
 	var row database.ServiceProxy
 	if err := r.db.First(&row, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

@@ -181,23 +181,6 @@ try {
   })
   if (setup.status !== 0) throw new Error('e2e: configuring the throwaway password failed')
 
-  // The service exists before the platform does, and independently of it: no
-  // business path in the platform may bring it up, so the harness must not give
-  // the platform the chance to appear to do so.
-  start(
-    'opencode-service',
-    process.execPath,
-    [path.join(fixtureBin, 'opencode'), 'serve', '--service', '--hostname', '127.0.0.1', '--port', '0'],
-    {
-      env: { ...process.env, XDG_STATE_HOME: xdgStateHome, OPENCODE_MOCK_STORE_DIR: opencodeStoreDir },
-      stdio: 'ignore',
-      // The suite stops and starts this service on purpose; its death is not a
-      // harness failure and must not tear the run down.
-      tolerateExit: true,
-    },
-  )
-  await waitForServiceRegistration(serviceRegistration)
-
   start('server', serverBin, ['-data-dir', dataDir], {
     env: {
       ...process.env,

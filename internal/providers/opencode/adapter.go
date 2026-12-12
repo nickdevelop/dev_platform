@@ -105,6 +105,12 @@ func New(options Options) *Adapter {
 		},
 		ResolveMCPGateway: options.ResolveMCPGateway,
 		ListModelsHook:    options.ListModelsOverride,
+		InferModelProvider: func(_ agents.BackendID, modelID string) string {
+			if strings.Contains(strings.ToLower(modelID), "deepseek") {
+				return "deepseek"
+			}
+			return ""
+		},
 		EnableACPModels:   true,
 		CapabilitiesOverride: func(base agents.Capabilities) agents.Capabilities {
 			base.ModelSelection = true

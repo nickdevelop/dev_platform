@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"devplatform/internal/app/paths"
+	"devplatform/internal/transport/httpx"
 )
 
 const transferIdleTimeout = 60 * time.Second
@@ -96,14 +97,9 @@ func (s *Service) RegisterPreviewRoutes(r gin.IRouter) {
 	r.GET("/projects/:id/files/preview/:ticket/*filepath", s.handlePreviewFile)
 }
 
-// errorResponse is the JSON error envelope for project API failures.
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 // respondError stops the chain and writes a JSON error envelope.
 func respondError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 // respondServiceError maps a service error to an HTTP status and error code.

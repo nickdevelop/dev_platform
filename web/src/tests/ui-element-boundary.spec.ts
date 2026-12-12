@@ -49,8 +49,10 @@ const srcRoot = join(webRoot, 'src')
 // / `ElMessageBox`, and 94 after the task edit dialog left `UiFormDialog` for
 // `EntityFormDialog`, and 78 after the workspace file panel's `FileSidebar`
 // left `UiButton` / `UiDialog` / `UiProgress` for `el-button` / `el-dialog` /
-// `el-progress`. Lower it as pages move; see the header note.
-const UI_PRIMITIVE_BASELINE = 78
+// `el-progress`, and 0 after migrating the remaining `ChatComposer`,
+// `CollabSessionChatView`, `SessionChatPanel`, `ProjectTree`,
+// `ProjectManageDialog`, and `CronBuilder` components and retiring `shared/ui/`.
+const UI_PRIMITIVE_BASELINE = 0
 
 // The primitives themselves are obviously allowed to mention their own names.
 const EXCLUDED_DIRS = new Set(['ui', 'tests', 'fonts', 'node_modules'])

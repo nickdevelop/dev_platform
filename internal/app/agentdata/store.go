@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-
-	"devplatform/internal/app/database"
 )
 
 // Sentinel errors. Handlers map them to HTTP status codes; callers test them
@@ -52,7 +50,7 @@ type SessionSummary struct {
 // sessions service and any backend identifier: the composition root binds
 // them.
 type Service struct {
-	db          *gorm.DB
+	repo        Repository
 	indexPurger func(nativeSessions []string) error
 	activity    func(sessionID string) bool
 }
@@ -76,10 +74,15 @@ func WithActivityGate(fn func(sessionID string) bool) Option {
 
 // NewService builds the transcript service over the platform database.
 func NewService(db *gorm.DB, options ...Option) *Service {
-	if db == nil {
-		panic("agentdata: nil gorm.DB")
+	return NewServiceWithRepository(NewGORMRepository(db), options...)
+}
+
+// NewServiceWithRepository builds the transcript service over a custom repository.
+func NewServiceWithRepository(repo Repository, options ...Option) *Service {
+	if repo == nil {
+		panic("agentdata: nil Repository")
 	}
-	service := &Service{db: db}
+	service := &Service{repo: repo}
 	for _, option := range options {
 		option(service)
 	}
@@ -95,31 +98,12 @@ func (s *Service) CreateSession(ctx context.Context, sessionID, directory, title
 	if createdAt.IsZero() {
 		createdAt = time.Now().UTC()
 	}
-	row := database.BuiltinAgentSession{
-		SessionID: sessionID,
-		Directory: directory,
-		Title:     title,
-		CreatedAt: createdAt,
-		UpdatedAt: createdAt,
-	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&row).Error; err != nil {
-			// The provider may create the same id again (e.g. a continue on
-			// a fresh runtime); an existing row wins.
-			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return nil
-			}
-			return fmt.Errorf("agentdata: create session: %w", err)
-		}
-		return nil
-	})
+	return s.repo.CreateSession(ctx, sessionID, directory, title, createdAt)
 }
 
 // SetModel stamps the session's last-used model.
 func (s *Service) SetModel(ctx context.Context, sessionID, model string) error {
-	return s.db.WithContext(ctx).Model(&database.BuiltinAgentSession{}).
-		Where("session_id = ?", sessionID).
-		Update("model", model).Error
+	return s.repo.SetModel(ctx, sessionID, model)
 }
 
 // Append writes a batch of records and bumps the session timestamp in one
@@ -132,64 +116,17 @@ func (s *Service) Append(ctx context.Context, sessionID string, records []Record
 	if len(records) == 0 {
 		return nil
 	}
-	rows := make([]database.BuiltinAgentMessage, 0, len(records))
-	for _, record := range records {
-		created := record.CreatedAt
-		if created.IsZero() {
-			created = time.Now().UTC()
-		}
-		rows = append(rows, database.BuiltinAgentMessage{
-			SessionID: sessionID,
-			Seq:       record.Seq,
-			Kind:      record.Kind,
-			Content:   record.Content,
-			Payload:   string(record.Payload),
-			CreatedAt: created,
-		})
-	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&rows).Error; err != nil {
-			return fmt.Errorf("agentdata: append %s: %w", sessionID, err)
-		}
-		if err := tx.Model(&database.BuiltinAgentSession{}).
-			Where("session_id = ?", sessionID).
-			Update("updated_at", time.Now().UTC()).Error; err != nil {
-			return fmt.Errorf("agentdata: touch session %s: %w", sessionID, err)
-		}
-		return nil
-	})
+	return s.repo.Append(ctx, sessionID, records)
 }
 
 // Load returns a session's records ordered oldest first.
 func (s *Service) Load(ctx context.Context, sessionID string) ([]Record, error) {
-	rows := make([]database.BuiltinAgentMessage, 0)
-	if err := s.db.WithContext(ctx).
-		Where("session_id = ?", sessionID).
-		Order("seq ASC, id ASC").
-		Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("agentdata: load %s: %w", sessionID, err)
-	}
-	records := make([]Record, 0, len(rows))
-	for _, row := range rows {
-		records = append(records, Record{
-			Seq:       row.Seq,
-			Kind:      row.Kind,
-			Content:   row.Content,
-			Payload:   []byte(row.Payload),
-			CreatedAt: row.CreatedAt,
-		})
-	}
-	return records, nil
+	return s.repo.Load(ctx, sessionID)
 }
 
 // Exists reports whether the session has a transcript owning row.
 func (s *Service) Exists(ctx context.Context, sessionID string) (bool, error) {
-	var count int64
-	if err := s.db.WithContext(ctx).Model(&database.BuiltinAgentSession{}).
-		Where("session_id = ?", sessionID).Count(&count).Error; err != nil {
-		return false, fmt.Errorf("agentdata: exists %s: %w", sessionID, err)
-	}
-	return count > 0, nil
+	return s.repo.Exists(ctx, sessionID)
 }
 
 // isBusy reports whether the session's turn is running.
@@ -200,26 +137,7 @@ func (s *Service) isBusy(sessionID string) bool {
 // ListSessions returns one page of transcript sessions by recent use, with
 // the total count. limit <= 0 means all.
 func (s *Service) ListSessions(ctx context.Context, limit, offset int) ([]SessionSummary, int64, error) {
-	var total int64
-	if err := s.db.WithContext(ctx).Model(&database.BuiltinAgentSession{}).Count(&total).Error; err != nil {
-		return nil, 0, fmt.Errorf("agentdata: count sessions: %w", err)
-	}
-
-	query := s.db.WithContext(ctx).Table("agent_builtin_sessions AS s").
-		Select(`s.session_id, s.title, s.directory, s.model, s.created_at, s.updated_at,
-			(SELECT COUNT(*) FROM agent_builtin_messages AS m WHERE m.session_id = s.session_id) AS message_count`).
-		Order("s.updated_at DESC, s.id DESC")
-	if limit > 0 {
-		query = query.Limit(limit)
-	}
-	if offset > 0 {
-		query = query.Offset(offset)
-	}
-	var rows []SessionSummary
-	if err := query.Scan(&rows).Error; err != nil {
-		return nil, 0, fmt.Errorf("agentdata: list sessions: %w", err)
-	}
-	return rows, total, nil
+	return s.repo.ListSessions(ctx, limit, offset)
 }
 
 // DeleteSession removes one session's messages and owning row, then purges
@@ -241,17 +159,7 @@ func (s *Service) DeleteSession(ctx context.Context, sessionID string) error {
 			return err
 		}
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("session_id = ?", sessionID).
-			Delete(&database.BuiltinAgentMessage{}).Error; err != nil {
-			return fmt.Errorf("agentdata: delete messages %s: %w", sessionID, err)
-		}
-		if err := tx.Where("session_id = ?", sessionID).
-			Delete(&database.BuiltinAgentSession{}).Error; err != nil {
-			return fmt.Errorf("agentdata: delete session %s: %w", sessionID, err)
-		}
-		return nil
-	})
+	return s.repo.DeleteSession(ctx, sessionID)
 }
 
 // ClearSessions removes every transcript session and its messages, purging
@@ -276,19 +184,5 @@ func (s *Service) ClearSessions(ctx context.Context) (int64, error) {
 			return 0, err
 		}
 	}
-	var removed int64
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Where("session_id IN ?", natives).Delete(&database.BuiltinAgentSession{})
-		if result.Error != nil {
-			return fmt.Errorf("agentdata: clear sessions: %w", result.Error)
-		}
-		removed = result.RowsAffected
-		if err := tx.Where("session_id IN ?", natives).Delete(&database.BuiltinAgentMessage{}).Error; err != nil {
-			return fmt.Errorf("agentdata: clear messages: %w", err)
-		}
-		return nil
-	}); err != nil {
-		return 0, err
-	}
-	return removed, nil
+	return s.repo.ClearSessions(ctx, natives)
 }

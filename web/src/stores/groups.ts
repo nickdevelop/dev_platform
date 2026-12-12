@@ -8,14 +8,7 @@ import {
   updateGroup,
   deleteGroup,
   setGroupMembers,
-  listGroupTasks,
-  getGroupTask,
-  createGroupTask,
-  updateGroupTask,
-  deleteGroupTask,
-  listGroupTaskRuns,
   listGroupRunMessages,
-  triggerGroupTask,
   postGroupRunMessage,
   cancelGroupRun,
   createCollabSession,
@@ -25,8 +18,6 @@ import {
   type GroupTask,
   type CreateGroupPayload,
   type UpdateGroupPayload,
-  type CreateGroupTaskPayload,
-  type UpdateGroupTaskPayload,
   type CreateCollabSessionPayload,
   type CollabSessionResponse,
   type CollabSessionContext,
@@ -40,13 +31,11 @@ export const useGroupsStore = defineStore('groups', {
     groups: [] as Group[],
     activeGroupId: null as number | null,
     activeGroupDetail: null as GroupDetail | null,
-    groupTasks: [] as GroupTask[],
-    activeTaskId: null as number | null,
+    activeTask: null as GroupTask | null,
     activeTaskRuns: [] as FlowRun[],
     activeRun: null as FlowRun | null,
     flowMessages: [] as FlowMessage[],
     loading: false,
-    tasksLoading: false,
     error: '',
     taskError: '',
     unsubEvents: null as (() => void) | null,
@@ -55,8 +44,6 @@ export const useGroupsStore = defineStore('groups', {
   getters: {
     groupById: (state) => (id: number): Group | undefined =>
       state.groups.find((g) => g.id === id),
-    taskById: (state) => (id: number): GroupTask | undefined =>
-      state.groupTasks.find((t) => t.id === id),
   },
 
   actions: {
@@ -145,7 +132,6 @@ export const useGroupsStore = defineStore('groups', {
         if (this.activeGroupId === id) {
           this.activeGroupId = null
           this.activeGroupDetail = null
-          this.groupTasks = []
         }
         this.error = ''
       } catch (error) {
@@ -176,88 +162,6 @@ export const useGroupsStore = defineStore('groups', {
       }
     },
 
-    async loadGroupTasks(groupId: number) {
-      this.tasksLoading = true
-      try {
-        this.groupTasks = await listGroupTasks(groupId)
-        this.taskError = ''
-      } catch (error) {
-        if (error instanceof UnauthorizedError) return
-        this.taskError = describeApiError(error)
-      } finally {
-        this.tasksLoading = false
-      }
-    },
-
-    async createGroupTask(groupId: number, payload: CreateGroupTaskPayload) {
-      try {
-        const task = await createGroupTask(groupId, payload)
-        this.groupTasks.unshift(task)
-        if (this.activeGroupDetail && this.activeGroupDetail.id === groupId) {
-          this.activeGroupDetail.taskCount += 1
-        }
-        const idx = this.groups.findIndex((g) => g.id === groupId)
-        if (idx !== -1) {
-          this.groups[idx].taskCount += 1
-        }
-        return task
-      } catch (error) {
-        if (error instanceof UnauthorizedError) throw error
-        this.taskError = describeApiError(error)
-        throw error
-      }
-    },
-
-    async updateGroupTask(groupId: number, taskId: number, payload: UpdateGroupTaskPayload) {
-      try {
-        const updated = await updateGroupTask(groupId, taskId, payload)
-        const idx = this.groupTasks.findIndex((t) => t.id === taskId)
-        if (idx !== -1) {
-          this.groupTasks[idx] = updated
-        }
-        return updated
-      } catch (error) {
-        if (error instanceof UnauthorizedError) throw error
-        this.taskError = describeApiError(error)
-        throw error
-      }
-    },
-
-    async deleteGroupTask(groupId: number, taskId: number) {
-      try {
-        await deleteGroupTask(groupId, taskId)
-        this.groupTasks = this.groupTasks.filter((t) => t.id !== taskId)
-        if (this.activeGroupDetail && this.activeGroupDetail.id === groupId) {
-          this.activeGroupDetail.taskCount = Math.max(0, this.activeGroupDetail.taskCount - 1)
-        }
-        const idx = this.groups.findIndex((g) => g.id === groupId)
-        if (idx !== -1) {
-          this.groups[idx].taskCount = Math.max(0, this.groups[idx].taskCount - 1)
-        }
-      } catch (error) {
-        if (error instanceof UnauthorizedError) throw error
-        this.taskError = describeApiError(error)
-        throw error
-      }
-    },
-
-    async loadTaskRuns(groupId: number, taskId: number) {
-      try {
-        this.activeTaskId = taskId
-        this.activeTaskRuns = await listGroupTaskRuns(groupId, taskId)
-        if (this.activeTaskRuns.length > 0) {
-          this.activeRun = this.activeTaskRuns[0]
-          await this.loadRunMessages(this.activeRun.id)
-        } else {
-          this.activeRun = null
-          this.flowMessages = []
-        }
-      } catch (error) {
-        if (error instanceof UnauthorizedError) return
-        this.taskError = describeApiError(error)
-      }
-    },
-
     async loadRunMessages(runId: number) {
       try {
         const msgs = await listGroupRunMessages(runId)
@@ -276,25 +180,8 @@ export const useGroupsStore = defineStore('groups', {
         this.unsubEvents = null
       }
       this.flowMessages = []
+      this.activeTask = null
       this.activeRun = null
-    },
-
-    async triggerTask(groupId: number, taskId: number, prompt?: string) {
-      try {
-        const run = await triggerGroupTask(groupId, taskId, prompt)
-        this.activeRun = run
-        this.activeTaskRuns.unshift(run)
-        const taskIdx = this.groupTasks.findIndex((t) => t.id === taskId)
-        if (taskIdx !== -1) {
-          this.groupTasks[taskIdx].lastRunStatus = 'running'
-        }
-        this.subscribeRunEvents(run.id)
-        return run
-      } catch (error) {
-        if (error instanceof UnauthorizedError) throw error
-        this.taskError = describeApiError(error)
-        throw error
-      }
     },
 
     async sendUserMessage(runId: number, content: string) {
@@ -412,7 +299,7 @@ export const useGroupsStore = defineStore('groups', {
       }
       this.activeGroupId = groupId
       if (res && res.task) {
-        this.activeTaskId = res.task.id
+        this.activeTask = res.task
       }
       if (res && res.run) {
         this.activeTaskRuns = [res.run]
@@ -425,7 +312,7 @@ export const useGroupsStore = defineStore('groups', {
       const res = await getCollabSessionContext(sessionId)
       this.activeGroupId = res.group.id
       this.activeGroupDetail = res.group
-      this.activeTaskId = res.task.id
+      this.activeTask = res.task
       this.activeTaskRuns = res.runs
       this.activeRun = res.activeRun || res.runs[0] || null
       return res

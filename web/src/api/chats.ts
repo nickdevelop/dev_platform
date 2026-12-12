@@ -285,6 +285,7 @@ export async function streamEphemeralChat(
 
   const decoder = new TextDecoder()
   let buffer = ''
+  let receivedDone = false
   while (true) {
     const { done, value } = await reader.read()
     if (done) break
@@ -309,8 +310,12 @@ export async function streamEphemeralChat(
         handlers.onDelta(chunk.text)
       }
       if (chunk.done) {
+        receivedDone = true
         return
       }
     }
+  }
+  if (!receivedDone) {
+    throw new Error('stream ended unexpectedly before completion')
   }
 }

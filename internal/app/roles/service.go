@@ -14,11 +14,11 @@ type PromptReader interface {
 }
 
 type Service struct {
-	repo         *Repository
+	repo         Repository
 	promptReader PromptReader
 }
 
-func NewService(repo *Repository, promptReader PromptReader) *Service {
+func NewService(repo Repository, promptReader PromptReader) *Service {
 	return &Service{
 		repo:         repo,
 		promptReader: promptReader,

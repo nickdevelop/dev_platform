@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"devplatform/internal/core/agents"
+	"devplatform/internal/transport/httpx"
 )
 
 // RegisterRoutes registers the agent usage routes under r.
@@ -39,12 +40,8 @@ func (s *Service) handleGetUsage(c *gin.Context) {
 	c.JSON(http.StatusOK, report)
 }
 
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 func respondError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 func respondUsageError(c *gin.Context, err error) {

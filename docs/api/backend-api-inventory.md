@@ -42,7 +42,7 @@ actor "浏览器 / Vue 工作台" as Web
 
 rectangle "传输层 internal/transport/http\nGin Engine\nAccessLog → Compress(gzip) → Recovery → RequireCSRF\n→ limitRequestBody（1 MiB）→ RequireSession" as T
 
-rectangle "领域服务 internal/app（102 个端点）\nauth 3 · projects 17 · modelconfig 9\ninstances 3 · agentservices 3 · agentmodels 2 · sessions 24\nsettings 9 · tasks 8 · prompts 5 · terminal 8 · chat 10" as D
+rectangle "领域服务 internal/app\nauth · projects · modelconfig\ninstances · agentmodels · sessions\nsettings · tasks · prompts · terminal · chat · groups · roles · bot · memory · mcp" as D
 
 rectangle "契约 internal/core/agents\nBackendID · Capabilities · AgentAdapter" as C
 rectangle "适配 internal/providers\nopencode · pi" as P
@@ -218,7 +218,7 @@ end note
 | 52 | POST | `/projects/{id}/sessions/{sessionId}/permission/{requestId}/reply` | 回复权限审批 | 会话+CSRF | 204 |
 | 53 | GET | `/projects/{id}/sessions/{sessionId}/form` | 列出待填写表单 | 会话 | 200 |
 | 54 | POST | `/projects/{id}/sessions/{sessionId}/form/{formId}/reply` | 提交表单答案 | 会话+CSRF | 204 |
-| 55 | GET | `/projects/{id}/sessions/{sessionId}/raw-events` | 代理 sidecar 的原始 SSE 字节 | 会话 | 200 SSE |
+| ~~55~~ | ~~GET~~ | ~~`/projects/{id}/sessions/{sessionId}/raw-events`~~ | ~~（已移除：`RawEventOpener` 与 `/raw-events` 端点随旧版 OpenCode HTTP 模式退场，所有实时事件统一走 `/api/events/bus`）~~ | 会话 | 已移除 |
 
 `GET .../events` 的续传位置先取 `Last-Event-ID` 头，再取 `?lastEventId=`；两者都没有或非法时按"新加入"处理（从 0 开始）。
 
@@ -383,7 +383,7 @@ stop
 
 ### 5.3 工具审批与表单（能力门控）
 
-`permission` / `form` / `raw-events` 三条路径以 `opencode` 命名，但处理器本身是通用的：它们先查会话对应实例的能力，再调用适配器的可选接口；后端不支持时返回 `409 unsupported_capability`。这解释了为什么"路径带 backend 名"却仍能通过通用服务处理。
+`permission` / `form` 交互路由按实例能力调度适配器可选接口（`PermissionReplier`），不支持时返回 `409 unsupported_capability`；历史 `agentservices` 与 `raw-events` 路由均已退出。
 
 ## 6. 契约一致性核对
 

@@ -214,6 +214,8 @@ type HTTPOptions struct {
 	Authorize func(r *http.Request) bool
 	// Source identifies the caller source recorded in ExecutionMeta.
 	Source string
+	// KeepAliveInterval overrides the SSE keep-alive ticker interval (default 20s).
+	KeepAliveInterval time.Duration
 }
 
 // HTTPHandler returns an http.Handler implementing MCP Streamable HTTP.
@@ -261,6 +263,8 @@ func (s *Server) HTTPHandler(opts HTTPOptions) http.Handler {
 
 		case http.MethodGet:
 			// Streamable HTTP optional SSE notification stream.
+			rc := http.NewResponseController(w)
+			_ = rc.SetWriteDeadline(time.Time{})
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("Connection", "keep-alive")
@@ -268,14 +272,21 @@ func (s *Server) HTTPHandler(opts HTTPOptions) http.Handler {
 			if flusher, ok := w.(http.Flusher); ok {
 				flusher.Flush()
 			}
-			ticker := time.NewTicker(20 * time.Second)
+			interval := opts.KeepAliveInterval
+			if interval <= 0 {
+				interval = 20 * time.Second
+			}
+			ticker := time.NewTicker(interval)
 			defer ticker.Stop()
 			for {
 				select {
 				case <-r.Context().Done():
 					return
 				case <-ticker.C:
-					_, _ = w.Write([]byte(": keep-alive\n\n"))
+					_ = rc.SetWriteDeadline(time.Now().Add(15 * time.Second))
+					if _, err := w.Write([]byte(": keep-alive\n\n")); err != nil {
+						return
+					}
 					if flusher, ok := w.(http.Flusher); ok {
 						flusher.Flush()
 					}

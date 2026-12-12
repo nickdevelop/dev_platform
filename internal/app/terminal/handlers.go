@@ -16,15 +16,11 @@ import (
 	"github.com/gorilla/websocket"
 
 	"devplatform/internal/core/platform"
+	"devplatform/internal/transport/httpx"
 )
 
-// errorResponse is the JSON wire shape for all API error bodies.
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 func abortWithError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 // checkSameOrigin verifies that the WebSocket handshake Origin header (if present)

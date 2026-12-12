@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { UiSelect, UiInput } from '../ui'
 import {
   buildCron,
   calculateNextRuns,
@@ -336,8 +335,7 @@ watch(
   { deep: true },
 )
 
-function onManualInput(e: Event) {
-  const val = (e.target as HTMLInputElement).value
+function onManualInput(val: string) {
   isManualEditing.value = true
   manualExpr.value = val
   parseIncoming(val)
@@ -407,21 +405,21 @@ watch(
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
       <div class="flex flex-col gap-1.5">
         <label class="font-medium text-[var(--color-text)]">快速生成模式</label>
-        <UiSelect
+        <el-select
           :model-value="presetMode"
           :disabled="disabled"
-          block
+          class="w-full"
           data-test="cron-mode-select"
           @update:model-value="(val) => onPresetModeChange(val as PresetMode)"
         >
-          <option value="daily">每天固定时间</option>
-          <option value="workday">工作日 (周一至周五)</option>
-          <option value="weekly">每周指定天</option>
-          <option value="monthly">每月固定日期</option>
-          <option value="minute">按分钟循环</option>
-          <option value="hour">按小时循环</option>
-          <option value="custom">高级 / 7 字段自定义 (秒、分、时、日、月、周、年)</option>
-        </UiSelect>
+          <el-option value="daily" label="每天固定时间" />
+          <el-option value="workday" label="工作日 (周一至周五)" />
+          <el-option value="weekly" label="每周指定天" />
+          <el-option value="monthly" label="每月固定日期" />
+          <el-option value="minute" label="按分钟循环" />
+          <el-option value="hour" label="按小时循环" />
+          <el-option value="custom" label="高级 / 7 字段自定义 (秒、分、时、日、月、周、年)" />
+        </el-select>
       </div>
 
       <div class="flex flex-col gap-1.5">
@@ -429,14 +427,13 @@ watch(
           <span>Cron 表达式 (秒 分 时 日 月 周 年)</span>
           <span class="text-2xs text-[var(--color-text-muted)] font-normal">支持直接粘贴反解析</span>
         </label>
-        <UiInput
+        <el-input
           :id="id"
           :model-value="currentCronExpr"
           :disabled="disabled"
           class="font-mono text-xs"
           placeholder="0 0 9 * * ? *"
           data-test="cron-input"
-          block
           @input="onManualInput"
         />
       </div>
@@ -478,45 +475,45 @@ watch(
       <!-- 1. Minute mode -->
       <div v-if="presetMode === 'minute'" class="flex items-center gap-2">
         <span class="text-[var(--color-text-muted)]">每隔</span>
-        <UiSelect v-model.number="minuteInterval" :disabled="disabled" class="w-32" data-test="cron-minute-select">
-          <option :value="1">1 分钟</option>
-          <option :value="5">5 分钟</option>
-          <option :value="10">10 分钟</option>
-          <option :value="15">15 分钟</option>
-          <option :value="30">30 分钟</option>
-          <option :value="45">45 分钟</option>
-        </UiSelect>
+        <el-select v-model="minuteInterval" :disabled="disabled" class="w-32" data-test="cron-minute-select">
+          <el-option :value="1" label="1 分钟" />
+          <el-option :value="5" label="5 分钟" />
+          <el-option :value="10" label="10 分钟" />
+          <el-option :value="15" label="15 分钟" />
+          <el-option :value="30" label="30 分钟" />
+          <el-option :value="45" label="45 分钟" />
+        </el-select>
         <span class="text-[var(--color-text-muted)]">执行一次</span>
       </div>
 
       <!-- 2. Hour mode -->
       <div v-else-if="presetMode === 'hour'" class="flex items-center gap-2 flex-wrap">
         <span class="text-[var(--color-text-muted)]">每隔</span>
-        <UiSelect v-model.number="hourInterval" :disabled="disabled" class="w-28" data-test="cron-hour-select">
-          <option :value="1">1 小时</option>
-          <option :value="2">2 小时</option>
-          <option :value="3">3 小时</option>
-          <option :value="4">4 小时</option>
-          <option :value="6">6 小时</option>
-          <option :value="12">12 小时</option>
-        </UiSelect>
+        <el-select v-model="hourInterval" :disabled="disabled" class="w-28" data-test="cron-hour-select">
+          <el-option :value="1" label="1 小时" />
+          <el-option :value="2" label="2 小时" />
+          <el-option :value="3" label="3 小时" />
+          <el-option :value="4" label="4 小时" />
+          <el-option :value="6" label="6 小时" />
+          <el-option :value="12" label="12 小时" />
+        </el-select>
         <span class="text-[var(--color-text-muted)]">的第</span>
-        <UiSelect v-model.number="hourMinute" :disabled="disabled" class="w-24">
-          <option v-for="m in [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]" :key="m" :value="m">{{ pad2(m) }} 分</option>
-        </UiSelect>
+        <el-select v-model="hourMinute" :disabled="disabled" class="w-24">
+          <el-option v-for="m in [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]" :key="m" :value="m" :label="`${pad2(m)} 分`" />
+        </el-select>
         <span class="text-[var(--color-text-muted)]">执行</span>
       </div>
 
       <!-- 3. Daily / Workday mode -->
       <div v-else-if="presetMode === 'daily' || presetMode === 'workday'" class="flex items-center gap-2">
         <span class="text-[var(--color-text-muted)]">执行时刻：</span>
-        <UiSelect v-model.number="selectedHour" :disabled="disabled" class="w-24" data-test="cron-hour-picker">
-          <option v-for="h in 24" :key="h - 1" :value="h - 1">{{ pad2(h - 1) }} 时</option>
-        </UiSelect>
+        <el-select v-model="selectedHour" :disabled="disabled" class="w-24" data-test="cron-hour-picker">
+          <el-option v-for="h in 24" :key="h - 1" :value="h - 1" :label="`${pad2(h - 1)} 时`" />
+        </el-select>
         <span class="text-[var(--color-text-muted)]">:</span>
-        <UiSelect v-model.number="selectedMinute" :disabled="disabled" class="w-24" data-test="cron-minute-picker">
-          <option v-for="m in [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]" :key="m" :value="m">{{ pad2(m) }} 分</option>
-        </UiSelect>
+        <el-select v-model="selectedMinute" :disabled="disabled" class="w-24" data-test="cron-minute-picker">
+          <el-option v-for="m in [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]" :key="m" :value="m" :label="`${pad2(m)} 分`" />
+        </el-select>
       </div>
 
       <!-- 4. Weekly mode -->
@@ -538,13 +535,13 @@ watch(
         </div>
         <div class="flex items-center gap-2 pt-1">
           <span class="text-[var(--color-text-muted)]">时刻：</span>
-          <UiSelect v-model.number="selectedHour" :disabled="disabled" class="w-24">
-            <option v-for="h in 24" :key="h - 1" :value="h - 1">{{ pad2(h - 1) }} 时</option>
-          </UiSelect>
+          <el-select v-model="selectedHour" :disabled="disabled" class="w-24">
+            <el-option v-for="h in 24" :key="h - 1" :value="h - 1" :label="`${pad2(h - 1)} 时`" />
+          </el-select>
           <span class="text-[var(--color-text-muted)]">:</span>
-          <UiSelect v-model.number="selectedMinute" :disabled="disabled" class="w-24">
-            <option v-for="m in [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]" :key="m" :value="m">{{ pad2(m) }} 分</option>
-          </UiSelect>
+          <el-select v-model="selectedMinute" :disabled="disabled" class="w-24">
+            <el-option v-for="m in [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]" :key="m" :value="m" :label="`${pad2(m)} 分`" />
+          </el-select>
         </div>
       </div>
 
@@ -552,17 +549,17 @@ watch(
       <div v-else-if="presetMode === 'monthly'" class="space-y-2">
         <div class="flex items-center gap-2">
           <span class="text-[var(--color-text-muted)]">每月：</span>
-          <UiSelect v-model.number="selectedMonthDays[0]" :disabled="disabled" class="w-28">
-            <option v-for="d in 31" :key="d" :value="d">{{ d }} 号</option>
-          </UiSelect>
+          <el-select v-model="selectedMonthDays[0]" :disabled="disabled" class="w-28">
+            <el-option v-for="d in 31" :key="d" :value="d" :label="`${d} 号`" />
+          </el-select>
           <span class="text-[var(--color-text-muted)]">时刻：</span>
-          <UiSelect v-model.number="selectedHour" :disabled="disabled" class="w-24">
-            <option v-for="h in 24" :key="h - 1" :value="h - 1">{{ pad2(h - 1) }} 时</option>
-          </UiSelect>
+          <el-select v-model="selectedHour" :disabled="disabled" class="w-24">
+            <el-option v-for="h in 24" :key="h - 1" :value="h - 1" :label="`${pad2(h - 1)} 时`" />
+          </el-select>
           <span class="text-[var(--color-text-muted)]">:</span>
-          <UiSelect v-model.number="selectedMinute" :disabled="disabled" class="w-24">
-            <option v-for="m in [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]" :key="m" :value="m">{{ pad2(m) }} 分</option>
-          </UiSelect>
+          <el-select v-model="selectedMinute" :disabled="disabled" class="w-24">
+            <el-option v-for="m in [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]" :key="m" :value="m" :label="`${pad2(m)} 分`" />
+          </el-select>
         </div>
       </div>
 

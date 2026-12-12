@@ -9,6 +9,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+
+	"devplatform/internal/transport/httpx"
 )
 
 // Login throttle defaults: at most maxLoginFailures failures per client
@@ -106,14 +108,9 @@ type sessionResponse struct {
 	NeedsSetup    bool       `json:"needsSetup,omitempty"`
 }
 
-// errorResponse is the JSON error envelope for auth failures.
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 // abortWithError stops the chain and writes a JSON error envelope.
 func abortWithError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 // setNoStore marks an auth response as non-cacheable. Session metadata and

@@ -1,12 +1,9 @@
 package sessions
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"time"
 
 	"devplatform/internal/app/instances"
 	"devplatform/internal/core/agents"
@@ -174,112 +171,4 @@ func (s *Service) ReplyForm(ctx context.Context, projectID uint, sessionID, form
 type interactionSnapshot struct {
 	Permissions []PermissionRequest `json:"permissions"`
 	Forms       []FormInfo          `json:"forms"`
-}
-
-// StreamRawEvents proxies the backend's untouched event bytes for one
-// session (authorized by project-scoped session id). No normalization or
-// filtering happens here: the frontend projects the backend's own events.
-func (s *Service) StreamRawEvents(ctx context.Context, projectID uint, sessionID string, w io.Writer, flush func()) error {
-	row, err := s.loadScoped(projectID, sessionID)
-	if err != nil {
-		return err
-	}
-	if row.Status == string(SessionStopped) {
-		return fmt.Errorf("%w: session is stopped", ErrInvalidRequest)
-	}
-	backend := agents.BackendID(row.Backend)
-	if !s.capabilities(backend).RawEvents {
-		return fmt.Errorf("%w: raw events", ErrUnsupportedCapability)
-	}
-	inst, err := s.scopedInstance(projectID, row.InstanceID)
-	if err != nil {
-		return err
-	}
-	if !instanceRunnable(inst) {
-		return fmt.Errorf("%w: %s is %s", instances.ErrInstanceNotRunning, inst.ID, inst.Status)
-	}
-	adapter, err := s.adapter(backend)
-	if err != nil {
-		return err
-	}
-	opener, ok := adapter.(agents.RawEventOpener)
-	if !ok {
-		return fmt.Errorf("%w: raw events", ErrUnsupportedCapability)
-	}
-	body, err := opener.OpenRawEvents(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: open raw events: %w", ErrBackendFailed, err)
-	}
-	defer body.Close()
-	return copyRawSSE(ctx, body, w, flush)
-}
-
-const rawSSEHeartbeatInterval = 15 * time.Second
-
-// copyRawSSE relays SSE bytes line by line so each event is flushed
-// promptly, with a comment heartbeat keeping idle streams alive.
-func copyRawSSE(ctx context.Context, src io.Reader, dst io.Writer, flush func()) error {
-	reader := bufio.NewReader(src)
-	heartbeat := time.NewTicker(rawSSEHeartbeatInterval)
-	defer heartbeat.Stop()
-	type lineResult struct {
-		line []byte
-		err  error
-	}
-	lines := make(chan lineResult)
-	go func() {
-		defer close(lines)
-		for {
-			line, err := reader.ReadBytes('\n')
-			if len(line) > 0 {
-				// Copy before reporting an error so a final partial line is
-				// still delivered.
-				cp := make([]byte, len(line))
-				copy(cp, line)
-				select {
-				case lines <- lineResult{line: cp}:
-				case <-ctx.Done():
-					return
-				}
-			}
-			if err != nil {
-				select {
-				case lines <- lineResult{err: err}:
-				case <-ctx.Done():
-				}
-				return
-			}
-		}
-	}()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-heartbeat.C:
-			if _, err := io.WriteString(dst, ": keep-alive\n\n"); err != nil {
-				return err
-			}
-			if flush != nil {
-				flush()
-			}
-		case result, ok := <-lines:
-			if !ok {
-				return nil
-			}
-			if len(result.line) > 0 {
-				if _, err := dst.Write(result.line); err != nil {
-					return err
-				}
-				if flush != nil {
-					flush()
-				}
-			}
-			if result.err != nil {
-				if result.err == io.EOF {
-					return nil
-				}
-				return result.err
-			}
-		}
-	}
 }

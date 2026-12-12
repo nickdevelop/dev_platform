@@ -12,18 +12,36 @@ import (
 	"gorm.io/gorm"
 )
 
-// Repository provides persistence for groups, team members, and group tasks.
-type Repository struct {
+// Repository abstracts persistence for groups, team members, and group tasks.
+type Repository interface {
+	ListGroups() ([]Group, error)
+	GetGroup(id uint) (Group, error)
+	CreateGroup(g Group, roleIDs []uint) (Group, error)
+	UpdateGroup(g Group) error
+	DeleteGroup(id uint) error
+	ListGroupMembers(groupID uint) ([]GroupMemberDetail, error)
+	SetGroupMembers(groupID uint, roleIDs []uint) error
+	ListGroupTasks(groupID uint) ([]GroupTask, error)
+	GetGroupTask(id uint) (GroupTask, error)
+	CreateGroupTask(task GroupTask) (GroupTask, error)
+	UpdateGroupTask(task GroupTask) error
+	DeleteGroupTask(id uint) error
+	ListFlowRuns(taskID uint) ([]tasks.FlowRun, error)
+	ListFlowMessages(runID uint) ([]tasks.FlowMessage, error)
+}
+
+// GORMRepository implements Repository over GORM.
+type GORMRepository struct {
 	db *gorm.DB
 }
 
 // NewRepository creates a new groups repository.
-func NewRepository(db *gorm.DB) *Repository {
-	return &Repository{db: db}
+func NewRepository(db *gorm.DB) *GORMRepository {
+	return &GORMRepository{db: db}
 }
 
 // ListGroups returns all team groups ordered by updated_at descending, with member and task counts.
-func (r *Repository) ListGroups() ([]Group, error) {
+func (r *GORMRepository) ListGroups() ([]Group, error) {
 	var rows []database.Group
 	if err := r.db.Order("updated_at DESC, id DESC").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("groups: list: %w", err)
@@ -55,7 +73,7 @@ func (r *Repository) ListGroups() ([]Group, error) {
 }
 
 // GetGroup returns a single team group by id.
-func (r *Repository) GetGroup(id uint) (Group, error) {
+func (r *GORMRepository) GetGroup(id uint) (Group, error) {
 	var row database.Group
 	if err := r.db.First(&row, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -86,7 +104,7 @@ func (r *Repository) GetGroup(id uint) (Group, error) {
 }
 
 // CreateGroup persists a new group and associates initial member roles in a single transaction.
-func (r *Repository) CreateGroup(g Group, roleIDs []uint) (Group, error) {
+func (r *GORMRepository) CreateGroup(g Group, roleIDs []uint) (Group, error) {
 	now := time.Now().UTC()
 	row := database.Group{
 		Name:               g.Name,
@@ -128,7 +146,7 @@ func (r *Repository) CreateGroup(g Group, roleIDs []uint) (Group, error) {
 }
 
 // UpdateGroup updates group properties.
-func (r *Repository) UpdateGroup(g Group) error {
+func (r *GORMRepository) UpdateGroup(g Group) error {
 	updates := map[string]interface{}{
 		"name":                g.Name,
 		"description":         g.Description,
@@ -149,7 +167,7 @@ func (r *Repository) UpdateGroup(g Group) error {
 }
 
 // DeleteGroup deletes a group and cascades its members, tasks, and flow runs.
-func (r *Repository) DeleteGroup(id uint) error {
+func (r *GORMRepository) DeleteGroup(id uint) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var runIDs []uint
 		if err := tx.Model(&database.FlowRun{}).Where("group_id = ?", id).Pluck("id", &runIDs).Error; err != nil {
@@ -181,7 +199,7 @@ func (r *Repository) DeleteGroup(id uint) error {
 }
 
 // ListGroupMembers returns member roles belonging to the group, joined with agent_roles.
-func (r *Repository) ListGroupMembers(groupID uint) ([]GroupMemberDetail, error) {
+func (r *GORMRepository) ListGroupMembers(groupID uint) ([]GroupMemberDetail, error) {
 	type memberJoinedRow struct {
 		MemberID     uint      `gorm:"column:member_id"`
 		GroupID      uint      `gorm:"column:group_id"`
@@ -231,7 +249,7 @@ func (r *Repository) ListGroupMembers(groupID uint) ([]GroupMemberDetail, error)
 }
 
 // SetGroupMembers replaces all member roles for a group in a transaction.
-func (r *Repository) SetGroupMembers(groupID uint, roleIDs []uint) error {
+func (r *GORMRepository) SetGroupMembers(groupID uint, roleIDs []uint) error {
 	now := time.Now().UTC()
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("group_id = ?", groupID).Delete(&database.GroupMember{}).Error; err != nil {
@@ -253,7 +271,7 @@ func (r *Repository) SetGroupMembers(groupID uint, roleIDs []uint) error {
 }
 
 // ListGroupTasks returns all tasks belonging to a group.
-func (r *Repository) ListGroupTasks(groupID uint) ([]GroupTask, error) {
+func (r *GORMRepository) ListGroupTasks(groupID uint) ([]GroupTask, error) {
 	var rows []database.GroupTask
 	err := r.db.Where("group_id = ?", groupID).Order("updated_at DESC, id DESC").Find(&rows).Error
 	if err != nil {
@@ -268,7 +286,7 @@ func (r *Repository) ListGroupTasks(groupID uint) ([]GroupTask, error) {
 }
 
 // GetGroupTask returns a single group task by ID.
-func (r *Repository) GetGroupTask(id uint) (GroupTask, error) {
+func (r *GORMRepository) GetGroupTask(id uint) (GroupTask, error) {
 	var row database.GroupTask
 	if err := r.db.First(&row, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -280,7 +298,7 @@ func (r *Repository) GetGroupTask(id uint) (GroupTask, error) {
 }
 
 // CreateGroupTask persists a new task for a group.
-func (r *Repository) CreateGroupTask(task GroupTask) (GroupTask, error) {
+func (r *GORMRepository) CreateGroupTask(task GroupTask) (GroupTask, error) {
 	now := time.Now().UTC()
 	row := database.GroupTask{
 		GroupID:         task.GroupID,
@@ -305,7 +323,7 @@ func (r *Repository) CreateGroupTask(task GroupTask) (GroupTask, error) {
 }
 
 // UpdateGroupTask updates group task fields.
-func (r *Repository) UpdateGroupTask(task GroupTask) error {
+func (r *GORMRepository) UpdateGroupTask(task GroupTask) error {
 	updates := map[string]interface{}{
 		"title":            task.Title,
 		"description":      task.Description,
@@ -340,7 +358,7 @@ func (r *Repository) UpdateGroupTask(task GroupTask) error {
 }
 
 // DeleteGroupTask deletes a task and cascades its runs and messages.
-func (r *Repository) DeleteGroupTask(id uint) error {
+func (r *GORMRepository) DeleteGroupTask(id uint) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var runIDs []uint
 		if err := tx.Model(&database.FlowRun{}).Where("task_id = ? AND group_id > 0", id).Pluck("id", &runIDs).Error; err != nil {
@@ -366,7 +384,7 @@ func (r *Repository) DeleteGroupTask(id uint) error {
 }
 
 // ListFlowRuns returns execution runs for a given group task ID.
-func (r *Repository) ListFlowRuns(taskID uint) ([]tasks.FlowRun, error) {
+func (r *GORMRepository) ListFlowRuns(taskID uint) ([]tasks.FlowRun, error) {
 	var rows []database.FlowRun
 	err := r.db.Where("task_id = ? AND group_id > 0", taskID).Order("created_at DESC, id DESC").Find(&rows).Error
 	if err != nil {
@@ -396,7 +414,7 @@ func (r *Repository) ListFlowRuns(taskID uint) ([]tasks.FlowRun, error) {
 }
 
 // ListFlowMessages returns all flow messages for a given run ID in chronological order.
-func (r *Repository) ListFlowMessages(runID uint) ([]tasks.FlowMessage, error) {
+func (r *GORMRepository) ListFlowMessages(runID uint) ([]tasks.FlowMessage, error) {
 	var rows []database.FlowMessage
 	err := r.db.Where("run_id = ?", runID).Order("id ASC").Find(&rows).Error
 	if err != nil {

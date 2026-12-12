@@ -47,7 +47,7 @@ type managedClient struct {
 // gateway, adapts tools for in-process agents/assistants, and synchronizes
 // external agent CLI configurations.
 type Service struct {
-	repo         *Repository
+	repo         Repository
 	secrets      SecretStore
 	catalog      *agents.Catalog
 	registry     *agents.Registry

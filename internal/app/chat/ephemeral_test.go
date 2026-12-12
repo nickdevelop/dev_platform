@@ -2,10 +2,13 @@ package chat
 
 import (
 	"context"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -153,6 +156,61 @@ func TestHandleEphemeralStream_WithConversationContext(t *testing.T) {
 		"<raw_prompt>\n把上面那个加上超时控制\n</raw_prompt>"
 	if msgs[1].Text != wantText {
 		t.Fatalf("unexpected wrapped user message:\n%q\nwant:\n%q", msgs[1].Text, wantText)
+	}
+}
+
+func TestHandleEphemeralStream_OutlivesServerWriteTimeout(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	completer := &fakeCompleter{
+		stream: func(ctx context.Context, req CompletionRequest, onDelta func(CompletionDelta) error) error {
+			time.Sleep(110 * time.Millisecond)
+			if err := onDelta(CompletionDelta{Text: "慢速推理片段"}); err != nil {
+				return err
+			}
+			time.Sleep(60 * time.Millisecond)
+			return onDelta(CompletionDelta{Text: "完成"})
+		},
+	}
+	svc, _, _ := testService(t, completer)
+	group, err := svc.CreateGroup(CreateGroupInput{
+		Name:           "慢模型助手",
+		DefaultModelID: 1,
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+
+	router := gin.New()
+	svc.RegisterRoutes(router.Group("/api"))
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	httpSrv := &http.Server{
+		Handler:      router,
+		WriteTimeout: 60 * time.Millisecond,
+	}
+	go func() { _ = httpSrv.Serve(ln) }()
+	defer func() { _ = httpSrv.Close() }()
+
+	body := `{"groupId":` + strconvFormatUint(group.ID) + `,"messages":[{"role":"user","text":"test"}]}`
+	resp, err := http.Post("http://"+ln.Addr().String()+"/api/chats/ephemeral/stream", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	rawBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	raw := string(rawBytes)
+	if !strings.Contains(raw, `"text":"慢速推理片段"`) || !strings.Contains(raw, `"done":true`) {
+		t.Fatalf("expected full stream past 60ms WriteTimeout, got: %s", raw)
 	}
 }
 

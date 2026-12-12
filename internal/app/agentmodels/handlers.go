@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"devplatform/internal/core/agents"
+	"devplatform/internal/transport/httpx"
 )
 
 // RegisterRoutes registers the platform-wide agent model routes under r. The
@@ -28,13 +29,8 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	r.PUT("/agent-backends/:backend/models/enabled", s.handleSetAllEnabled)
 }
 
-// errorResponse is the JSON error envelope for model catalog failures.
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 func respondError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 // respondServiceError maps a service error to an HTTP status and error code.

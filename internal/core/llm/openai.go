@@ -13,7 +13,7 @@ import (
 	"net/url"
 	"strings"
 
-	"devplatform/internal/core/agents"
+	"devplatform/internal/core/textutil"
 )
 
 var (
@@ -101,5 +101,5 @@ func RedactSecret(s, apiKey string) string {
 	if apiKey != "" {
 		s = strings.ReplaceAll(s, apiKey, "[REDACTED]")
 	}
-	return agents.RedactSecrets(s)
+	return textutil.RedactSecrets(s)
 }

@@ -89,12 +89,22 @@ func ExtractThoughtLevels(options []acpsdk.SessionConfigOption) []string {
 
 // ExtractModelsFromConfigOptions converts ACP session ConfigOptions (model + thought_level)
 // into platform ModelInfo entries supporting model#variant selection.
-func ExtractModelsFromConfigOptions(backend agents.BackendID, initCaps acpsdk.AgentCapabilities, options []acpsdk.SessionConfigOption) []agents.ModelInfo {
+func ExtractModelsFromConfigOptions(
+	backend agents.BackendID,
+	initCaps acpsdk.AgentCapabilities,
+	options []acpsdk.SessionConfigOption,
+	inferProvider ...func(backend agents.BackendID, modelID string) string,
+) []agents.ModelInfo {
 	modelConfigID := findModelConfigID(options)
 	if modelConfigID == "" {
 		return nil
 	}
 	variants := ExtractThoughtLevels(options)
+
+	var customInfer func(agents.BackendID, string) string
+	if len(inferProvider) > 0 {
+		customInfer = inferProvider[0]
+	}
 
 	var models []agents.ModelInfo
 	for _, opt := range options {
@@ -114,10 +124,17 @@ func ExtractModelsFromConfigOptions(backend agents.BackendID, initCaps acpsdk.Ag
 			if len(variants) > 0 {
 				modelVariants = append([]string(nil), variants...)
 			}
+			provider := ""
+			if customInfer != nil {
+				provider = strings.TrimSpace(customInfer(backend, modelID))
+			}
+			if provider == "" {
+				provider = inferModelProvider(backend, modelID)
+			}
 			models = append(models, agents.ModelInfo{
 				ID:             modelID,
 				Name:           name,
-				Provider:       inferModelProvider(backend, modelID),
+				Provider:       provider,
 				Variants:       modelVariants,
 				SupportsImages: initCaps.PromptCapabilities.Image,
 				Enabled:        true,
@@ -184,6 +201,9 @@ func ConvertAvailableCommands(cmds []acpsdk.AvailableCommand) []agents.PlatformC
 
 func inferModelProvider(backend agents.BackendID, modelID string) string {
 	lower := strings.ToLower(modelID)
+	if slash := strings.IndexByte(lower, '/'); slash > 0 {
+		return strings.TrimSpace(lower[:slash])
+	}
 	switch {
 	case strings.Contains(lower, "gemini"):
 		return "google"
@@ -191,8 +211,6 @@ func inferModelProvider(backend agents.BackendID, modelID string) string {
 		return "anthropic"
 	case strings.Contains(lower, "gpt"):
 		return "openai"
-	case strings.Contains(lower, "deepseek"):
-		return "deepseek"
 	default:
 		return string(backend)
 	}

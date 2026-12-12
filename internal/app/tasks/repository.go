@@ -10,14 +10,38 @@ import (
 	"devplatform/internal/core/agents"
 )
 
-// Repository manages persistence for tasks and runs.
-type Repository struct {
+// Repository abstracts persistence for tasks, task runs, and collaborative flows.
+type Repository interface {
+	Create(t Task) (Task, error)
+	Get(id uint) (Task, error)
+	Update(t Task) error
+	Delete(id uint) error
+	List(filter ListFilter) ([]Task, error)
+	FindSchedulableTasks(now time.Time) ([]Task, error)
+	CreateRun(run TaskRun) (TaskRun, error)
+	UpdateRun(run TaskRun) error
+	ListRuns(taskID uint) ([]TaskRun, error)
+	GetTaskSessionIDs(projectID uint) ([]string, error)
+	ReconcileOrphaned(now time.Time) (int64, error)
+	CreateFlowRun(run FlowRun) (FlowRun, error)
+	GetFlowRun(id uint) (FlowRun, error)
+	UpdateFlowRun(run FlowRun) error
+	ListFlowRuns(taskID uint) ([]FlowRun, error)
+	CreateFlowMessage(msg FlowMessage) (FlowMessage, error)
+	UpdateFlowMessage(msg FlowMessage) error
+	ListFlowMessages(runID uint) ([]FlowMessage, error)
+	GetFlowMessage(id uint) (FlowMessage, error)
+	DeleteFlowMessage(id uint) error
+}
+
+// GORMRepository implements Repository over GORM.
+type GORMRepository struct {
 	db *gorm.DB
 }
 
 // NewRepository creates a new task repository.
-func NewRepository(db *gorm.DB) *Repository {
-	return &Repository{db: db}
+func NewRepository(db *gorm.DB) *GORMRepository {
+	return &GORMRepository{db: db}
 }
 
 // ListFilter carries filters for querying tasks.
@@ -90,7 +114,7 @@ func fromDB(row database.Task) Task {
 }
 
 // Create inserts a new task.
-func (r *Repository) Create(t Task) (Task, error) {
+func (r *GORMRepository) Create(t Task) (Task, error) {
 	row := toDB(t)
 	if err := r.db.Create(&row).Error; err != nil {
 		return Task{}, err
@@ -99,7 +123,7 @@ func (r *Repository) Create(t Task) (Task, error) {
 }
 
 // Get finds a task by ID.
-func (r *Repository) Get(id uint) (Task, error) {
+func (r *GORMRepository) Get(id uint) (Task, error) {
 	var row database.Task
 	if err := r.db.First(&row, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -111,7 +135,7 @@ func (r *Repository) Get(id uint) (Task, error) {
 }
 
 // Update updates an existing task.
-func (r *Repository) Update(t Task) error {
+func (r *GORMRepository) Update(t Task) error {
 	row := toDB(t)
 	res := r.db.Model(&database.Task{}).Where("id = ?", t.ID).Updates(map[string]any{
 		"title":            row.Title,
@@ -141,7 +165,7 @@ func (r *Repository) Update(t Task) error {
 }
 
 // Delete removes a task by ID and its runs.
-func (r *Repository) Delete(id uint) error {
+func (r *GORMRepository) Delete(id uint) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var runIDs []uint
 		if err := tx.Model(&database.FlowRun{}).Where("task_id = ? AND (group_id = 0 OR group_id IS NULL)", id).Pluck("id", &runIDs).Error; err != nil {
@@ -171,7 +195,7 @@ func (r *Repository) Delete(id uint) error {
 }
 
 // List queries tasks with optional filtering.
-func (r *Repository) List(filter ListFilter) ([]Task, error) {
+func (r *GORMRepository) List(filter ListFilter) ([]Task, error) {
 	query := r.db.Model(&database.Task{})
 	if filter.ProjectID != nil && *filter.ProjectID > 0 {
 		query = query.Where("project_id = ?", *filter.ProjectID)
@@ -199,7 +223,7 @@ func (r *Repository) List(filter ListFilter) ([]Task, error) {
 }
 
 // FindSchedulableTasks finds all tasks that have scheduling enabled and next_run_at <= now.
-func (r *Repository) FindSchedulableTasks(now time.Time) ([]Task, error) {
+func (r *GORMRepository) FindSchedulableTasks(now time.Time) ([]Task, error) {
 	var rows []database.Task
 	err := r.db.Where("schedule_enabled = ? AND next_run_at IS NOT NULL AND next_run_at <= ?", true, now).Find(&rows).Error
 	if err != nil {
@@ -243,7 +267,7 @@ func runFromDB(row database.TaskRun) TaskRun {
 }
 
 // CreateRun inserts a new TaskRun.
-func (r *Repository) CreateRun(run TaskRun) (TaskRun, error) {
+func (r *GORMRepository) CreateRun(run TaskRun) (TaskRun, error) {
 	row := runToDB(run)
 	if err := r.db.Create(&row).Error; err != nil {
 		return TaskRun{}, err
@@ -252,7 +276,7 @@ func (r *Repository) CreateRun(run TaskRun) (TaskRun, error) {
 }
 
 // UpdateRun updates an existing TaskRun.
-func (r *Repository) UpdateRun(run TaskRun) error {
+func (r *GORMRepository) UpdateRun(run TaskRun) error {
 	row := runToDB(run)
 	return r.db.Model(&database.TaskRun{}).Where("id = ?", run.ID).Updates(map[string]any{
 		"status":      row.Status,
@@ -262,7 +286,7 @@ func (r *Repository) UpdateRun(run TaskRun) error {
 }
 
 // ListRuns returns all runs for a task in descending order.
-func (r *Repository) ListRuns(taskID uint) ([]TaskRun, error) {
+func (r *GORMRepository) ListRuns(taskID uint) ([]TaskRun, error) {
 	var rows []database.TaskRun
 	err := r.db.Where("task_id = ?", taskID).Order("id desc").Find(&rows).Error
 	if err != nil {
@@ -276,7 +300,7 @@ func (r *Repository) ListRuns(taskID uint) ([]TaskRun, error) {
 }
 
 // GetTaskSessionIDs returns all session IDs created by tasks in the given project (or all if projectID is 0).
-func (r *Repository) GetTaskSessionIDs(projectID uint) ([]string, error) {
+func (r *GORMRepository) GetTaskSessionIDs(projectID uint) ([]string, error) {
 	query := r.db.Model(&database.TaskRun{}).Select("task_runs.session_id").
 		Joins("JOIN tasks ON tasks.id = task_runs.task_id")
 	if projectID > 0 {
@@ -307,7 +331,7 @@ func (r *Repository) GetTaskSessionIDs(projectID uint) ([]string, error) {
 }
 
 // ReconcileOrphaned marks lingering 'running' runs as 'interrupted'.
-func (r *Repository) ReconcileOrphaned(now time.Time) (int64, error) {
+func (r *GORMRepository) ReconcileOrphaned(now time.Time) (int64, error) {
 	res := r.db.Model(&database.TaskRun{}).
 		Where("status = ?", "running").
 		Updates(map[string]any{
@@ -372,7 +396,7 @@ func flowRunFromDB(row database.FlowRun) FlowRun {
 }
 
 // CreateFlowRun inserts a new FlowRun.
-func (r *Repository) CreateFlowRun(run FlowRun) (FlowRun, error) {
+func (r *GORMRepository) CreateFlowRun(run FlowRun) (FlowRun, error) {
 	row := flowRunToDB(run)
 	if err := r.db.Create(&row).Error; err != nil {
 		return FlowRun{}, err
@@ -381,7 +405,7 @@ func (r *Repository) CreateFlowRun(run FlowRun) (FlowRun, error) {
 }
 
 // GetFlowRun retrieves a FlowRun by ID.
-func (r *Repository) GetFlowRun(id uint) (FlowRun, error) {
+func (r *GORMRepository) GetFlowRun(id uint) (FlowRun, error) {
 	var row database.FlowRun
 	if err := r.db.First(&row, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -393,7 +417,7 @@ func (r *Repository) GetFlowRun(id uint) (FlowRun, error) {
 }
 
 // UpdateFlowRun updates fields of an existing FlowRun.
-func (r *Repository) UpdateFlowRun(run FlowRun) error {
+func (r *GORMRepository) UpdateFlowRun(run FlowRun) error {
 	row := flowRunToDB(run)
 	return r.db.Model(&database.FlowRun{}).Where("id = ?", run.ID).Updates(map[string]any{
 		"status":       row.Status,
@@ -404,7 +428,7 @@ func (r *Repository) UpdateFlowRun(run FlowRun) error {
 }
 
 // ListFlowRuns returns all flow runs for a task.
-func (r *Repository) ListFlowRuns(taskID uint) ([]FlowRun, error) {
+func (r *GORMRepository) ListFlowRuns(taskID uint) ([]FlowRun, error) {
 	var rows []database.FlowRun
 	err := r.db.Where("task_id = ? AND (group_id = 0 OR group_id IS NULL)", taskID).Order("id desc").Find(&rows).Error
 	if err != nil {
@@ -452,7 +476,7 @@ func flowMsgFromDB(row database.FlowMessage) FlowMessage {
 }
 
 // CreateFlowMessage inserts a new FlowMessage.
-func (r *Repository) CreateFlowMessage(msg FlowMessage) (FlowMessage, error) {
+func (r *GORMRepository) CreateFlowMessage(msg FlowMessage) (FlowMessage, error) {
 	row := flowMsgToDB(msg)
 	if err := r.db.Create(&row).Error; err != nil {
 		return FlowMessage{}, err
@@ -461,7 +485,7 @@ func (r *Repository) CreateFlowMessage(msg FlowMessage) (FlowMessage, error) {
 }
 
 // UpdateFlowMessage updates a FlowMessage.
-func (r *Repository) UpdateFlowMessage(msg FlowMessage) error {
+func (r *GORMRepository) UpdateFlowMessage(msg FlowMessage) error {
 	row := flowMsgToDB(msg)
 	return r.db.Model(&database.FlowMessage{}).Where("id = ?", msg.ID).Updates(map[string]any{
 		"content":    row.Content,
@@ -472,7 +496,7 @@ func (r *Repository) UpdateFlowMessage(msg FlowMessage) error {
 }
 
 // ListFlowMessages returns all messages for a given run in chronological order.
-func (r *Repository) ListFlowMessages(runID uint) ([]FlowMessage, error) {
+func (r *GORMRepository) ListFlowMessages(runID uint) ([]FlowMessage, error) {
 	var rows []database.FlowMessage
 	err := r.db.Where("run_id = ?", runID).Order("id asc").Find(&rows).Error
 	if err != nil {
@@ -486,7 +510,7 @@ func (r *Repository) ListFlowMessages(runID uint) ([]FlowMessage, error) {
 }
 
 // GetFlowMessage retrieves a FlowMessage by ID.
-func (r *Repository) GetFlowMessage(id uint) (FlowMessage, error) {
+func (r *GORMRepository) GetFlowMessage(id uint) (FlowMessage, error) {
 	var row database.FlowMessage
 	if err := r.db.First(&row, "id = ?", id).Error; err != nil {
 		return FlowMessage{}, err
@@ -495,7 +519,7 @@ func (r *Repository) GetFlowMessage(id uint) (FlowMessage, error) {
 }
 
 // DeleteFlowMessage deletes a FlowMessage by ID.
-func (r *Repository) DeleteFlowMessage(id uint) error {
+func (r *GORMRepository) DeleteFlowMessage(id uint) error {
 	return r.db.Where("id = ?", id).Delete(&database.FlowMessage{}).Error
 }
 

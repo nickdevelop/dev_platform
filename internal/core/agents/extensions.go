@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"time"
 )
 
@@ -47,13 +46,6 @@ type PermissionReplier interface {
 	ReplyPermission(ctx context.Context, ref SessionRef, requestID, decision, message string) error
 	ListForms(ctx context.Context, ref SessionRef) ([]FormInfo, error)
 	ReplyForm(ctx context.Context, ref SessionRef, formID string, answer map[string]any) error
-}
-
-// RawEventOpener is the optional extension that exposes a backend's untouched
-// event byte stream. The platform proxies bytes and the frontend projects
-// events; the platform itself never interprets them.
-type RawEventOpener interface {
-	OpenRawEvents(ctx context.Context) (io.ReadCloser, error)
 }
 
 // CommandCategory describes the nature of a platform-advertised slash command.

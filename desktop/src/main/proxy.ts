@@ -348,16 +348,27 @@ export class DesktopProxy {
       // Bi-directional streaming for WebSocket
       socket.pipe(targetSocket)
       targetSocket.pipe(socket)
-
-      targetSocket.on('error', (err: Error) => {
-        console.error('[DesktopProxy] WebSocket target socket error:', err.message)
-        socket.destroy()
-      })
     }
 
     const targetSocket = target.isHttps
       ? tls.connect({ host: target.host, port: target.port, rejectUnauthorized: !target.allowInsecureTls }, () => onConnected(targetSocket))
       : net.connect({ host: target.host, port: target.port }, () => onConnected(targetSocket))
+
+    // Bind error listener synchronously before connect completes so a refused
+    // or failed upstream dial never crashes the main process.
+    targetSocket.on('error', (err: Error) => {
+      console.error('[DesktopProxy] WebSocket target socket error:', err.message)
+      if (!socket.destroyed) {
+        if (socket.writable && !targetSocket.writableEnded) {
+          try {
+            socket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n')
+          } catch {
+            // Ignore write errors on half-closed sockets.
+          }
+        }
+        socket.destroy()
+      }
+    })
 
     socket.on('error', (err: Error) => {
       console.error('[DesktopProxy] WebSocket client socket error:', err.message)

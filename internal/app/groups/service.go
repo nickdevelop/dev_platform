@@ -31,13 +31,13 @@ type CollabSessionIndexer interface {
 
 // Service coordinates team groups, role assignments, group tasks and collaborative execution.
 type Service struct {
-	repo           *Repository
+	repo           Repository
 	flowController GroupFlowController
 	sessionIndexer CollabSessionIndexer
 }
 
 // NewService creates a new groups domain service.
-func NewService(repo *Repository) *Service {
+func NewService(repo Repository) *Service {
 	return &Service{
 		repo: repo,
 	}

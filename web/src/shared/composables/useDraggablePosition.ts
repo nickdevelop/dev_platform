@@ -3,7 +3,7 @@
 // draggable and persistable under per-feature storage keys (pass options to
 // override; the defaults keep the quick-assistant behavior).
 
-import { computed, onBeforeUnmount, onMounted, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue'
 
 export const POSITION_STORAGE_KEY = 'dev-platform-quick-assistant-position'
 export const PANEL_POSITION_STORAGE_KEY = 'dev-platform-quick-assistant-panel-position'
@@ -214,6 +214,19 @@ export function useDraggablePosition(
       : defaultButtonPosition(size, viewport.value, defaultCorner)
     window.addEventListener('resize', refreshOnResize)
   })
+
+  watch(
+    buttonRef,
+    (el) => {
+      if (!el) return
+      const size = measureButton()
+      const stored = readStoredPosition(storageKey)
+      position.value = stored
+        ? clampButtonPosition(stored, size, viewport.value)
+        : defaultButtonPosition(size, viewport.value, defaultCorner)
+    },
+    { flush: 'post' },
+  )
 
   onBeforeUnmount(() => {
     window.removeEventListener('resize', refreshOnResize)

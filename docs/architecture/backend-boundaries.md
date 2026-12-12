@@ -8,12 +8,11 @@
 | --- | --- | --- | --- |
 | 同构：平台配置 | `internal/app/settings`、`internal/app/database` | 外观、后端的启用与可执行路径 | 否，只读 `agents.Catalog` |
 | 同构：项目管理 | `internal/app/projects`、`internal/app/paths` | 项目记录、目录的安全生命周期 | 否，不知道 agent 的存在 |
+| 同构：传输公共层 | `internal/transport/httpx` | 统一 HTTP 错误信封与写回辅助函数（替代各域重复定义的 `errorResponse`） | 否 |
 | 同构：会话与实例编排 | `internal/app/sessions`（子包 `store` 会话索引、`turns` 轮次跟踪）、`internal/app/instances`、`internal/transport/http` | 会话索引、轮次状态、实例生命周期、SSE、路由 | 否，只依赖 `internal/core/agents` 契约 |
-| 同构：机器级 agent 服务 | `internal/app/agentservices` | 服务的探测、运维员触发的启停、启动门控 | 否，只依赖 `internal/core/agents` 契约与适配器注册表 |
 | 同构：Agent 模型快照 | `internal/app/agentmodels` | 平台级模型清单的持久化读取与运维员触发的手动刷新 | 否，只依赖 `internal/core/agents` 契约、适配器注册表与平台数据库 |
-| 同构：纯 Chat | `internal/app/chat` | 全局、非 agent 的模型对话：对话/消息持久化、模型调用、SSE、标题 | 否，只依赖 `modelconfig` 的模型解析与 `core/textutil`；不得 import agent 契约、providers、projects、instances、sessions |
-| 契约（core） | `internal/core/agents`（`contracts.go`、`extensions.go`、`descriptor.go`、`registry.go`、`service.go`） | 能力声明、标准事件、扩展接口、后端描述符 | 仅在 `BackendID` 常量定义处 |
-| OS 抽象（core） | `internal/core/platform`（接口 + `unix/windows/fake/policy`） | OS 差异端口与平台无关策略 | 否 |
+| 同构：纯 Chat | `internal/app/chat` | 全局、非 agent 的模型对话：对话/消息持久化、流式模型调用（复用 `internal/core/llm`）、SSE、标题 | 否，只依赖 `modelconfig` 的模型解析、`core/llm` 与 `core/textutil`；不得 import agent 契约、providers、projects、instances、sessions |
+| 契约与纯核心（core） | `internal/core/agents`、`internal/core/llm`、`internal/core/textutil`、`internal/core/mcp`、`internal/core/platform` | 能力声明、标准事件、扩展接口、OpenAI 兼容流式客户端、密钥脱敏纯工具、MCP 网关、OS 差异端口 | 仅在 `agents` 的 `BackendID` 常量定义处；`core/*` 保持彼此正交、不反向耦合 |
 | 异构：适配器（providers） | `internal/providers/opencode`、`internal/providers/pi`、`internal/providers/deepseek`、`internal/providers/builtin`、`internal/providers/agy`（及共享底座 `internal/providers/acp`） | 与具体 CLI 或服务协议打交道，导出 `Descriptor`；`providers/acp` 提供无特定后端标识的通用 ACP Stdio 底座供各 ACP 后端组合复用 | 是（具体适配器包即为该后端；`providers/acp` 保持后端中立，不得硬编码后端 ID） |
 | 组合根 | `cmd/platform/main.go` | 注册适配器、构建 catalog、校验两者一致 | 是 |
 | 异构：前端展示 | `web/src/stores/agents.ts` 与各组件 | 从后端列表读取标签、排序、能力 | 否（组件内不写后端 ID） |
@@ -26,15 +25,16 @@
 - **类型化轮次 `EventTurn`**：轮次边界（`started` / `ended`，结果为 `completed` / `cancelled` / `failed`）是会话忙碌状态的唯一来源。`lifecycle` 的状态名只用于展示，不改变轮次。被用户中断或停止的轮次结束为 `cancelled`，不是 `failed`；失败轮次之后必有一个 `error` 事件说明原因。
 - **交互事件 `EventInteraction`**：工具确认（`permission`）与问题表单（`form`）的请求与解决（`requested` 携带对应载荷，`resolved` 只带 id）。它是待处理交互的唯一通道，前端不再轮询，也不订阅原始事件。
 - **会话交互快照**：会话事件流在回放之后、实时事件之前写入一帧 `interactions`（无 id），内容为该会话当前待处理的权限与表单，客户端据此整体替换待处理集合。仅当后端声明 `toolConfirmation` 时写入。
-- **可选扩展接口**：`agents.PermissionReplier`（工具确认与表单）、`agents.RawEventOpener`（原始事件流）、`agents.HistoryReader`（历史）、`agents.ServiceController`（机器级服务）。适配器实现才可用，未实现时通用层返回 `ErrUnsupportedCapability`。
+- **可选扩展接口**：`agents.PermissionReplier`（工具确认与表单）、`agents.HistoryReader`（历史）、`agents.SessionPrewarmer`（草稿预热）、`agents.SessionCommandLister`（斜杠命令发现）、`agents.MCPAutoInjector`（会话级网关注入）与 `agents.Diagnostician`（启动诊断）。适配器实现才可用，未实现时通用层返回 `ErrUnsupportedCapability`。
+- **仓储抽象**：`internal/app/*` 各持久化域均通过 `Repository` 接口解耦领域 `Service` 与具体 GORM 数据库读写。
 - **后端描述符 `BackendDescriptor` 与 `Catalog`**：每个适配器包导出 `Descriptor`，包含显示名、可执行文件名、默认启用、展示顺序、测试版本范围、是否有机器级服务、可选的传输模式列表（如 pi 的 `cli`/`rpc`），以及可选的标签色调或品牌色（`Tone` / `Color`）。`Color` 必须是 `#RRGGBB` 并在 UI 中优先于 `Tone`，因此新增后端仍然只需描述符声明，前端不改代码。组合根用这些描述符构建 catalog。
 - **注册表 `Registry`**：适配器的显式注册点。组合根在启动时调用 `checkBackendWiring`，确认注册表与 catalog 描述的后端集合完全一致，否则启动失败。
 
 ## 新增一个后端的步骤
 
 1. 在 `internal/core/agents/contracts.go` 为 `BackendID` 增加常量，并把它加入 `BackendID.Valid()`。这是唯一需要改动契约包的地方。
-2. 新建适配器包 `internal/providers/<name>`，实现 `agents.AgentAdapter`（包括 `Capabilities()`）。按需实现 `PermissionReplier`、`RawEventOpener`、`HistoryReader`、`ServiceController`，并与 `Capabilities` 中对应的标志保持一致。
-3. 在该包导出 `Descriptor`，并写 `descriptor_test.go` 钉住版本范围与 `ServiceSupported`。
+2. 新建适配器包 `internal/providers/<name>`，实现 `agents.AgentAdapter`（包括 `Capabilities()`）。按需实现 `PermissionReplier`、`HistoryReader`、`SessionPrewarmer`、`Diagnostician` 等扩展接口，并与 `Capabilities` 中对应的标志保持一致。
+3. 在该包导出 `Descriptor`，并写 `descriptor_test.go` 钉住版本范围；确保 `dependency_guard_test.go` 中的边界守卫（包括 `TestCoreLayersStayPure` 与 `TestSharedACPBaseNamesNoBackend`）通过。
 4. 在 `cmd/platform/main.go` 中：把 `Descriptor` 加入 `agents.NewCatalog(...)`，并在注册表中注册适配器。`checkBackendWiring` 会检查两者是否一致。
 5. 在 `docs/agent-compatibility.md` 增加该后端的能力矩阵与版本表。
 6. 前端无需改动：标签、排序、服务控件、资源页的后端复选框都由后端列表驱动。
@@ -54,9 +54,9 @@
 
 | 位置 | 说明 | 处理 |
 | --- | --- | --- |
-| 交互子路由的 URL 前缀（权限/表单/raw-events） | 历史遗留的 `/opencode/` URL 前缀已彻底移除，变更为中性路由 `/projects/{id}/sessions/{sessionId}/...` | 已完成中性化更名 |
+| 交互子路由的 URL 前缀（权限/表单） | 历史遗留的 `/opencode/` URL 前缀已彻底移除，变更为中性路由 `/projects/{id}/sessions/{sessionId}/...` | 已完成中性化更名 |
 | 项目级后端开关 `AgentBackendConfig` | 已随第 2 项移除（迁移 v18 删表），后端启用只剩平台设置一处 | 已完成 |
-| 原始事件端点（`/raw-events`）与前端 `api/interactions.ts` 的 `rawEventsPath` | 原始流保留为调试通道，待处理交互已改走归一化流，前端交互不再订阅原始流 | 保留端点与 `rawEvents` 能力标志；仅供后端专属调试视图使用，通用交互路径不依赖它 |
-| 机器级服务的界面文案 | 文案中的"opencode service"由 `label` 小写生成，保持了原有字符串 | 新增带服务的后端时文案自动生成 |
+| 原始事件端点（`/raw-events`） | 仅适配旧版 OpenCode HTTP 服务且已无前端订阅方；`agents.RawEventOpener`、`GET .../raw-events` 与前端 `rawEventsPath` 已统一移除 | 已彻底清理，实时交互均走 `/events` 归一化流 |
+| 机器级 `agentservices` 与 `opencode serve --service` | OpenCode 已迁至共享单进程 `opencode acp` 模型，原机器级服务管理包、服务路由及文案已退出 | 已移除 |
 | 项目级模型清单 | `GET /projects/{id}/agent-backends/{backend}/models` 与项目目录绑定，模型缓存放在 `instances` | 已移除。模型清单改为 `internal/app/agentmodels` 的平台级持久化快照：GET 只读数据库，POST refresh 才调用 Agent |
 | 项目级后端诊断 | 项目设置展示后端诊断与 machine service 提示 | 已移除。诊断只在平台设置 → Agent 的每张 Agent 卡片内展示 |

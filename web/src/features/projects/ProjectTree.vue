@@ -13,7 +13,6 @@ import { listTaskSessionIds } from '../../api/tasks'
 import { useProjectsStore } from '../../stores/projects'
 import { useSessionsStore } from '../../stores/sessions'
 import { useWorktreesStore } from '../../stores/worktrees'
-import { UiButton, UiDialog } from '../../shared/ui'
 import ProjectSessionItem from './ProjectSessionItem.vue'
 
 const props = withDefaults(
@@ -426,12 +425,15 @@ async function confirmDeleteSession() {
     <li v-else-if="visibleProjects.length === 0" class="empty text-xs text-platform-text-muted p-3 text-center">没有匹配的项目。</li>
   </ul>
 
-  <!-- Delete Session Confirmation Dialog (Unified with UiDialog) -->
-  <UiDialog
+  <!-- Delete Session Confirmation Dialog -->
+  <el-dialog
     v-if="sessionToDelete"
+    :model-value="Boolean(sessionToDelete)"
     title="删除会话"
-    width-class="w-full max-w-md"
+    width="480px"
+    destroy-on-close
     data-test="delete-session-dialog"
+    @update:model-value="(val: boolean) => { if (!val) cancelDeleteSession() }"
     @close="cancelDeleteSession"
   >
     <div class="confirm-content flex flex-col gap-3 py-1">
@@ -442,13 +444,14 @@ async function confirmDeleteSession() {
         仅从平台列表移除；Agent 原生会话仍保留，重新扫描可能再次出现。
       </p>
       <p v-if="deleteError" class="confirm-error text-xs text-red-500" role="alert">{{ deleteError }}</p>
-      <div class="confirm-actions flex items-center justify-end gap-2 pt-2">
-        <UiButton variant="secondary" size="sm" class="confirm-cancel" @click="cancelDeleteSession">
+    </div>
+    <template #footer>
+      <div class="confirm-actions flex items-center justify-end gap-2">
+        <el-button class="confirm-cancel" @click="cancelDeleteSession">
           取消
-        </UiButton>
-        <UiButton
-          variant="danger"
-          size="sm"
+        </el-button>
+        <el-button
+          type="danger"
           class="confirm-delete"
           data-test="confirm-delete"
           :disabled="deleting"
@@ -456,10 +459,10 @@ async function confirmDeleteSession() {
           @click="confirmDeleteSession"
         >
           {{ deleting ? '删除中…' : '删除' }}
-        </UiButton>
+        </el-button>
       </div>
-    </div>
-  </UiDialog>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>

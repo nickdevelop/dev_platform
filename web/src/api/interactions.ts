@@ -78,10 +78,3 @@ export function replyFormInfo(
     body,
   )
 }
-
-// The raw (un-normalized) SSE endpoint for a session. Served as a same-origin
-// path for fetch+ReadableStream (EventSource cannot carry headers and the
-// platform relies on cookies). Bytes are the sidecar's OpenCodeEvent JSON.
-export function rawEventsPath(projectId: number, sessionId: string): string {
-  return `/api/projects/${projectId}/sessions/${encodeURIComponent(sessionId)}/raw-events`
-}

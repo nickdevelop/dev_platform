@@ -123,10 +123,4 @@ describe('interactions store', () => {
     expect(store.permissionsFor('sess-1')).toHaveLength(0)
     expect(store.error).toContain('过期')
   })
-
-  it('builds the raw events path under the session path', () => {
-    expect(interactionsApi.rawEventsPath(7, 'sess-1')).toBe(
-      '/api/projects/7/sessions/sess-1/raw-events',
-    )
-  })
 })

@@ -6,6 +6,8 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+
+	"devplatform/internal/transport/httpx"
 )
 
 // RegisterRoutes mounts all groups REST endpoints.
@@ -22,15 +24,6 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 
 		groups.PUT("/:id/members", s.handleSetGroupMembers)
 
-		groups.GET("/:id/tasks", s.handleListGroupTasks)
-		groups.POST("/:id/tasks", s.handleCreateGroupTask)
-		groups.GET("/:id/tasks/:taskId", s.handleGetGroupTask)
-		groups.PUT("/:id/tasks/:taskId", s.handleUpdateGroupTask)
-		groups.DELETE("/:id/tasks/:taskId", s.handleDeleteGroupTask)
-
-		groups.POST("/:id/tasks/:taskId/trigger", s.handleTriggerGroupTask)
-		groups.GET("/:id/tasks/:taskId/runs", s.handleListGroupTaskRuns)
-
 		groups.POST("/:id/collab-sessions", s.handleCreateCollabSession)
 	}
 
@@ -42,27 +35,14 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	}
 }
 
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 func respondError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 func parseGroupID(c *gin.Context) (uint, bool) {
 	val, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil || val == 0 {
 		respondError(c, http.StatusBadRequest, "invalid_group_id")
-		return 0, false
-	}
-	return uint(val), true
-}
-
-func parseTaskID(c *gin.Context) (uint, bool) {
-	val, err := strconv.ParseUint(c.Param("taskId"), 10, 64)
-	if err != nil || val == 0 {
-		respondError(c, http.StatusBadRequest, "invalid_task_id")
 		return 0, false
 	}
 	return uint(val), true
@@ -196,158 +176,6 @@ func (s *Service) handleSetGroupMembers(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"members": members})
-}
-
-func (s *Service) handleListGroupTasks(c *gin.Context) {
-	id, ok := parseGroupID(c)
-	if !ok {
-		return
-	}
-
-	list, err := s.ListGroupTasks(c.Request.Context(), id)
-	if err != nil {
-		if errors.Is(err, ErrGroupNotFound) {
-			respondError(c, http.StatusNotFound, "group_not_found")
-			return
-		}
-		respondError(c, http.StatusInternalServerError, "server_error")
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"tasks": list})
-}
-
-func (s *Service) handleCreateGroupTask(c *gin.Context) {
-	id, ok := parseGroupID(c)
-	if !ok {
-		return
-	}
-
-	var req CreateGroupTaskRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondError(c, http.StatusBadRequest, "invalid_request")
-		return
-	}
-
-	task, err := s.CreateGroupTask(c.Request.Context(), id, req)
-	if err != nil {
-		switch {
-		case errors.Is(err, ErrGroupNotFound):
-			respondError(c, http.StatusNotFound, "group_not_found")
-		case errors.Is(err, ErrInvalidTaskTitle):
-			respondError(c, http.StatusBadRequest, "invalid_task_title")
-		case errors.Is(err, ErrInvalidProject):
-			respondError(c, http.StatusBadRequest, "invalid_project")
-		case errors.Is(err, ErrInvalidPrompt):
-			respondError(c, http.StatusBadRequest, "invalid_prompt")
-		default:
-			respondError(c, http.StatusInternalServerError, "server_error")
-		}
-		return
-	}
-	c.JSON(http.StatusCreated, task)
-}
-
-func (s *Service) handleGetGroupTask(c *gin.Context) {
-	taskID, ok := parseTaskID(c)
-	if !ok {
-		return
-	}
-
-	task, err := s.GetGroupTask(c.Request.Context(), taskID)
-	if err != nil {
-		if errors.Is(err, ErrGroupTaskNotFound) {
-			respondError(c, http.StatusNotFound, "task_not_found")
-			return
-		}
-		respondError(c, http.StatusInternalServerError, "server_error")
-		return
-	}
-	c.JSON(http.StatusOK, task)
-}
-
-func (s *Service) handleUpdateGroupTask(c *gin.Context) {
-	taskID, ok := parseTaskID(c)
-	if !ok {
-		return
-	}
-
-	var req UpdateGroupTaskRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondError(c, http.StatusBadRequest, "invalid_request")
-		return
-	}
-
-	task, err := s.UpdateGroupTask(c.Request.Context(), taskID, req)
-	if err != nil {
-		switch {
-		case errors.Is(err, ErrGroupTaskNotFound):
-			respondError(c, http.StatusNotFound, "task_not_found")
-		case errors.Is(err, ErrInvalidTaskTitle):
-			respondError(c, http.StatusBadRequest, "invalid_task_title")
-		case errors.Is(err, ErrInvalidProject):
-			respondError(c, http.StatusBadRequest, "invalid_project")
-		case errors.Is(err, ErrInvalidPrompt):
-			respondError(c, http.StatusBadRequest, "invalid_prompt")
-		default:
-			respondError(c, http.StatusInternalServerError, "server_error")
-		}
-		return
-	}
-	c.JSON(http.StatusOK, task)
-}
-
-func (s *Service) handleDeleteGroupTask(c *gin.Context) {
-	taskID, ok := parseTaskID(c)
-	if !ok {
-		return
-	}
-
-	if err := s.DeleteGroupTask(c.Request.Context(), taskID); err != nil {
-		if errors.Is(err, ErrGroupTaskNotFound) {
-			respondError(c, http.StatusNotFound, "task_not_found")
-			return
-		}
-		respondError(c, http.StatusInternalServerError, "server_error")
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"ok": true})
-}
-
-func (s *Service) handleListGroupTaskRuns(c *gin.Context) {
-	taskID, ok := parseTaskID(c)
-	if !ok {
-		return
-	}
-
-	runs, err := s.ListGroupTaskRuns(c.Request.Context(), taskID)
-	if err != nil {
-		respondError(c, http.StatusInternalServerError, "server_error")
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"runs": runs})
-}
-
-func (s *Service) handleTriggerGroupTask(c *gin.Context) {
-	groupID, ok := parseGroupID(c)
-	if !ok {
-		return
-	}
-	taskID, ok := parseTaskID(c)
-	if !ok {
-		return
-	}
-
-	var body struct {
-		Prompt string `json:"prompt"`
-	}
-	_ = c.ShouldBindJSON(&body)
-
-	run, err := s.TriggerGroupTask(c.Request.Context(), groupID, taskID, body.Prompt)
-	if err != nil {
-		respondError(c, http.StatusBadRequest, err.Error())
-		return
-	}
-	c.JSON(http.StatusOK, run)
 }
 
 func (s *Service) handleListRunMessages(c *gin.Context) {

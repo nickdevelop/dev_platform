@@ -148,6 +148,8 @@ type Options struct {
 	// ListModelsHook implements ListModels when the provider supplies a custom catalog.
 	// When nil and EnableACPModels is true, ListModels probes the shared ACP host's ConfigOptions.
 	ListModelsHook func(ctx context.Context, directory string) ([]agents.ModelInfo, error)
+	// InferModelProvider optionally overrides vendor/provider inference for ACP model IDs.
+	InferModelProvider func(backend agents.BackendID, modelID string) string
 	// EnableACPModels enables ListModels via ACP session/new ConfigOptions when ListModelsHook is nil.
 	EnableACPModels bool
 	// CapabilitiesOverride adjusts the base ACP capabilities declared by this adapter.
@@ -460,7 +462,7 @@ func (a *Adapter) ListModelsViaACP(ctx context.Context, directory string) ([]age
 		closeCancel()
 	}
 
-	return ExtractModelsFromConfigOptions(a.options.Backend, initCaps, newRes.ConfigOptions), nil
+	return ExtractModelsFromConfigOptions(a.options.Backend, initCaps, newRes.ConfigOptions, a.options.InferModelProvider), nil
 }
 
 // PrewarmSession opens a reusable ACP draft session before the first turn so
@@ -518,7 +520,7 @@ func (a *Adapter) PrewarmSession(ctx context.Context, instanceID string, options
 
 	cmds := sess.waitCommands(ctx, 250*time.Millisecond)
 	cfgOpts := sess.configOptionsSnapshot()
-	models := ExtractModelsFromConfigOptions(a.options.Backend, host.initCaps(), cfgOpts)
+	models := ExtractModelsFromConfigOptions(a.options.Backend, host.initCaps(), cfgOpts, a.options.InferModelProvider)
 	defaultModel := ExtractDefaultModelFromConfigOptions(cfgOpts)
 
 	return &agents.PrewarmSessionResult{

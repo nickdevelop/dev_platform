@@ -48,7 +48,8 @@
 ④ 契约层     internal/core/{agents,agentloop,channels,llm,mcp,platform,skills,textutil}（标准协议/事件/注册表/中立基础）
 ③ 领域服务   internal/app/{groups, sessions, instances, agentmodels, agentusage, projects, chat, platformtools, tasks, terminal, settings, auth, ...}
 ⑤ 异构适配   internal/providers/{acp, opencode, pi, deepseek, builtin, agy}（实现 core 契约，向组合根导出 Descriptor；acp 为可复用标准 ACP 协议底座）
-传输编排     internal/transport/http（路由编排、AccessLog 与 gzip 压缩中间件、静态资源 SPA 托管）+ desktop/src/main/proxy.ts（桌面透明反代）
+传输编排     internal/transport/{http,httpx}（路由编排、统一 `ErrorResponse` 信封、AccessLog 与 gzip 压缩中间件、静态资源 SPA 托管）+ desktop/src/main/proxy.ts（桌面透明反代）
+持久存储层   internal/app/*/repository.go（`Repository` 接口 + `GORMRepository` 实现，解耦领域 Service 与具体 SQLite/GORM 读写）
 ② 前端展示   web/src/features/{organization, workspace, projects, settings, terminal, tasks, engines, agents, mcp}、web/src/shared/
 ```
 
@@ -109,7 +110,7 @@
 
 | 模块目录 | 核心职责与关键文件 |
 |---|---|
-| **`agents/`** | **Agent 统一核心契约**：<br>• `contracts.go`：`BackendID`、`AgentAdapter` 主接口、能力声明 `Capabilities`、标准消息/模型载荷。<br>• `events.go`：类型化轮次 `EventTurn`、标准交互事件 `EventInteraction`、流式增量事件。<br>• `extensions.go`：平台命令模型（`PlatformCommand`、`CommandCategory`：action/prompt）与可选扩展接口（`SessionCompactor`、`PermissionReplier`、`HistoryReader`、`RawEventOpener`、`UsageReporter`、`MCPAutoInjector` 以及 **MCP 自动配置同步契约 `MCPConfigSyncer` / `MCPGatewayConfig` / `MCPSyncStatus`**）。<br>• `descriptor.go` & `registry.go`：后端元数据描述符（含 `SupportsMCP` 标记）、`Catalog` 目录树与全局适配器注册表。 |
+| **`agents/`** | **Agent 统一核心契约**：<br>• `contracts.go`：`BackendID`、`AgentAdapter` 主接口、能力声明 `Capabilities`、标准消息/模型载荷。<br>• `events.go`：类型化轮次 `EventTurn`、标准交互事件 `EventInteraction`、流式增量事件。<br>• `extensions.go`：平台命令模型（`PlatformCommand`、`CommandCategory`：action/prompt）与可选扩展接口（`SessionCompactor`、`PermissionReplier`、`HistoryReader`、`UsageReporter`、`Diagnostician`、`MCPAutoInjector` 以及 **MCP 自动配置同步契约 `MCPConfigSyncer` / `MCPGatewayConfig` / `MCPSyncStatus`**）。<br>• `descriptor.go` & `registry.go`：后端元数据描述符（含 `SupportsMCP` 标记）、`Catalog` 目录树与全局适配器注册表。 |
 | **`mcp/`** | **零外部依赖纯 Go MCP JSON-RPC 2.0 协议基座**：<br>• `types.go`：标准 MCP 工具、请求/响应与能力协议类型、`ToolProvider` 接口。<br>• `client.go`：`StdioTransport`（统一经 `platform.New().Process()` 受控派生与清理）与 `HTTPTransport`（Streamable HTTP + `text/event-stream` 响应解析）。<br>• `server.go`：统一 MCP Server（支持 HTTP Handler 与 Stdio 双向 JSON-RPC 服务循环）。<br>• `config_json.go`：公共配置文件 `ReadJSONObject` / 原子 `WriteJSONObject`（供 `opencode` / `pi` 适配层复用）。 |
 | **`llm/`** | **OpenAI 兼容 HTTP 公共客户端基础**：<br>• `openai.go`：`ValidateBaseURL`、`NewPostRequest`、带秘密脱敏与响应大小保护的 `PostJSON`（供 `chat`、`memory`、`modelprobe` 复用，消除重复 HTTP/JSON 样板）。 |
 | **`channels/`** | **外部 IM 渠道接入中立契约**：<br>• `contracts.go`：`ChannelDescriptor`、`ChannelAdapter` 接口（`StartQRLogin`/`PollQRLogin`/`Listen`/`Send`/`SendTyping`）、凭证载体 `Credentials`、登录态模型 `LoginSession`、上下行消息 `InboundMessage`/`OutboundMessage`、`TypingCapable` 与 `ErrSessionExpired`。<br>• `registry.go`：渠道适配器注册表 `Registry`（按渠道类型动态路由，屏蔽底层 iLink 等协议细节）。 |
@@ -147,8 +148,7 @@ web/src/
   │     ├── utils/     ── Provider 中性工具函数（promptBlock.ts 协议化 Prompt 块文本解析与处理；modelOptions.ts 模型下拉的同一份选项目录与两行文案（主标题=模型名、次级说明=服务名），`isUsableTextModel` 严格要求 `usable && modelType === 'llm' && supportsText`，`isUsableEmbeddingModel` / `embeddingModelOptionsById` / `embeddingModelOptionsByModelId` 专供 Embedding 模型选取；按落库字段分 `modelOptionsById`（`ModelDto.id`）/ `modelOptionsByModelId`（模型 id 字符串）两个取值口径，引擎自带目录用 `modelSelectOption(value, model, provider)`）
   │     ├── styles/    ── Provider 中性样式片段（composer-select.css 统一选择器微质感样式）
   │     └── ui/        ── 历史中性 UI 原语（增量迁移至 Element Plus，已清退零引用组件）：
-  │           ├── atomic/    ── 原子组件（对外导出 UiButton, UiInput, UiTextarea, UiSelect, UiSelectMenu, UiBadge, UiProgress, UiAlert, UiEmpty；UiSpinner/UiTooltip 仅作内部依赖）
-  │           ├── compound/  ── 复合容器组件（UiDialog, UiFormDialog, UiConfirmDialog）
+  │           ├── components/── 业务无关共享复合组件（`EntityFormDialog`、`ListToolbar`、`ListEmptyState`、`SearchableSelect`、`CronBuilder`、`CodeMirrorEditor` 等；原 `shared/ui/` 的 `Ui*` 原语已全部迁往 Element Plus 并清零删除）
   │           └── index.ts   ── 统一入口导出
   ├── features/        ── 业务领域垂直拆分目录（各 feature 规范化导出接口，`tests/feature-boundaries.spec.ts` 守卫 DAG，严禁非 AppShell 跨 Feature 越界耦合与循环依赖）：
   │     ├── chat/      ── Agent 工作台（核心）
@@ -181,8 +181,8 @@ web/src/
 > 详细设计系统规范、色彩 Token、字符对齐律、状态交互法则（The Move）与图标规范详见：👉 [`docs/architecture/design-system.md`](./docs/architecture/design-system.md)
 
 1. **纯中性设计与业务解耦**：
-   - 提取的组件严格置于 `shared/ui/`，保持与具体业务领域（Chat、Tasks、Projects 等）彻底解耦。
-   - 新建/编辑表单统一走共享外壳 `EntityFormDialog.vue`（`el-dialog` + `el-form` 行内校验），列表工具条/空态走 `ListToolbar.vue` / `ListEmptyState.vue`，可搜索下拉走 `SearchableSelect.vue`；`shared/ui/` 中的 `Ui*` 原语处于按页退役棘轮状态（新页面与改造页面严禁新增 `Ui*`）。
+   - 提取的业务无关组件置于 `shared/components/`，与具体业务领域（Chat、Tasks、Projects 等）彻底解耦。
+   - 新建/编辑表单统一走共享外壳 `EntityFormDialog.vue`（`el-dialog` + `el-form` 行内校验），列表工具条/空态走 `ListToolbar.vue` / `ListEmptyState.vue`，可搜索下拉走 `SearchableSelect.vue`；全仓已完成 Element Plus 迁移，`Ui*` 引用计数清零（`UI_PRIMITIVE_BASELINE = 0`）。
 2. **第二栏与侧边栏列表标准规范（基于 design-taste-frontend 深度重构）**：
    - 全平台第二栏（中间导航与对象索引栏：项目、任务、组织、引擎、设置）统一采用**三段式紧凑架构（Header & Actions / Search & Filter / Entity List）**，样式统一由 `shared/styles/sidebar.css` 标准化承载：
      - **Zone A 紧凑 Header 与标准化操作区**：标题高度收敛（13px，`font-weight: 600`），右侧集成 22px 微型方圆角停靠与展开控制按钮（`var(--radius, 4px)`）；操作按钮统一收敛为 26px 极简扁平微圆角按钮，前置 1.5px 几何矢量 SVG 加号图标（消除纯字符 `+`）；设置页彻底移除内部冗余二级标题，与外壳单头部绝对对齐。
@@ -860,7 +860,7 @@ web/src/
 新增一个 Agent 后端无需改动任何前端代码，仅需以下 6 步：
 1. 在 `internal/core/agents/contracts.go` 中为 `BackendID` 增加常量定义，并添加到 `BackendID.Valid()` 白名单中。
 2. 新建适配器包 `internal/providers/<name>`，实现 `agents.AgentAdapter`（包含显式声明的 `Capabilities()`）。
-3. 按需实现可选扩展接口：`PermissionReplier`、`HistoryReader`、`RawEventOpener`。
+3. 按需实现可选扩展接口：`PermissionReplier`、`HistoryReader`、`SessionPrewarmer`、`SessionCommandLister`、`MCPAutoInjector`、`Diagnostician`。
 4. 在该适配器包导出 `Descriptor`（声明可执行名、色调/品牌色、展示顺序等），并编写 `descriptor_test.go`。
 5. 在 `cmd/platform/main.go` 中注册适配器并加入 Catalog；启动时 `checkBackendWiring` 会自动校验注册表与 Catalog 的一致性。
 6. 更新 `docs/agent-compatibility.md` 能力兼容矩阵。

@@ -36,6 +36,7 @@ import { cachedModels } from '../../shared/modelCache'
 import { computeContextUsage } from '../../shared/contextUsage'
 import { ellipsisMiddle, formatTokens } from '../../shared/format'
 import SessionHeader from './pane/SessionHeader.vue'
+import { resolveMarkdownFileTarget } from './rendering/resolveMarkdownFileTarget'
 import CollabSessionChatView from '../groups/CollabSessionChatView.vue'
 import MessageView from './rendering/MessageView.vue'
 import TurnActivityDrawer from './rendering/TurnActivityDrawer.vue'
@@ -68,7 +69,6 @@ import {
 } from './composer/sendShortcut'
 import { useAttachmentUploader } from './composer/useAttachmentUploader'
 import { useComposerKeyboard } from './composer/useComposerKeyboard'
-import { UiButton, UiDialog } from '../../shared/ui'
 
 const props = withDefaults(
   defineProps<{
@@ -130,76 +130,19 @@ function openFileInPreview(
 }
 
 function onOpenFileFromMarkdown(href: string) {
-  if (!href) return
-  const [urlWithoutHash, hash] = href.split('#')
-  let path = urlWithoutHash.trim()
-
-  let initialLine: number | undefined = undefined
-  if (hash) {
-    const match = hash.match(/^L?(\d+)/i)
-    if (match) {
-      const parsed = parseInt(match[1], 10)
-      if (!isNaN(parsed) && parsed > 0) {
-        initialLine = parsed
-      }
-    }
-  }
-
-  // Decode URI encoding if present (e.g. %20, non-ASCII characters)
-  try {
-    path = decodeURIComponent(path)
-  } catch {
-    // Keep raw path if decoding fails
-  }
-
-  // Strip file:// or file:/// protocol if present
-  path = path.replace(/^file:\/\/\/?/i, '/')
-  path = path.replace(/\\/g, '/')
-
-  // Normalize candidate root directories
   const candidates: string[] = []
-  if (instance.value?.directory) {
-    candidates.push(instance.value.directory.replace(/\\/g, '/'))
-  }
+  if (instance.value?.directory) candidates.push(instance.value.directory)
   if (activeWorktreeId.value) {
     const wt = worktreesStore.byId(props.projectId, activeWorktreeId.value)
-    if (wt?.path) {
-      candidates.push(wt.path.replace(/\\/g, '/'))
-    }
+    if (wt?.path) candidates.push(wt.path)
   }
   const proj = projectsStore.byId(props.projectId)
-  if (proj?.path) {
-    candidates.push(proj.path.replace(/\\/g, '/'))
-  }
+  if (proj?.path) candidates.push(proj.path)
 
-  // Strip project directory or instance workdir prefix if absolute path
-  let isUnderProject = false
-  for (const dir of candidates) {
-    const cleanDir = dir.replace(/\/+$/, '')
-    if (cleanDir && (path === cleanDir || path.startsWith(cleanDir + '/'))) {
-      path = path.slice(cleanDir.length)
-      isUnderProject = true
-      break
-    }
-    const strippedCandidate = cleanDir.replace(/^\/+/, '')
-    const strippedPath = path.replace(/^\/+/, '')
-    if (strippedCandidate && (strippedPath === strippedCandidate || strippedPath.startsWith(strippedCandidate + '/'))) {
-      path = strippedPath.slice(strippedCandidate.length)
-      isUnderProject = true
-      break
-    }
+  const resolved = resolveMarkdownFileTarget(href, candidates)
+  if (resolved) {
+    openFileInPreview(resolved.path, { initialLine: resolved.initialLine })
   }
-
-  if (isUnderProject) {
-    // Project-relative path: strip leading slashes and relative prefix
-    path = path.replace(/^[/\\]+/, '').replace(/^\.\//, '')
-  } else {
-    // For external absolute paths, preserve leading slash; for relative paths, strip ./
-    path = path.replace(/^\.\//, '')
-  }
-  if (!path) return
-
-  openFileInPreview(path, { initialLine })
 }
 
 const ready = ref(false)
@@ -1254,12 +1197,15 @@ async function removeSession() {
         @open-diff="openTurnChangeDiff"
       />
 
-      <!-- Delete Session Confirmation Dialog (Unified with UiDialog) -->
-      <UiDialog
+      <!-- Delete Session Confirmation Dialog -->
+      <el-dialog
         v-if="confirmingDelete"
+        :model-value="confirmingDelete"
         title="删除会话"
-        width-class="w-full max-w-md"
+        width="480px"
+        destroy-on-close
         data-test="delete-session-dialog"
+        @update:model-value="(val: boolean) => { if (!val) confirmingDelete = false }"
         @close="confirmingDelete = false"
       >
         <div class="confirm-content flex flex-col gap-3 py-1">
@@ -1270,13 +1216,14 @@ async function removeSession() {
             仅从平台列表移除；Agent 原生会话仍保留，重新扫描可能再次出现。
           </p>
           <p v-if="deleteError" class="confirm-error text-xs text-red-500" role="alert">{{ deleteError }}</p>
-          <div class="confirm-actions flex items-center justify-end gap-2 pt-2">
-            <UiButton variant="secondary" size="sm" class="confirm-cancel" @click="confirmingDelete = false">
+        </div>
+        <template #footer>
+          <div class="confirm-actions flex items-center justify-end gap-2">
+            <el-button class="confirm-cancel" @click="confirmingDelete = false">
               取消
-            </UiButton>
-            <UiButton
-              variant="danger"
-              size="sm"
+            </el-button>
+            <el-button
+              type="danger"
               class="confirm-delete"
               data-test="confirm-delete"
               :disabled="deleting"
@@ -1284,10 +1231,10 @@ async function removeSession() {
               @click="removeSession"
             >
               {{ deleting ? '删除中…' : '删除' }}
-            </UiButton>
+            </el-button>
           </div>
-        </div>
-      </UiDialog>
+        </template>
+      </el-dialog>
     </template>
     <template v-else-if="loadError">
       <p class="empty" role="alert">{{ loadError }}</p>

@@ -15,18 +15,39 @@ import (
 
 const gatewayConfigKey = "platform:mcp:config"
 
-// Repository persists external MCP servers and gateway settings.
-type Repository struct {
+// Repository abstracts persistence for external MCP servers, tool configs and gateway settings.
+type Repository interface {
+	GetGatewaySettings() (GatewaySettings, error)
+	SaveGatewaySettings(cfg GatewaySettings) (GatewaySettings, error)
+	ListServers() ([]database.MCPServer, error)
+	GetServer(id uint) (database.MCPServer, error)
+	GetServerBySlug(slug string) (database.MCPServer, bool, error)
+	CreateServer(row *database.MCPServer) error
+	UpdateServer(row *database.MCPServer) error
+	DeleteServer(id uint) error
+	saveSecretMap(ctx context.Context, ref string, values map[string]string) (string, error)
+	loadSecretMap(ctx context.Context, ref string) map[string]string
+	deleteSecret(ctx context.Context, ref string)
+	ListAllToolConfigs() ([]database.MCPToolConfig, error)
+	ListToolConfigsByServer(serverSlug string) ([]database.MCPToolConfig, error)
+	GetToolConfig(serverSlug, rawName string) (database.MCPToolConfig, bool, error)
+	UpsertToolConfig(row *database.MCPToolConfig) error
+	RenameToolConfigServerSlug(oldSlug, newSlug string) error
+	DeleteToolConfigsByServer(serverSlug string) error
+}
+
+// GORMRepository implements Repository over GORM.
+type GORMRepository struct {
 	db      *gorm.DB
 	secrets SecretStore
 }
 
 // NewRepository creates a GORM-backed MCP repository.
-func NewRepository(db *gorm.DB, secrets SecretStore) *Repository {
-	return &Repository{db: db, secrets: secrets}
+func NewRepository(db *gorm.DB, secrets SecretStore) *GORMRepository {
+	return &GORMRepository{db: db, secrets: secrets}
 }
 
-func (r *Repository) GetGatewaySettings() (GatewaySettings, error) {
+func (r *GORMRepository) GetGatewaySettings() (GatewaySettings, error) {
 	cfg := GatewaySettings{
 		Enabled:        true,
 		AutoSyncAgents: false,
@@ -59,7 +80,7 @@ func (r *Repository) GetGatewaySettings() (GatewaySettings, error) {
 	}, nil
 }
 
-func (r *Repository) SaveGatewaySettings(cfg GatewaySettings) (GatewaySettings, error) {
+func (r *GORMRepository) SaveGatewaySettings(cfg GatewaySettings) (GatewaySettings, error) {
 	cfg.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	raw, err := json.Marshal(struct {
 		Enabled        bool   `json:"enabled"`
@@ -82,7 +103,7 @@ func (r *Repository) SaveGatewaySettings(cfg GatewaySettings) (GatewaySettings, 
 	return cfg, nil
 }
 
-func (r *Repository) ListServers() ([]database.MCPServer, error) {
+func (r *GORMRepository) ListServers() ([]database.MCPServer, error) {
 	var rows []database.MCPServer
 	if err := r.db.Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("mcp: list servers: %w", err)
@@ -90,7 +111,7 @@ func (r *Repository) ListServers() ([]database.MCPServer, error) {
 	return rows, nil
 }
 
-func (r *Repository) GetServer(id uint) (database.MCPServer, error) {
+func (r *GORMRepository) GetServer(id uint) (database.MCPServer, error) {
 	var row database.MCPServer
 	err := r.db.First(&row, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -102,7 +123,7 @@ func (r *Repository) GetServer(id uint) (database.MCPServer, error) {
 	return row, nil
 }
 
-func (r *Repository) GetServerBySlug(slug string) (database.MCPServer, bool, error) {
+func (r *GORMRepository) GetServerBySlug(slug string) (database.MCPServer, bool, error) {
 	var row database.MCPServer
 	res := r.db.Where("slug = ?", slug).Limit(1).Find(&row)
 	if res.Error != nil {
@@ -114,7 +135,7 @@ func (r *Repository) GetServerBySlug(slug string) (database.MCPServer, bool, err
 	return row, true, nil
 }
 
-func (r *Repository) CreateServer(row *database.MCPServer) error {
+func (r *GORMRepository) CreateServer(row *database.MCPServer) error {
 	if err := r.db.Create(row).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return ErrServerConflict
@@ -124,7 +145,7 @@ func (r *Repository) CreateServer(row *database.MCPServer) error {
 	return nil
 }
 
-func (r *Repository) UpdateServer(row *database.MCPServer) error {
+func (r *GORMRepository) UpdateServer(row *database.MCPServer) error {
 	if err := r.db.Save(row).Error; err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return ErrServerConflict
@@ -134,7 +155,7 @@ func (r *Repository) UpdateServer(row *database.MCPServer) error {
 	return nil
 }
 
-func (r *Repository) DeleteServer(id uint) error {
+func (r *GORMRepository) DeleteServer(id uint) error {
 	res := r.db.Delete(&database.MCPServer{}, id)
 	if res.Error != nil {
 		return fmt.Errorf("mcp: delete server %d: %w", id, res.Error)
@@ -145,7 +166,7 @@ func (r *Repository) DeleteServer(id uint) error {
 	return nil
 }
 
-func (r *Repository) saveSecretMap(ctx context.Context, ref string, values map[string]string) (string, error) {
+func (r *GORMRepository) saveSecretMap(ctx context.Context, ref string, values map[string]string) (string, error) {
 	if r.secrets == nil {
 		return ref, nil
 	}
@@ -168,7 +189,7 @@ func (r *Repository) saveSecretMap(ctx context.Context, ref string, values map[s
 	return ref, nil
 }
 
-func (r *Repository) loadSecretMap(ctx context.Context, ref string) map[string]string {
+func (r *GORMRepository) loadSecretMap(ctx context.Context, ref string) map[string]string {
 	if r.secrets == nil || strings.TrimSpace(ref) == "" {
 		return nil
 	}
@@ -183,13 +204,13 @@ func (r *Repository) loadSecretMap(ctx context.Context, ref string) map[string]s
 	return out
 }
 
-func (r *Repository) deleteSecret(ctx context.Context, ref string) {
+func (r *GORMRepository) deleteSecret(ctx context.Context, ref string) {
 	if r.secrets != nil && strings.TrimSpace(ref) != "" {
 		_ = r.secrets.Delete(ctx, ref)
 	}
 }
 
-func (r *Repository) ListAllToolConfigs() ([]database.MCPToolConfig, error) {
+func (r *GORMRepository) ListAllToolConfigs() ([]database.MCPToolConfig, error) {
 	if r.db == nil {
 		return nil, nil
 	}
@@ -200,7 +221,7 @@ func (r *Repository) ListAllToolConfigs() ([]database.MCPToolConfig, error) {
 	return rows, nil
 }
 
-func (r *Repository) ListToolConfigsByServer(serverSlug string) ([]database.MCPToolConfig, error) {
+func (r *GORMRepository) ListToolConfigsByServer(serverSlug string) ([]database.MCPToolConfig, error) {
 	if r.db == nil {
 		return nil, nil
 	}
@@ -211,7 +232,7 @@ func (r *Repository) ListToolConfigsByServer(serverSlug string) ([]database.MCPT
 	return rows, nil
 }
 
-func (r *Repository) GetToolConfig(serverSlug, rawName string) (database.MCPToolConfig, bool, error) {
+func (r *GORMRepository) GetToolConfig(serverSlug, rawName string) (database.MCPToolConfig, bool, error) {
 	if r.db == nil {
 		return database.MCPToolConfig{}, false, nil
 	}
@@ -226,7 +247,7 @@ func (r *Repository) GetToolConfig(serverSlug, rawName string) (database.MCPTool
 	return row, true, nil
 }
 
-func (r *Repository) UpsertToolConfig(row *database.MCPToolConfig) error {
+func (r *GORMRepository) UpsertToolConfig(row *database.MCPToolConfig) error {
 	if r.db == nil {
 		return nil
 	}
@@ -242,7 +263,7 @@ func (r *Repository) UpsertToolConfig(row *database.MCPToolConfig) error {
 	return nil
 }
 
-func (r *Repository) RenameToolConfigServerSlug(oldSlug, newSlug string) error {
+func (r *GORMRepository) RenameToolConfigServerSlug(oldSlug, newSlug string) error {
 	if r.db == nil || oldSlug == "" || newSlug == "" || oldSlug == newSlug {
 		return nil
 	}
@@ -254,7 +275,7 @@ func (r *Repository) RenameToolConfigServerSlug(oldSlug, newSlug string) error {
 	return nil
 }
 
-func (r *Repository) DeleteToolConfigsByServer(serverSlug string) error {
+func (r *GORMRepository) DeleteToolConfigsByServer(serverSlug string) error {
 	if r.db == nil || serverSlug == "" {
 		return nil
 	}

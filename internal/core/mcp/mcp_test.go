@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type stubProvider struct {
@@ -137,5 +139,43 @@ func TestServerStdioRoundTrip(t *testing.T) {
 	}
 	if !strings.Contains(lines[2], "pong:stdio_test") {
 		t.Fatalf("unexpected tool response: %s", lines[2])
+	}
+}
+
+func TestHTTPHandler_GETSSEOutlivesServerWriteTimeout(t *testing.T) {
+	srv := NewServer(ServerOptions{Provider: &stubProvider{}})
+	handler := srv.HTTPHandler(HTTPOptions{
+		KeepAliveInterval: 25 * time.Millisecond,
+	})
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	httpSrv := &http.Server{
+		Handler:      handler,
+		WriteTimeout: 75 * time.Millisecond,
+	}
+	go func() { _ = httpSrv.Serve(ln) }()
+	defer func() { _ = httpSrv.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 220*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ln.Addr().String(), nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if count := strings.Count(string(body), ": keep-alive"); count < 4 {
+		t.Fatalf("expected >=4 keep-alive frames past 75ms WriteTimeout, got %d (%q)", count, string(body))
 	}
 }

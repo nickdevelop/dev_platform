@@ -3,17 +3,15 @@ import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Folder } from '@element-plus/icons-vue'
 import {
-  commitGitChanges,
   deleteFile,
-  discardGitFile,
   getFileDownloadUrl,
   getFileTree,
   getGitCommits,
   getGitStatus,
-  stageGitFiles,
-  unstageGitFiles,
   uploadFiles,
 } from '../../api/files'
+import { findTreeNode, formatBytes, settledNodes } from './fileTreeUtils'
+import { useGitChangeActions } from './composables/useGitChangeActions'
 import { describeApiError } from '../../api/client'
 import { searchProjectFiles } from '../../api/projects'
 import { getProjectGitInfo } from '../../api/git'
@@ -83,13 +81,6 @@ const restoredData =
 // reactive tree the sidebar mutates. A node stored mid-load is stored as not
 // loading: nothing is loading in the copy.
 const copyOf = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
-function settledNodes(nodes: FileTreeNode[]): FileTreeNode[] {
-  return nodes.map((node) => ({
-    ...node,
-    loading: false,
-    children: node.children ? settledNodes(node.children) : undefined,
-  }))
-}
 // A change-tree that was seeded before (restored or already loaded) keeps the
 // user's expansions; only a fresh tree expands every directory once.
 let changeDirsSeeded = saved !== undefined
@@ -156,9 +147,25 @@ function openTerminalAtWorkspace() {
   projectTerminal.openLocalTab(dir, currentProject.value?.name)
 }
 
-const discardModalOpen = ref(false)
-const discardConfirmPath = ref('')
-const discarding = ref(false)
+const {
+  discardModalOpen,
+  discardConfirmPath,
+  discarding,
+  onStageFile,
+  onUnstageFile,
+  onStageAll,
+  onUnstageAll,
+  onDiscardFile,
+  closeDiscardModal,
+  onDiscardDialogVisible,
+  confirmDiscard,
+  onStageAllAndCommit,
+} = useGitChangeActions({
+  projectId: () => props.projectId,
+  worktreeId: () => props.worktreeId,
+  error,
+  refresh: () => refresh(),
+})
 
 const isHistoryCommit = computed(() => Boolean(selectedCommit.value))
 
@@ -382,84 +389,7 @@ async function onLoadChildren(node: FileTreeNode) {
   }
 }
 
-// Git Stage / Unstage / Discard handlers
-async function onStageFile(path: string) {
-  try {
-    await stageGitFiles(props.projectId, [path], props.worktreeId)
-    await refresh()
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : '暂存失败'
-  }
-}
-
-async function onUnstageFile(path: string) {
-  try {
-    await unstageGitFiles(props.projectId, [path], props.worktreeId)
-    await refresh()
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : '取消暂存失败'
-  }
-}
-
-async function onStageAll() {
-  try {
-    await stageGitFiles(props.projectId, undefined, props.worktreeId)
-    await refresh()
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : '暂存全部失败'
-  }
-}
-
-async function onUnstageAll() {
-  try {
-    await unstageGitFiles(props.projectId, undefined, props.worktreeId)
-    await refresh()
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : '取消全部暂存失败'
-  }
-}
-
-function onDiscardFile(path: string) {
-  discardConfirmPath.value = path
-  discardModalOpen.value = true
-}
-
-function closeDiscardModal() {
-  if (discarding.value) return
-  discardModalOpen.value = false
-  discardConfirmPath.value = ''
-}
-
-// The library's header close button emits `update:model-value(false)`; route it
-// through the same guarded close path as the cancel button.
-function onDiscardDialogVisible(visible: boolean) {
-  if (!visible) closeDiscardModal()
-}
-
-async function confirmDiscard() {
-  if (!discardConfirmPath.value || discarding.value) return
-  discarding.value = true
-  try {
-    await discardGitFile(props.projectId, discardConfirmPath.value, props.worktreeId)
-    discardModalOpen.value = false
-    discardConfirmPath.value = ''
-    await refresh()
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : '放弃修改失败'
-  } finally {
-    discarding.value = false
-  }
-}
-
-async function onStageAllAndCommit(message: string) {
-  try {
-    await stageGitFiles(props.projectId, undefined, props.worktreeId)
-    await commitGitChanges(props.projectId, message, props.worktreeId)
-    await refresh()
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : '提交失败'
-  }
-}
+// Git Stage / Unstage / Discard handlers are delegated to useGitChangeActions.
 
 // The first run keeps a restored session's commit, tree and tab; a later switch
 // of project or worktree starts from a clean state.
@@ -585,14 +515,6 @@ const uploadTotal = ref(0)
 const uploadError = ref('')
 const uploadFilesList = ref<{ name: string; size: number }[]>([])
 
-function formatBytes(bytes: number): string {
-  if (bytes <= 0) return '0 B'
-  const k = 1024
-  const sizes = ['B', 'KB', 'MB', 'GB']
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return `${(bytes / Math.pow(k, i)).toFixed(i === 0 ? 0 : 1)} ${sizes[i]}`
-}
-
 function triggerUpload(dir = '') {
   uploadTargetDir.value = dir
   if (fileInputRef.value) {
@@ -700,17 +622,6 @@ async function confirmDelete() {
 // the cursor, and the items below bind the very handlers the row used to expose,
 // plus opening the node and copying its path.
 const treeMenu = ref<FileTreeMenuTarget | null>(null)
-
-function findTreeNode(nodes: FileTreeNode[], path: string): FileTreeNode | null {
-  for (const node of nodes) {
-    if (node.path === path) return node
-    if (node.isDir && node.children) {
-      const hit = findTreeNode(node.children, path)
-      if (hit) return hit
-    }
-  }
-  return null
-}
 
 // Absolute path of a tree node: the workspace directory this sidebar is scoped
 // to, joined without doubling separators. Empty when the directory is unknown,

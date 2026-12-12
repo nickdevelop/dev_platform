@@ -1,23 +1,18 @@
-// Contract tests for the Team Groups & Group Tasks API module:
+// Contract tests for the Team Groups & Collaborative Session API module:
 // verifies HTTP verbs, URLs, JSON bodies, and CSRF token transmission.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   cancelGroupRun,
+  createCollabSession,
   createGroup,
-  createGroupTask,
   deleteGroup,
-  deleteGroupTask,
+  getCollabSessionContext,
   getGroup,
-  getGroupTask,
   listGroups,
-  listGroupTaskRuns,
   listGroupRunMessages,
-  listGroupTasks,
   postGroupRunMessage,
   setGroupMembers,
-  triggerGroupTask,
   updateGroup,
-  updateGroupTask,
 } from '../api/groups'
 import { installTestCSRF, testCSRFToken } from './csrf-fixture'
 
@@ -125,68 +120,29 @@ describe('groups API contracts', () => {
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ roleIds: [8, 9] })
   })
 
-  it('reads group tasks and task runs without CSRF', async () => {
-    const calls = stub({ tasks: [], runs: [] })
-    await listGroupTasks(7)
-    await getGroupTask(7, 101)
-    await listGroupTaskRuns(7, 101)
+  it('creates and loads collaborative sessions and run messages', async () => {
+    installTestCSRF()
+    const calls = stub({ messages: [] })
+    await createCollabSession(7, { projectId: 1, worktreeId: 12, prompt: 'Do auth refactor' })
+    await getCollabSessionContext('sess-99')
     await listGroupRunMessages(55)
 
-    expect(calls[0].url).toBe('/api/groups/7/tasks')
-    expect(calls[0].init?.method).toBe('GET')
-    expect(headers(calls[0])['X-CSRF-Token']).toBeUndefined()
-
-    expect(calls[1].url).toBe('/api/groups/7/tasks/101')
-    expect(calls[1].init?.method).toBe('GET')
-
-    expect(calls[2].url).toBe('/api/groups/7/tasks/101/runs')
-    expect(calls[2].init?.method).toBe('GET')
-
-    expect(calls[3].url).toBe('/api/groups/runs/55/messages')
-    expect(calls[3].init?.method).toBe('GET')
-    expect(headers(calls[3])['X-CSRF-Token']).toBeUndefined()
-  })
-
-  it('creates, updates, and deletes group tasks with correct methods and bodies', async () => {
-    installTestCSRF()
-    const calls = stub({ id: 99, title: 'Refactor Auth' })
-
-    const createPayload = {
-      title: 'Refactor Auth',
-      description: 'Migrate to JWT',
+    expect(calls[0].url).toBe('/api/groups/7/collab-sessions')
+    expect(calls[0].init?.method).toBe('POST')
+    expect(headers(calls[0])['X-CSRF-Token']).toBe(testCSRFToken)
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({
       projectId: 1,
-      worktreeId: 0,
+      worktreeId: 12,
       prompt: 'Do auth refactor',
-      scheduleType: 'manual' as const,
-    }
-    await createGroupTask(7, createPayload)
-    expect(calls[0].url).toBe('/api/groups/7/tasks')
-    expect(calls[0].init?.method).toBe('POST')
-    expect(headers(calls[0])['X-CSRF-Token']).toBe(testCSRFToken)
-    expect(JSON.parse(String(calls[0].init?.body))).toEqual(createPayload)
+    })
 
-    await updateGroupTask(7, 99, { title: 'Renamed Auth' })
-    expect(calls[1].url).toBe('/api/groups/7/tasks/99')
-    expect(calls[1].init?.method).toBe('PUT')
-    expect(headers(calls[1])['X-CSRF-Token']).toBe(testCSRFToken)
-    expect(JSON.parse(String(calls[1].init?.body))).toEqual({ title: 'Renamed Auth' })
+    expect(calls[1].url).toBe('/api/groups/collab-sessions/sess-99')
+    expect(calls[1].init?.method).toBe('GET')
+    expect(headers(calls[1])['X-CSRF-Token']).toBeUndefined()
 
-    await deleteGroupTask(7, 99)
-    expect(calls[2].url).toBe('/api/groups/7/tasks/99')
-    expect(calls[2].init?.method).toBe('DELETE')
-    expect(headers(calls[2])['X-CSRF-Token']).toBe(testCSRFToken)
-  })
-
-  it('triggers a group task run with prompt', async () => {
-    installTestCSRF()
-    const calls = stub({ id: 10, taskId: 99, status: 'running' })
-    await triggerGroupTask(7, 99, 'Start execution now')
-
-    expect(calls).toHaveLength(1)
-    expect(calls[0].url).toBe('/api/groups/7/tasks/99/trigger')
-    expect(calls[0].init?.method).toBe('POST')
-    expect(headers(calls[0])['X-CSRF-Token']).toBe(testCSRFToken)
-    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ prompt: 'Start execution now' })
+    expect(calls[2].url).toBe('/api/groups/runs/55/messages')
+    expect(calls[2].init?.method).toBe('GET')
+    expect(headers(calls[2])['X-CSRF-Token']).toBeUndefined()
   })
 
   it('posts run message and cancels group run', async () => {

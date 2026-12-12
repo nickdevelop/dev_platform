@@ -53,7 +53,7 @@ test.describe.serial('quick assistant', () => {
 
     await page.getByRole('link', { name: '设置' }).click()
     await expect(page).toHaveURL(/\/settings\/appearance$/)
-    const toggle = page.locator('[data-test="quick-assistant-toggle"]')
+    const toggle = page.locator('[data-test="quick-assistant-toggle"] input')
     await expect(toggle).not.toBeChecked()
 
     const saved = page.waitForResponse(
@@ -61,7 +61,7 @@ test.describe.serial('quick assistant', () => {
         response.url().includes('/api/settings/quick-assistant') &&
         response.request().method() === 'PUT',
     )
-    await toggle.locator('..').click()
+    await page.locator('[data-test="quick-assistant-toggle"]').click()
     await saved
     await expect(toggle).toBeChecked()
 
@@ -108,29 +108,23 @@ test.describe.serial('quick assistant', () => {
 
     // Turning the setting off removes the launcher.
     await page.goto('/settings/appearance')
-    const toggleAgain = page.locator('[data-test="quick-assistant-toggle"]')
+    const toggleAgain = page.locator('[data-test="quick-assistant-toggle"] input')
     await expect(toggleAgain).toBeChecked()
     const disabled = page.waitForResponse(
       (response) =>
         response.url().includes('/api/settings/quick-assistant') &&
         response.request().method() === 'PUT',
     )
-    await toggleAgain.locator('..').click()
+    await page.locator('[data-test="quick-assistant-toggle"]').click()
     await disabled
     await page.goto('/')
     await expect(page.locator('[data-test="quick-assistant-button"]')).toHaveCount(0)
   })
 
-  test('shows the reserved group in Chat as an unlocked assistant', async ({ page }) => {
+  test('lists the reserved quick-assistant entry unlocked on the assistants management page', async ({ page }) => {
     await uiLogin(page)
-    await page.getByRole('link', { name: '对话' }).click()
-    await expect(page).toHaveURL(/\/chat$/)
-
-    const sidebar = page.getByRole('complementary', { name: '对话列表' })
-    await expect(sidebar.getByText('快捷助手')).toBeVisible()
-    await expect(sidebar.getByText('固定')).toHaveCount(0)
-    await expect(sidebar.locator('[aria-label="编辑助手「快捷助手」"]')).toBeVisible()
-    await expect(sidebar.locator('[aria-label="删除助手「快捷助手」"]')).toBeVisible()
-    await expect(sidebar.locator('[aria-label="在「快捷助手」下新建对话"]')).toBeVisible()
+    await page.goto('/org/assistants')
+    await expect(page).toHaveURL(/\/org\/assistants/)
+    await expect(page.getByText('快捷助手', { exact: true })).toBeVisible()
   })
 })

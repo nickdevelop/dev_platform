@@ -13,6 +13,7 @@ import {
   regenerateChat,
   sendChatMessage,
   stopChat,
+  streamEphemeralChat,
   updateChat,
   updateChatGroup,
 } from '../api/chats'
@@ -115,5 +116,28 @@ describe('pure chat API contracts', () => {
     expect(headers(calls[1])['X-CSRF-Token']).toBe(testCSRFToken)
     expect(headers(calls[2])['X-CSRF-Token']).toBe(testCSRFToken)
     expect(headers(calls[3])['X-CSRF-Token']).toBe(testCSRFToken)
+  })
+
+  it('rejects ephemeral stream when EOF arrives without a done marker', async () => {
+    installTestCSRF()
+    const encoder = new TextEncoder()
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"text":"partial"}\n\n'))
+        controller.close()
+      },
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ status: 200, ok: true, body: stream }) as unknown as Response),
+    )
+
+    const deltas: string[] = []
+    await expect(
+      streamEphemeralChat(1, [{ role: 'user', text: 'hi' }], {
+        onDelta: (d) => deltas.push(d),
+      }),
+    ).rejects.toThrow(/unexpectedly before completion/i)
+    expect(deltas).toEqual(['partial'])
   })
 })

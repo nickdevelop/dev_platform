@@ -29,7 +29,7 @@ type FlowController interface {
 
 // Service manages task lifecycles, execution dispatch, and scheduling.
 type Service struct {
-	repo           *Repository
+	repo           Repository
 	sessions       SessionLauncher
 	flowController FlowController
 	eventsMgr      *events.Manager
@@ -47,7 +47,7 @@ type flowSubscription struct {
 }
 
 // NewService creates a new tasks service.
-func NewService(repo *Repository, sessionLauncher SessionLauncher) *Service {
+func NewService(repo Repository, sessionLauncher SessionLauncher) *Service {
 	return &Service{
 		repo:      repo,
 		sessions:  sessionLauncher,

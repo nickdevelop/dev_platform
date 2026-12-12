@@ -10,12 +10,23 @@ import (
 	"devplatform/internal/core/agents"
 )
 
-type Repository struct {
+// Repository abstracts role persistence.
+type Repository interface {
+	Create(role Role) (Role, error)
+	Get(id uint) (Role, error)
+	List(keyword string) ([]Role, error)
+	Update(role Role) error
+	IsInUse(id uint) (bool, error)
+	Delete(id uint) error
+}
+
+// GORMRepository implements Repository over GORM.
+type GORMRepository struct {
 	db *gorm.DB
 }
 
-func NewRepository(db *gorm.DB) *Repository {
-	return &Repository{db: db}
+func NewRepository(db *gorm.DB) *GORMRepository {
+	return &GORMRepository{db: db}
 }
 
 func toDB(r Role) database.AgentRole {
@@ -50,7 +61,7 @@ func fromDB(row database.AgentRole) Role {
 	}
 }
 
-func (r *Repository) Create(role Role) (Role, error) {
+func (r *GORMRepository) Create(role Role) (Role, error) {
 	row := toDB(role)
 	if err := r.db.Create(&row).Error; err != nil {
 		return Role{}, err
@@ -58,7 +69,7 @@ func (r *Repository) Create(role Role) (Role, error) {
 	return fromDB(row), nil
 }
 
-func (r *Repository) Get(id uint) (Role, error) {
+func (r *GORMRepository) Get(id uint) (Role, error) {
 	var row database.AgentRole
 	if err := r.db.First(&row, "id = ?", id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -69,7 +80,7 @@ func (r *Repository) Get(id uint) (Role, error) {
 	return fromDB(row), nil
 }
 
-func (r *Repository) List(keyword string) ([]Role, error) {
+func (r *GORMRepository) List(keyword string) ([]Role, error) {
 	var rows []database.AgentRole
 	q := r.db.Model(&database.AgentRole{})
 	if strings.TrimSpace(keyword) != "" {
@@ -86,7 +97,7 @@ func (r *Repository) List(keyword string) ([]Role, error) {
 	return out, nil
 }
 
-func (r *Repository) Update(role Role) error {
+func (r *GORMRepository) Update(role Role) error {
 	row := toDB(role)
 	res := r.db.Model(&database.AgentRole{}).Where("id = ?", role.ID).Updates(map[string]any{
 		"name":          row.Name,
@@ -108,7 +119,7 @@ func (r *Repository) Update(role Role) error {
 	return nil
 }
 
-func (r *Repository) IsInUse(id uint) (bool, error) {
+func (r *GORMRepository) IsInUse(id uint) (bool, error) {
 	if r.db.Migrator().HasTable(&database.GroupMember{}) {
 		var count int64
 		if err := r.db.Model(&database.GroupMember{}).Where("role_id = ?", id).Count(&count).Error; err != nil {
@@ -119,7 +130,7 @@ func (r *Repository) IsInUse(id uint) (bool, error) {
 	return false, nil
 }
 
-func (r *Repository) Delete(id uint) error {
+func (r *GORMRepository) Delete(id uint) error {
 	res := r.db.Delete(&database.AgentRole{}, "id = ?", id)
 	if res.Error != nil {
 		return res.Error

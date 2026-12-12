@@ -11,6 +11,7 @@ import (
 
 	"devplatform/internal/app/instances"
 	"devplatform/internal/core/agents"
+	"devplatform/internal/transport/httpx"
 )
 
 // RegisterRoutes registers the project-scoped session routes under r. The
@@ -42,14 +43,9 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 // errInvalidHistoryPage reports a malformed history paging query.
 var errInvalidHistoryPage = errors.New("sessions: invalid history page")
 
-// errorResponse is the JSON error envelope for session API failures.
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 // respondError stops the chain and writes a JSON error envelope.
 func respondError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 // respondServiceError maps a service error to an HTTP status and error code.

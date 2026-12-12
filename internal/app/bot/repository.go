@@ -12,17 +12,35 @@ import (
 
 const maxContextsPerChannel = 1000
 
-// Repository handles database persistence for bot channels, reply contexts and session watches.
-type Repository struct {
+// Repository abstracts database persistence for bot channels, reply contexts and session watches.
+type Repository interface {
+	ListChannels() ([]database.BotChannel, error)
+	GetChannel(id uint) (database.BotChannel, error)
+	GetChannelByChatID(chatID uint) (database.BotChannel, error)
+	CreateChannel(row *database.BotChannel) error
+	UpdateChannel(row *database.BotChannel) error
+	UpdateChannelState(id uint, status, lastError string, lastConnected *time.Time) error
+	UpdateChannelCursor(id uint, cursor string) error
+	DeleteChannel(id uint) error
+	UpsertContextToken(channelID uint, externalUserID, contextToken string, at time.Time) error
+	GetContextToken(channelID uint, externalUserID string) (string, error)
+	LatestUserForChannel(channelID uint) (string, string, error)
+	UpsertSessionWatch(watch database.BotSessionWatch) (database.BotSessionWatch, error)
+	ListActiveWatches() ([]database.BotSessionWatch, error)
+	MarkWatchStatus(id uint, status, lastError string) error
+}
+
+// GORMRepository implements Repository over GORM.
+type GORMRepository struct {
 	db *gorm.DB
 }
 
 // NewRepository constructs a GORM-backed Repository.
-func NewRepository(db *gorm.DB) *Repository {
-	return &Repository{db: db}
+func NewRepository(db *gorm.DB) *GORMRepository {
+	return &GORMRepository{db: db}
 }
 
-func (r *Repository) ListChannels() ([]database.BotChannel, error) {
+func (r *GORMRepository) ListChannels() ([]database.BotChannel, error) {
 	var rows []database.BotChannel
 	if err := r.db.Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("bot: list channels: %w", err)
@@ -30,7 +48,7 @@ func (r *Repository) ListChannels() ([]database.BotChannel, error) {
 	return rows, nil
 }
 
-func (r *Repository) GetChannel(id uint) (database.BotChannel, error) {
+func (r *GORMRepository) GetChannel(id uint) (database.BotChannel, error) {
 	var row database.BotChannel
 	if err := r.db.First(&row, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -41,7 +59,7 @@ func (r *Repository) GetChannel(id uint) (database.BotChannel, error) {
 	return row, nil
 }
 
-func (r *Repository) GetChannelByChatID(chatID uint) (database.BotChannel, error) {
+func (r *GORMRepository) GetChannelByChatID(chatID uint) (database.BotChannel, error) {
 	var row database.BotChannel
 	if err := r.db.Where("chat_id = ?", chatID).First(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -52,14 +70,14 @@ func (r *Repository) GetChannelByChatID(chatID uint) (database.BotChannel, error
 	return row, nil
 }
 
-func (r *Repository) CreateChannel(row *database.BotChannel) error {
+func (r *GORMRepository) CreateChannel(row *database.BotChannel) error {
 	if err := r.db.Create(row).Error; err != nil {
 		return fmt.Errorf("bot: create channel: %w", err)
 	}
 	return nil
 }
 
-func (r *Repository) UpdateChannel(row *database.BotChannel) error {
+func (r *GORMRepository) UpdateChannel(row *database.BotChannel) error {
 	res := r.db.Save(row)
 	if res.Error != nil {
 		return fmt.Errorf("bot: update channel %d: %w", row.ID, res.Error)
@@ -67,7 +85,7 @@ func (r *Repository) UpdateChannel(row *database.BotChannel) error {
 	return nil
 }
 
-func (r *Repository) UpdateChannelState(id uint, status, lastError string, lastConnected *time.Time) error {
+func (r *GORMRepository) UpdateChannelState(id uint, status, lastError string, lastConnected *time.Time) error {
 	updates := map[string]any{
 		"status":     status,
 		"last_error": lastError,
@@ -82,7 +100,7 @@ func (r *Repository) UpdateChannelState(id uint, status, lastError string, lastC
 	return nil
 }
 
-func (r *Repository) UpdateChannelCursor(id uint, cursor string) error {
+func (r *GORMRepository) UpdateChannelCursor(id uint, cursor string) error {
 	if err := r.db.Model(&database.BotChannel{}).Where("id = ?", id).Updates(map[string]any{
 		"update_cursor": cursor,
 		"updated_at":    time.Now().UTC(),
@@ -92,7 +110,7 @@ func (r *Repository) UpdateChannelCursor(id uint, cursor string) error {
 	return nil
 }
 
-func (r *Repository) DeleteChannel(id uint) error {
+func (r *GORMRepository) DeleteChannel(id uint) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("channel_id = ?", id).Delete(&database.BotChannelContext{}).Error; err != nil {
 			return fmt.Errorf("bot: delete contexts for channel %d: %w", id, err)
@@ -113,7 +131,7 @@ func (r *Repository) DeleteChannel(id uint) error {
 
 // UpsertContextToken persists the latest context_token for (channelID, userID)
 // and prunes the oldest entries once a channel exceeds maxContextsPerChannel.
-func (r *Repository) UpsertContextToken(channelID uint, externalUserID, contextToken string, at time.Time) error {
+func (r *GORMRepository) UpsertContextToken(channelID uint, externalUserID, contextToken string, at time.Time) error {
 	if channelID == 0 || externalUserID == "" {
 		return nil
 	}
@@ -160,7 +178,7 @@ func (r *Repository) UpsertContextToken(channelID uint, externalUserID, contextT
 	})
 }
 
-func (r *Repository) GetContextToken(channelID uint, externalUserID string) (string, error) {
+func (r *GORMRepository) GetContextToken(channelID uint, externalUserID string) (string, error) {
 	var row database.BotChannelContext
 	if externalUserID != "" {
 		err := r.db.Where("channel_id = ? AND external_user_id = ?", channelID, externalUserID).First(&row).Error
@@ -175,7 +193,7 @@ func (r *Repository) GetContextToken(channelID uint, externalUserID string) (str
 	return row.ContextToken, nil
 }
 
-func (r *Repository) LatestUserForChannel(channelID uint) (string, string, error) {
+func (r *GORMRepository) LatestUserForChannel(channelID uint) (string, string, error) {
 	var row database.BotChannelContext
 	if err := r.db.Where("channel_id = ?", channelID).Order("last_message_at DESC, id DESC").First(&row).Error; err != nil {
 		return "", "", err
@@ -183,7 +201,7 @@ func (r *Repository) LatestUserForChannel(channelID uint) (string, string, error
 	return row.ExternalUserID, row.ContextToken, nil
 }
 
-func (r *Repository) UpsertSessionWatch(watch database.BotSessionWatch) (database.BotSessionWatch, error) {
+func (r *GORMRepository) UpsertSessionWatch(watch database.BotSessionWatch) (database.BotSessionWatch, error) {
 	var existing database.BotSessionWatch
 	err := r.db.Where("session_id = ? AND watch_channel_id = ?", watch.SessionID, watch.WatchChannelID).First(&existing).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -205,7 +223,7 @@ func (r *Repository) UpsertSessionWatch(watch database.BotSessionWatch) (databas
 	return existing, nil
 }
 
-func (r *Repository) ListActiveWatches() ([]database.BotSessionWatch, error) {
+func (r *GORMRepository) ListActiveWatches() ([]database.BotSessionWatch, error) {
 	var rows []database.BotSessionWatch
 	if err := r.db.Where("status = ?", WatchWatching).Find(&rows).Error; err != nil {
 		return nil, err
@@ -213,7 +231,7 @@ func (r *Repository) ListActiveWatches() ([]database.BotSessionWatch, error) {
 	return rows, nil
 }
 
-func (r *Repository) MarkWatchStatus(id uint, status, lastError string) error {
+func (r *GORMRepository) MarkWatchStatus(id uint, status, lastError string) error {
 	return r.db.Model(&database.BotSessionWatch{}).Where("id = ?", id).Updates(map[string]any{
 		"status":     status,
 		"last_error": lastError,

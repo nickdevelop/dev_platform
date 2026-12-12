@@ -125,7 +125,7 @@ test('draws a plantuml fence in the chat and toggles to its source', async ({ pa
   // diagram you have to scroll inside to read is not a drawing. A tall one
   // grows the message (the message log is the one scroller), and the whole
   // picture sits inside the canvas.
-  const tall = Array.from({ length: 40 }, (_unused, i) => `步骤${i} -> 服务 : 调用 ${i}`).join('\n')
+  const tall = Array.from({ length: 40 }, (_unused, i) => `用户 -> 服务 : 调用 ${i}`).join('\n')
   await ask(page, `长图\n\`\`\`plantuml\n@startuml\n${tall}\n@enduml\n\`\`\``)
   const tallCanvas = lastTurn(page).locator('[data-test="plantuml-canvas"]')
   await expect(tallCanvas.locator('svg')).toBeVisible()

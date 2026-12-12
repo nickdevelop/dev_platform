@@ -34,7 +34,7 @@ type cachedVec struct {
 // Service manages long-term memories, hybrid recall, embedding indexing, and
 // asynchronous turn memory extraction.
 type Service struct {
-	repo      *Repository
+	repo      Repository
 	embedder  EmbeddingResolver
 	llms      LLMResolver
 	projects  ProjectResolver

@@ -17,11 +17,11 @@ type TaskExecutor interface {
 // StandardTaskExecutor executes standard tasks (session templates).
 type StandardTaskExecutor struct {
 	launcher SessionLauncher
-	repo     *Repository
+	repo     Repository
 }
 
 // NewStandardTaskExecutor creates a StandardTaskExecutor.
-func NewStandardTaskExecutor(launcher SessionLauncher, repo *Repository) *StandardTaskExecutor {
+func NewStandardTaskExecutor(launcher SessionLauncher, repo Repository) *StandardTaskExecutor {
 	return &StandardTaskExecutor{
 		launcher: launcher,
 		repo:     repo,
@@ -94,7 +94,7 @@ func (e *StandardTaskExecutor) Execute(ctx context.Context, task Task, triggerTy
 }
 
 // ResolveExecutor returns the appropriate TaskExecutor based on TaskType.
-func ResolveExecutor(taskType TaskType, launcher SessionLauncher, repo *Repository) (TaskExecutor, error) {
+func ResolveExecutor(taskType TaskType, launcher SessionLauncher, repo Repository) (TaskExecutor, error) {
 	switch taskType {
 	case TaskTypeStandard, "":
 		return NewStandardTaskExecutor(launcher, repo), nil

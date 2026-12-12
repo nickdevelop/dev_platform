@@ -73,7 +73,7 @@ async function createSession(
   await expect(page.getByRole('heading', { name: '新建会话' })).toBeVisible()
   await page.locator(`[data-test="agent-switch"] [data-backend="${backendName}"]`).click()
   await page.locator('#first-message').fill(title)
-  await page.locator('form.create-session button.create').click()
+  await page.locator('form.create-session [data-test="composer-send-btn"]').click()
   await expect(sessionRow(page, title)).toBeVisible()
 }
 
@@ -172,25 +172,23 @@ test('the preview pane stays inside the conversation split when the file tree is
   const conversation = page.locator('[data-test="conversation"]')
   await expect(conversation).toHaveAttribute('data-stream-status', 'open')
 
-  // Preview starts collapsed; the collapsed-edge button opens the unified
-  // workspace (preview on the left, file tree on the right).
-  await expect(conversation.locator('[data-test="activity-pane"]')).toHaveCount(0)
-  const openBtn = conversation.locator('[data-test="toggle-preview-btn"]')
+  // Preview dock starts expanded by default on desktop; file tree starts collapsed.
+  const openBtn = page.locator('[data-test-preview="toggle-preview-btn"]')
   await expect(openBtn).toBeVisible()
-  await expect(openBtn).toHaveAttribute('aria-pressed', 'false')
-  await openBtn.click()
-  await expect(conversation.locator('[data-test="activity-pane"]')).toBeVisible()
+  await expect(openBtn).toHaveAttribute('aria-pressed', 'true')
+  const previewPane = page.locator('[data-test="activity-pane"]')
+  await expect(previewPane).toBeVisible()
 
-  // The file tree is docked by default when the workspace opens.
-  const filetreeToggle = conversation.locator('[data-test="toggle-filetree-btn"]')
+  // Toggle the file tree panel open.
+  const filetreeToggle = previewPane.locator('[data-test="toggle-filetree-panel-btn"]')
   await expect(filetreeToggle).toBeVisible()
-  const drawer = conversation.locator('[data-test="filetree-drawer"]')
+  const drawer = page.locator('[data-test="filetree-drawer"]')
   if ((await drawer.count()) === 0) await filetreeToggle.click()
   await expect(drawer).toBeVisible()
 
   const metrics = await page.evaluate(() => {
     const split = document.querySelector('[data-test="conversation-split"]') as HTMLElement
-    const composer = document.querySelector('.message-column form.send') as HTMLElement
+    const composer = document.querySelector('.message-column form') as HTMLElement
     const preview = document.querySelector('[data-test="activity-pane"]') as HTMLElement
     const tree = document.querySelector('[data-test="filetree-drawer"]') as HTMLElement
     return {
@@ -206,8 +204,7 @@ test('the preview pane stays inside the conversation split when the file tree is
     }
   })
 
-  // The workspace stays inside the split/viewport and the composer keeps its
-  // full width in the message column.
+  // The dock stays inside the viewport and beside the composer without horizontal scroll.
   expect(metrics.splitScrolls).toBe(false)
   expect(metrics.previewLeft).toBeGreaterThanOrEqual(metrics.splitLeft)
   expect(metrics.previewRight).toBeLessThanOrEqual(metrics.viewportWidth + 1)
@@ -215,16 +212,17 @@ test('the preview pane stays inside the conversation split when the file tree is
   expect(metrics.composerRight).toBeLessThanOrEqual(metrics.previewLeft + 1)
   expect(metrics.composerBottom).toBeLessThanOrEqual(metrics.viewportHeight + 1)
 
-  // Escape collapses the workspace and restores the edge trigger.
-  await page.keyboard.press('Escape')
-  await expect(conversation.locator('[data-test="activity-pane"]')).toHaveCount(0)
+  // Collapse button hides the preview dock, and the header toggle re-opens it.
+  await previewPane.locator('[data-test="close-preview-pane-btn"]').click()
+  await expect(previewPane).toHaveCount(0)
   await expect(openBtn).toBeVisible()
   await expect(openBtn).toHaveAttribute('aria-pressed', 'false')
+  await openBtn.click()
+  await expect(previewPane).toBeVisible()
 })
 
-// Regression: the unified workspace used to size its preview and file-tree
-// children against the viewport instead of the pane, so opening both grew a
-// horizontal scroller inside the conversation split.
+// Regression: opening both the preview dock and file tree panel must not introduce
+// horizontal overflow on the conversation split or inside the dock.
 test('the workspace pane never adds a horizontal scroller to the conversation split', async ({
   page,
   request,
@@ -238,40 +236,39 @@ test('the workspace pane never adds a horizontal scroller to the conversation sp
   const conversation = page.locator('[data-test="conversation"]')
   await expect(conversation).toHaveAttribute('data-stream-status', 'open')
 
-  // The bulky side rails are gone; the workspace is the only right-hand pane.
+  // The bulky side rails are gone; the workspace dock is the right-hand pane.
   await expect(conversation.locator('[data-test="chat-side-rail-left"]')).toHaveCount(0)
   await expect(conversation.locator('[data-test="chat-side-rail-right"]')).toHaveCount(0)
 
-  const openBtn = conversation.locator('[data-test="toggle-preview-btn"]')
+  const openBtn = page.locator('[data-test-preview="toggle-preview-btn"]')
   await expect(openBtn).toBeVisible()
-  await openBtn.click()
-  const pane = conversation.locator('[data-test="activity-pane"]')
+  const pane = page.locator('[data-test="activity-pane"]')
+  if ((await pane.count()) === 0) await openBtn.click()
   await expect(pane).toBeVisible()
 
-  const filetreeToggle = conversation.locator('[data-test="toggle-filetree-btn"]')
-  const drawer = conversation.locator('[data-test="filetree-drawer"]')
+  const filetreeToggle = pane.locator('[data-test="toggle-filetree-panel-btn"]')
+  const drawer = page.locator('[data-test="filetree-drawer"]')
   if ((await drawer.count()) === 0) await filetreeToggle.click()
   await expect(drawer).toBeVisible()
 
   const metrics = await page.evaluate(() => {
     const split = document.querySelector('[data-test="conversation-split"]') as HTMLElement
     const workspace = document.querySelector('[data-test="activity-pane"]') as HTMLElement
-    const inner = workspace.querySelector('.workspace-inner-split') as HTMLElement
-    const preview = workspace.querySelector('.workspace-preview-section') as HTMLElement
+    const dockBody = workspace.querySelector('.dock-body') as HTMLElement
+    const rightDock = document.querySelector('[data-test="workbench-right-dock"]') as HTMLElement
     return {
       splitOverflow: split.scrollWidth - split.clientWidth,
       workspaceOverflow: workspace.scrollWidth - workspace.clientWidth,
-      innerOverflow: inner.scrollWidth - inner.clientWidth,
-      previewOverflow: preview.scrollWidth - preview.clientWidth,
+      dockBodyOverflow: dockBody.scrollWidth - dockBody.clientWidth,
+      rightDockOverflow: rightDock.scrollWidth - rightDock.clientWidth,
     }
   })
 
   expect(metrics.splitOverflow).toBeLessThanOrEqual(0)
   expect(metrics.workspaceOverflow).toBeLessThanOrEqual(0)
-  expect(metrics.innerOverflow).toBeLessThanOrEqual(0)
-  expect(metrics.previewOverflow).toBeLessThanOrEqual(0)
+  expect(metrics.dockBodyOverflow).toBeLessThanOrEqual(0)
+  expect(metrics.rightDockOverflow).toBeLessThanOrEqual(0)
 
-  // Escape collapses the workspace.
-  await page.keyboard.press('Escape')
+  await pane.locator('[data-test="close-preview-pane-btn"]').click()
   await expect(pane).toHaveCount(0)
 })

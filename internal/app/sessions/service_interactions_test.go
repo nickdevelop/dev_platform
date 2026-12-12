@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"strings"
 	"testing"
 
 	"devplatform/internal/app/instances"
@@ -64,10 +62,6 @@ func (f *fakeAdapter) ReplyForm(_ context.Context, _ agents.SessionRef, formID s
 	return f.sendErr
 }
 
-func (f *fakeAdapter) OpenRawEvents(ctx context.Context) (io.ReadCloser, error) {
-	return io.NopCloser(strings.NewReader("data: {\"type\":\"server.connected\"}\n\n")), nil
-}
-
 func newInteractionTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 	db := openTestDB(t)
@@ -82,7 +76,6 @@ func newInteractionTestEnv(t *testing.T) *testEnv {
 	registry := agents.NewRegistry()
 	fake := newFakeAdapter()
 	fake.caps.ToolConfirmation = true
-	fake.caps.RawEvents = true
 	if err := registry.Register(agents.BackendOpenCodeV2, fake); err != nil {
 		t.Fatalf("register fake opencode adapter: %v", err)
 	}
@@ -175,52 +168,5 @@ func TestInteractionReplyExpiredMapsTo409(t *testing.T) {
 	err = env.svc.ReplyForm(ctx, env.projectID, outcome.Session.ID, "frm_gone", map[string]any{"a": "b"})
 	if !errors.Is(err, ErrFormExpired) {
 		t.Fatalf("ReplyForm = %v, want ErrFormExpired", err)
-	}
-}
-
-func TestRawEventsStreamCopiesBytes(t *testing.T) {
-	env := newInteractionTestEnv(t)
-	ctx := context.Background()
-	env.fake.mu.Lock()
-	env.fake.createRef = &agents.SessionRef{Backend: agents.BackendOpenCodeV2, SessionID: "ses-native-1", Title: "t"}
-	env.fake.mu.Unlock()
-	outcome, err := env.svc.Create(ctx, env.projectID, agents.BackendOpenCodeV2, "t", "", "")
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	var out strings.Builder
-	streamCtx, cancel := context.WithCancel(ctx)
-	// Cancel after the first copy so the test terminates: the stub body is
-	// finite, so copyRawSSE returns on EOF without needing the cancel.
-	defer cancel()
-	if err := env.svc.StreamRawEvents(streamCtx, env.projectID, outcome.Session.ID, &out, nil); err != nil {
-		t.Fatalf("StreamRawEvents: %v", err)
-	}
-	if !strings.Contains(out.String(), "server.connected") {
-		t.Fatalf("raw output = %q, want server.connected", out.String())
-	}
-}
-
-// TestRawEventsRefusedWithoutCapability proves the raw stream is gated by the
-// declared RawEvents capability, not by the backend id: a backend that streams
-// but does not declare raw events is refused before any byte is read.
-func TestRawEventsRefusedWithoutCapability(t *testing.T) {
-	env := newInteractionTestEnv(t)
-	ctx := context.Background()
-	env.fake.mu.Lock()
-	env.fake.createRef = &agents.SessionRef{Backend: agents.BackendOpenCodeV2, SessionID: "ses-native-1", Title: "t"}
-	env.fake.caps.RawEvents = false
-	env.fake.mu.Unlock()
-	outcome, err := env.svc.Create(ctx, env.projectID, agents.BackendOpenCodeV2, "t", "", "")
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	var out strings.Builder
-	err = env.svc.StreamRawEvents(ctx, env.projectID, outcome.Session.ID, &out, nil)
-	if !errors.Is(err, ErrUnsupportedCapability) {
-		t.Fatalf("StreamRawEvents = %v, want ErrUnsupportedCapability", err)
-	}
-	if out.Len() != 0 {
-		t.Fatalf("raw output = %q, want nothing written", out.String())
 	}
 }

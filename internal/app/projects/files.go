@@ -397,6 +397,19 @@ func (s *Service) searchWorkspaceFiles(ctx context.Context, rootDir, normQuery s
 // maxFileReadBytes is the upper limit (5MB) for inline text content reads.
 const maxFileReadBytes = 5 * 1024 * 1024
 
+// isSubpath reports whether clean lies strictly inside root using OS-native path semantics.
+func isSubpath(clean, root string) bool {
+	if root == "" {
+		return false
+	}
+	cleanRoot := filepath.Clean(root)
+	rel, err := filepath.Rel(cleanRoot, clean)
+	if err != nil {
+		return false
+	}
+	return rel != "" && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 // isAllowedExternalPath checks whether a path outside the project workspace is permitted
 // for preview and inspection (e.g. temporary demo files or agent scratch/artifact dirs).
 func isAllowedExternalPath(p string) bool {
@@ -410,7 +423,7 @@ func isAllowedExternalPath(p string) bool {
 		"/etc", "/proc", "/sys", "/dev", "/boot",
 	}
 	for _, f := range forbiddenPrefixes {
-		if clean == f || strings.HasPrefix(clean, f+"/") {
+		if clean == f || isSubpath(clean, f) {
 			return false
 		}
 	}
@@ -439,7 +452,7 @@ func isAllowedExternalPath(p string) bool {
 		tempRoots = append(tempRoots, tmpDir)
 	}
 	for _, root := range tempRoots {
-		if strings.HasPrefix(clean, root+"/") {
+		if isSubpath(clean, root) {
 			return true
 		}
 	}
@@ -449,7 +462,7 @@ func isAllowedExternalPath(p string) bool {
 		cleanHome := filepath.Clean(home)
 		for _, sub := range []string{".gemini", ".opencode", ".pi", ".antigravity"} {
 			allowedRoot := filepath.Join(cleanHome, sub)
-			if strings.HasPrefix(clean, allowedRoot+"/") {
+			if isSubpath(clean, allowedRoot) {
 				return true
 			}
 		}

@@ -69,41 +69,46 @@ test('login and drive a project through its full lifecycle', async ({ page, requ
   await expect(alphaItem).toBeVisible()
   await page.getByLabel('搜索项目或会话').fill('')
 
-  // The project row pencil edits only the platform display name; the directory
+  // Project settings modal edits only the platform display name; the directory
   // on disk keeps its original name.
   await betaItem.hover()
-  await betaItem.locator('[data-test="project-edit"]').click()
-  const editDialog = page.getByRole('dialog')
-  await expect(editDialog).toContainText('编辑项目')
-  await expect(editDialog).toContainText(join(workspaceRoot, 'beta'))
-  await editDialog.getByLabel('项目显示名称').fill('gamma')
-  await editDialog.getByRole('button', { name: '保存', exact: true }).click()
+  await betaItem.locator('[data-test="project-settings"]').click()
+  const settingsDialog = page.locator('[data-test="project-settings-dialog"]')
+  await expect(settingsDialog).toBeVisible()
+  await settingsDialog.locator('#project-name-input').fill('gamma')
+  await settingsDialog.getByRole('button', { name: '保存', exact: true }).click()
   const gammaItem = row('gamma')
   await expect(gammaItem).toBeVisible()
   await expect(betaItem).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(settingsDialog).toBeHidden()
   expect(existsSync(join(workspaceRoot, 'beta'))).toBe(true)
   expect(existsSync(join(workspaceRoot, 'gamma'))).toBe(false)
 
-  // The project settings page is gone: unregistering now happens on the
-  // management list, which keeps the same "directory is preserved" contract.
-  await page.goto('/projects/management')
+  // Projects management modal unregisters projects while keeping their directories on disk.
+  await page.locator('[data-test="btn-projects-management"]').click()
+  const manageDialog = page.locator('[data-test="projects-management-dialog"]')
+  await expect(manageDialog).toBeVisible()
 
-  const alphaManageRow = page.locator('[data-test="project-manage-row"]', { hasText: 'alpha' })
+  const alphaManageRow = manageDialog.locator('tr', { hasText: 'alpha' })
   await alphaManageRow.getByRole('button', { name: '解除', exact: true }).click()
-  const unregisterDialog = page.getByRole('dialog')
-  await expect(unregisterDialog).toContainText('会完全保留')
-  await unregisterDialog.getByRole('button', { name: '解除登记', exact: true }).click()
+  const confirmBox = page.locator('.el-message-box')
+  await expect(confirmBox).toContainText('会完全保留')
+  await confirmBox.getByRole('button', { name: '解除登记', exact: true }).click()
   await expect(alphaManageRow).toHaveCount(0)
   await expect(row('alpha')).toHaveCount(0)
   expect(existsSync(join(workspaceRoot, 'alpha'))).toBe(true)
 
   // The edited project is unregistered the same way and its directory survives.
-  const gammaManageRow = page.locator('[data-test="project-manage-row"]', { hasText: 'gamma' })
+  const gammaManageRow = manageDialog.locator('tr', { hasText: 'gamma' })
   await gammaManageRow.getByRole('button', { name: '解除', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: '解除登记', exact: true }).click()
+  await page.locator('.el-message-box').getByRole('button', { name: '解除登记', exact: true }).click()
   await expect(gammaManageRow).toHaveCount(0)
   await expect(row('gamma')).toHaveCount(0)
   expect(existsSync(join(workspaceRoot, 'beta'))).toBe(true)
+
+  await page.keyboard.press('Escape')
+  await expect(manageDialog).toBeHidden()
 
   // Logging out ends the session and returns to the login view.
   await page.getByTitle('退出登录').click()

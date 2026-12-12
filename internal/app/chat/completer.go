@@ -1,18 +1,13 @@
 package chat
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"strings"
-	"time"
 
-	"devplatform/internal/app/secrets"
 	"devplatform/internal/core/llm"
 )
 
@@ -65,22 +60,8 @@ type OpenAICompleter struct {
 // has no overall Timeout: a long generation is bounded by the caller's
 // context, while connection establishment and response headers are bounded.
 func NewOpenAICompleter() *OpenAICompleter {
-	transport := &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 30 * time.Second,
-		IdleConnTimeout:       90 * time.Second,
-		MaxIdleConnsPerHost:   4,
-	}
-	return &OpenAICompleter{client: &http.Client{Transport: transport}}
+	return &OpenAICompleter{client: llm.NewStreamingHTTPClient()}
 }
-
-// maxUpstreamErrorBytes bounds an upstream error excerpt before redaction.
-const maxUpstreamErrorBytes = 500
-
-// maxSSELineBytes bounds one SSE line. Model chunks are small; the limit stops
-// a hostile or broken server from growing the scanner without bound.
-const maxSSELineBytes = 4 << 20
 
 type upstreamMessage struct {
 	Role       string             `json:"role"`
@@ -120,28 +101,6 @@ type upstreamRequest struct {
 	ToolChoice any               `json:"tool_choice,omitempty"`
 }
 
-type upstreamChunk struct {
-	Choices []struct {
-		Delta struct {
-			Content          string             `json:"content"`
-			ReasoningContent string             `json:"reasoning_content"`
-			Reasoning        string             `json:"reasoning"`
-			ToolCalls        []upstreamToolCall `json:"tool_calls"`
-		} `json:"delta"`
-		Message struct {
-			Content   string             `json:"content"`
-			ToolCalls []upstreamToolCall `json:"tool_calls"`
-		} `json:"message"`
-	} `json:"choices"`
-	Usage *struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-	} `json:"usage"`
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
 // Stream sends one streaming completion and invokes onDelta for every chunk.
 // A context cancellation is returned as ctx.Err(), which the service maps to a
 // cancelled turn. Errors never contain the API key: both the exact secret and
@@ -151,159 +110,124 @@ func (c *OpenAICompleter) Stream(ctx context.Context, req CompletionRequest, onD
 	if err != nil {
 		return err
 	}
-	response, err := c.do(ctx, req, body, true)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return upstreamStatusError(response, req.APIKey)
-	}
 	if onDelta == nil {
 		onDelta = func(CompletionDelta) error { return nil }
 	}
 
-	scanner := bufio.NewScanner(response.Body)
-	scanner.Buffer(make([]byte, 64*1024), maxSSELineBytes)
-	var fallbackJSON strings.Builder
-	sawSSE := false
-	accumulatedTools := make(map[int]*ToolCall)
-
-	flushTools := func() error {
-		if len(accumulatedTools) == 0 {
-			return nil
-		}
-		maxIdx := -1
-		for idx := range accumulatedTools {
-			if idx > maxIdx {
-				maxIdx = idx
-			}
-		}
-		out := make([]ToolCall, 0, len(accumulatedTools))
-		for i := 0; i <= maxIdx; i++ {
-			if tc, ok := accumulatedTools[i]; ok {
-				out = append(out, *tc)
-			}
-		}
-		accumulatedTools = make(map[int]*ToolCall)
-		return onDelta(CompletionDelta{ToolCalls: out})
-	}
-
-	for scanner.Scan() {
-		line := strings.TrimRight(scanner.Text(), "\r")
-		if line == "" || strings.HasPrefix(line, ":") {
-			continue
-		}
-		if strings.HasPrefix(line, "event:") {
-			continue
-		}
-		if strings.HasPrefix(line, "data:") {
-			sawSSE = true
-			payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-			if payload == "" {
-				continue
-			}
-			if payload == "[DONE]" {
-				return flushTools()
-			}
-			delta, rawCalls, done, err := parseChunk(payload)
-			if err != nil {
-				return err
-			}
-			for _, tc := range rawCalls {
-				idx := 0
-				if tc.Index != nil {
-					idx = *tc.Index
+	var acc llm.ToolCallAccumulator
+	err = llm.StreamChatCompletions(
+		ctx,
+		c.client,
+		req.BaseURL,
+		req.APIKey,
+		body,
+		llm.StreamOptions{},
+		func(chunk llm.StreamChunk) error {
+			if chunk.FromFallback {
+				delta := toCompletionDelta(chunk)
+				if delta.Text != "" || delta.Reasoning != "" || delta.Usage != nil || len(delta.ToolCalls) > 0 {
+					return onDelta(delta)
 				}
-				existing, ok := accumulatedTools[idx]
-				if !ok {
-					existing = &ToolCall{
-						Index: idx,
-						ID:    tc.ID,
-						Type:  tc.Type,
-						Name:  tc.Function.Name,
-					}
-					accumulatedTools[idx] = existing
-				}
-				if tc.ID != "" {
-					existing.ID = tc.ID
-				}
-				if tc.Type != "" {
-					existing.Type = tc.Type
-				}
-				if tc.Function.Name != "" {
-					existing.Name = tc.Function.Name
-				}
-				existing.Arguments += tc.Function.Arguments
+				return nil
+			}
+			acc.Add(chunk.ToolCalls)
+			delta := CompletionDelta{
+				Text:      chunk.Text,
+				Reasoning: chunk.Reasoning,
+			}
+			if chunk.Usage != nil {
+				delta.Usage = &Usage{Input: chunk.Usage.PromptTokens, Output: chunk.Usage.CompletionTokens}
 			}
 			if delta.Text != "" || delta.Reasoning != "" || delta.Usage != nil {
-				if err := onDelta(delta); err != nil {
-					return err
-				}
+				return onDelta(delta)
 			}
-			if done {
-				return flushTools()
-			}
-			continue
-		}
-		// Some compatible servers answer a stream request with a single JSON
-		// document. Collect it and parse it once the body ends.
-		if strings.HasPrefix(strings.TrimSpace(line), "{") {
-			if fallbackJSON.Len() > 0 {
-				fallbackJSON.WriteByte('\n')
-			}
-			fallbackJSON.WriteString(line)
-		}
+			return nil
+		},
+	)
+	if err != nil {
+		return mapLLMError(err)
 	}
-	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("%w: %v", ErrUpstreamError, redact(err.Error(), req.APIKey))
-	}
-	if sawSSE {
-		return flushTools()
-	}
-	if !sawSSE && fallbackJSON.Len() > 0 {
-		delta, err := parseNonStreamDocument(fallbackJSON.String())
-		if err != nil {
-			return err
+
+	if calls := acc.Drain(); len(calls) > 0 {
+		out := make([]ToolCall, 0, len(calls))
+		for _, tc := range calls {
+			out = append(out, ToolCall{
+				Index:     tc.Index,
+				ID:        tc.ID,
+				Type:      tc.Type,
+				Name:      tc.Name,
+				Arguments: tc.Arguments,
+			})
 		}
-		if delta.Text != "" || delta.Reasoning != "" || delta.Usage != nil || len(delta.ToolCalls) > 0 {
-			return onDelta(delta)
-		}
-		return nil
+		return onDelta(CompletionDelta{ToolCalls: out})
 	}
 	return nil
 }
 
 // Complete sends one non-streaming completion, used for automatic titles.
 func (c *OpenAICompleter) Complete(ctx context.Context, req CompletionRequest, maxTokens int) (string, *Usage, error) {
-	body, err := buildRequest(req, false, maxTokens)
+	uReq, err := buildUpstreamRequest(req, false, maxTokens)
 	if err != nil {
 		return "", nil, err
 	}
-	response, err := c.do(ctx, req, body, false)
+	payload, err := llm.PostJSON(ctx, c.client, req.BaseURL, req.APIKey, "/chat/completions", uReq, 4<<20)
 	if err != nil {
-		return "", nil, err
+		return "", nil, mapLLMError(err)
 	}
-	defer response.Body.Close()
-
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return "", nil, upstreamStatusError(response, req.APIKey)
-	}
-	payload, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
+	chunk, err := llm.ParseCompletionDocument(string(payload))
 	if err != nil {
-		return "", nil, fmt.Errorf("%w: read response: %v", ErrUpstreamUnreachable, redact(err.Error(), req.APIKey))
+		return "", nil, mapLLMError(err)
 	}
-	delta, err := parseNonStreamDocument(string(payload))
-	if err != nil {
-		return "", nil, err
-	}
+	delta := toCompletionDelta(chunk)
 	return delta.Text, delta.Usage, nil
 }
 
+func toCompletionDelta(chunk llm.StreamChunk) CompletionDelta {
+	delta := CompletionDelta{
+		Text:      chunk.Text,
+		Reasoning: chunk.Reasoning,
+	}
+	if chunk.Usage != nil {
+		delta.Usage = &Usage{Input: chunk.Usage.PromptTokens, Output: chunk.Usage.CompletionTokens}
+	}
+	for _, tc := range chunk.ToolCalls {
+		delta.ToolCalls = append(delta.ToolCalls, ToolCall{
+			Index:     tc.Index,
+			ID:        tc.ID,
+			Type:      tc.Type,
+			Name:      tc.Name,
+			Arguments: tc.Arguments,
+		})
+	}
+	return delta
+}
+
+func mapLLMError(err error) error {
+	switch {
+	case errors.Is(err, llm.ErrUpstreamUnreachable), errors.Is(err, llm.ErrInvalidBaseURL):
+		return fmt.Errorf("%w: %v", ErrUpstreamUnreachable, err)
+	case errors.Is(err, llm.ErrUpstreamError):
+		return fmt.Errorf("%w: %v", ErrUpstreamError, err)
+	default:
+		return err
+	}
+}
+
 func buildRequest(req CompletionRequest, stream bool, maxTokens int) ([]byte, error) {
+	uReq, err := buildUpstreamRequest(req, stream, maxTokens)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(uReq)
+	if err != nil {
+		return nil, fmt.Errorf("chat: encode upstream request: %w", err)
+	}
+	return body, nil
+}
+
+func buildUpstreamRequest(req CompletionRequest, stream bool, maxTokens int) (upstreamRequest, error) {
 	if strings.TrimSpace(req.Model) == "" {
-		return nil, fmt.Errorf("%w: model is empty", ErrInvalidMessage)
+		return upstreamRequest{}, fmt.Errorf("%w: model is empty", ErrInvalidMessage)
 	}
 	messages := make([]upstreamMessage, 0, len(req.Messages))
 	for _, message := range req.Messages {
@@ -365,110 +289,5 @@ func buildRequest(req CompletionRequest, stream bool, maxTokens int) ([]byte, er
 		uReq.Tools = req.Tools
 		uReq.ToolChoice = "auto"
 	}
-	body, err := json.Marshal(uReq)
-	if err != nil {
-		return nil, fmt.Errorf("chat: encode upstream request: %w", err)
-	}
-	return body, nil
-}
-
-func (c *OpenAICompleter) do(ctx context.Context, req CompletionRequest, body []byte, stream bool) (*http.Response, error) {
-	accept := "application/json"
-	if stream {
-		accept = "text/event-stream"
-	}
-	httpReq, err := llm.NewPostRequest(ctx, req.BaseURL, req.APIKey, "/chat/completions", body, accept)
-	if err != nil {
-		return nil, fmt.Errorf("%w: invalid base url", ErrUpstreamUnreachable)
-	}
-	response, err := c.client.Do(httpReq)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUpstreamUnreachable, redact(err.Error(), req.APIKey))
-	}
-	return response, nil
-}
-
-func upstreamStatusError(response *http.Response, apiKey string) error {
-	body, _ := io.ReadAll(io.LimitReader(response.Body, maxUpstreamErrorBytes))
-	detail := strings.TrimSpace(string(body))
-	if detail == "" {
-		detail = http.StatusText(response.StatusCode)
-	}
-	return fmt.Errorf("%w: status %d: %s", ErrUpstreamError, response.StatusCode, redact(detail, apiKey))
-}
-
-func parseChunk(payload string) (CompletionDelta, []upstreamToolCall, bool, error) {
-	var chunk upstreamChunk
-	if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
-		return CompletionDelta{}, nil, false, fmt.Errorf("%w: parse stream chunk", ErrUpstreamError)
-	}
-	if chunk.Error != nil && chunk.Error.Message != "" {
-		return CompletionDelta{}, nil, false, fmt.Errorf("%w: %s", ErrUpstreamError, chunk.Error.Message)
-	}
-	delta := CompletionDelta{}
-	var toolCalls []upstreamToolCall
-	if len(chunk.Choices) > 0 {
-		delta.Text = chunk.Choices[0].Delta.Content
-		delta.Reasoning = chunk.Choices[0].Delta.ReasoningContent
-		if delta.Reasoning == "" {
-			delta.Reasoning = chunk.Choices[0].Delta.Reasoning
-		}
-		if len(chunk.Choices[0].Delta.ToolCalls) > 0 {
-			toolCalls = chunk.Choices[0].Delta.ToolCalls
-		}
-	}
-	if chunk.Usage != nil {
-		delta.Usage = &Usage{Input: chunk.Usage.PromptTokens, Output: chunk.Usage.CompletionTokens}
-	}
-	return delta, toolCalls, false, nil
-}
-
-func parseNonStreamDocument(payload string) (CompletionDelta, error) {
-	var chunk upstreamChunk
-	if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
-		return CompletionDelta{}, fmt.Errorf("%w: parse response", ErrUpstreamError)
-	}
-	if chunk.Error != nil && chunk.Error.Message != "" {
-		return CompletionDelta{}, fmt.Errorf("%w: %s", ErrUpstreamError, chunk.Error.Message)
-	}
-	delta := CompletionDelta{}
-	if len(chunk.Choices) > 0 {
-		choice := chunk.Choices[0]
-		delta.Text = choice.Message.Content
-		if delta.Text == "" {
-			delta.Text = choice.Delta.Content
-		}
-		delta.Reasoning = choice.Delta.ReasoningContent
-		calls := choice.Message.ToolCalls
-		if len(calls) == 0 {
-			calls = choice.Delta.ToolCalls
-		}
-		for i, c := range calls {
-			idx := i
-			if c.Index != nil {
-				idx = *c.Index
-			}
-			delta.ToolCalls = append(delta.ToolCalls, ToolCall{
-				Index:     idx,
-				ID:        c.ID,
-				Type:      c.Type,
-				Name:      c.Function.Name,
-				Arguments: c.Function.Arguments,
-			})
-		}
-	}
-	if chunk.Usage != nil {
-		delta.Usage = &Usage{Input: chunk.Usage.PromptTokens, Output: chunk.Usage.CompletionTokens}
-	}
-	return delta, nil
-}
-
-// redact removes the exact secret and credential-shaped text from an error.
-func redact(text, apiKey string) string {
-	text = secrets.Redact(text, apiKey)
-	text = strings.TrimSpace(text)
-	if len(text) > maxUpstreamErrorBytes {
-		text = text[:maxUpstreamErrorBytes]
-	}
-	return text
+	return uReq, nil
 }

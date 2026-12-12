@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"devplatform/internal/app/modelprobe"
+	"devplatform/internal/transport/httpx"
 )
 
 // RegisterRoutes registers the model management routes under r. The caller must
@@ -26,13 +27,8 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	r.POST("/models/test", s.handleTestModel)
 }
 
-// errorResponse is the JSON error envelope for model API failures.
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 func respondError(c *gin.Context, status int, code string) {
-	c.AbortWithStatusJSON(status, errorResponse{Error: code})
+	httpx.RespondError(c, status, code)
 }
 
 // respondServiceError maps a service/probe error to an HTTP status and code.

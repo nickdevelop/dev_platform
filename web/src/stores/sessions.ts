@@ -66,6 +66,11 @@ import {
   sessionUsedModel,
 } from '../features/chat/state/sessionLog'
 import type { ChatEntry, StreamStatus } from '../features/chat/state/sessionLog'
+import {
+  applyHistoryPageMetadata,
+  applyReloadedHistoryState,
+  resetSessionHistoryState,
+} from './sessionHistoryState'
 
 export type { ChatEntry, StreamStatus } from '../features/chat/state/sessionLog'
 
@@ -475,13 +480,7 @@ export const useSessionsStore = defineStore('sessions', {
     async rebuildFromHistory(projectId: number, sessionId: string) {
       if (!hasOpenStream(sessionId)) return
       await this.unsubscribe(sessionId)
-      this.messages[sessionId] = []
-      this.historyLoaded[sessionId] = false
-      this.historyTailGuard[sessionId] = false
-      this.historyCursor[sessionId] = ''
-      this.historyHasMore[sessionId] = false
-      this.historyOlderError[sessionId] = ''
-      this.historyOlderLoading[sessionId] = false
+      resetSessionHistoryState(this, sessionId)
       forgetResumePosition(sessionId)
       await this.openSession(projectId, sessionId)
     },
@@ -585,14 +584,12 @@ export const useSessionsStore = defineStore('sessions', {
         // though history is no longer marked off by a separator: history and the
         // resumed turn render as one continuous log, so a boundary marker would
         // only cut a trailing step group in two.
-        if (history.events.length > 0) {
-          this.historyTailGuard[sessionId] = true
-        }
-        this.historyTruncated[sessionId] = history.truncated
-        this.historyCursor[sessionId] = history.nextCursor ?? ''
-        this.historyHasMore[sessionId] = history.hasMore === true
-        this.historyOlderError[sessionId] = ''
-        this.historyLoaded[sessionId] = true
+        applyHistoryPageMetadata(this, sessionId, {
+          eventsCount: history.events.length,
+          truncated: history.truncated,
+          nextCursor: history.nextCursor,
+          hasMore: history.hasMore,
+        })
         // The replayed timestamps are the agent's own transcript times and stay
         // with the bubbles. session.updatedAt is the platform's last-interaction
         // clock: only real activity (a send, live events) may move it, otherwise
@@ -622,9 +619,13 @@ export const useSessionsStore = defineStore('sessions', {
         const older = historyEntriesFromEvents(sessionId, history.events)
         const list = this.ensureMessages(sessionId)
         this.messages[sessionId] = [...older, ...list]
-        this.historyCursor[sessionId] = history.nextCursor ?? ''
-        this.historyHasMore[sessionId] = history.hasMore === true
-        if (history.truncated) this.historyTruncated[sessionId] = true
+        applyHistoryPageMetadata(this, sessionId, {
+          eventsCount: history.events.length,
+          truncated: history.truncated || Boolean(this.historyTruncated[sessionId]),
+          nextCursor: history.nextCursor,
+          hasMore: history.hasMore,
+          setTailGuard: false,
+        })
       } catch (error) {
         if (error instanceof UnauthorizedError) return
         this.historyOlderError[sessionId] = describeApiError(error)
@@ -690,14 +691,7 @@ export const useSessionsStore = defineStore('sessions', {
     async refreshSessionTab(projectId: number, sessionId: string): Promise<boolean> {
       try {
         await this.unsubscribe(sessionId)
-        this.messages[sessionId] = []
-        this.historyLoaded[sessionId] = false
-        this.historyError[sessionId] = ''
-        this.historyTailGuard[sessionId] = false
-        this.historyCursor[sessionId] = ''
-        this.historyHasMore[sessionId] = false
-        this.historyOlderError[sessionId] = ''
-        this.historyOlderLoading[sessionId] = false
+        resetSessionHistoryState(this, sessionId)
         forgetResumePosition(sessionId)
         if (!this.commandsBySession[sessionId]?.length) {
           delete this.commandsBySession[sessionId]
@@ -724,16 +718,12 @@ export const useSessionsStore = defineStore('sessions', {
         }
         const history = await reloadProjectSessionHistory(projectId, sessionId)
         const entries = historyEntriesFromEvents(sessionId, history.events)
-        delete this.echoPending[sessionId]
-        this.messages[sessionId] = entries
-        this.historyTailGuard[sessionId] = history.events.length > 0
-        this.historyTruncated[sessionId] = history.truncated
-        this.historyCursor[sessionId] = history.nextCursor ?? ''
-        this.historyHasMore[sessionId] = history.hasMore === true
-        this.historyError[sessionId] = ''
-        this.historyOlderError[sessionId] = ''
-        this.historyOlderLoading[sessionId] = false
-        this.historyLoaded[sessionId] = true
+        applyReloadedHistoryState(this, sessionId, entries, {
+          eventsCount: history.events.length,
+          truncated: history.truncated,
+          nextCursor: history.nextCursor,
+          hasMore: history.hasMore,
+        })
         forgetResumePosition(sessionId)
         this.clearSessionCommandsCache(sessionId)
         void this.refreshSessions(projectId)

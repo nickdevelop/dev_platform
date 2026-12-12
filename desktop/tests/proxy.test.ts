@@ -1,6 +1,7 @@
 import { describe, it, before, after } from 'node:test'
 import * as assert from 'node:assert'
 import * as http from 'node:http'
+import * as net from 'node:net'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as os from 'node:os'
@@ -187,5 +188,41 @@ describe('DesktopProxy', () => {
       req.end()
     })
     assert.strictEqual(resData.status, 403)
+  })
+
+  it('returns 502 instead of crashing when WebSocket upgrade upstream is unreachable', async () => {
+    // Grab an unused port by listening and closing immediately.
+    const unusedPort = await new Promise<number>((resolve) => {
+      const s = net.createServer()
+      s.listen(0, '127.0.0.1', () => {
+        const port = (s.address() as net.AddressInfo).port
+        s.close(() => resolve(port))
+      })
+    })
+
+    const deadRemote = store.saveConnection({
+      name: '不可达远程服',
+      type: 'remote',
+      url: `http://127.0.0.1:${unusedPort}`,
+    })
+    store.setActiveId(deadRemote.id)
+
+    const proxyPort = proxy.getPort()
+    const statusLine = await new Promise<string>((resolve, reject) => {
+      const client = net.connect({ host: '127.0.0.1', port: proxyPort }, () => {
+        client.write(
+          `GET /api/terminal/ws/1 HTTP/1.1\r\nHost: 127.0.0.1:${proxyPort}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+        )
+      })
+      let data = ''
+      client.on('data', (chunk) => {
+        data += chunk.toString('utf-8')
+      })
+      client.on('end', () => resolve(data))
+      client.on('close', () => resolve(data))
+      client.on('error', reject)
+    })
+
+    assert.ok(statusLine.startsWith('HTTP/1.1 502'), `expected 502 response, got: ${statusLine}`)
   })
 })
