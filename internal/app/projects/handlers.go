@@ -127,6 +127,8 @@ func respondServiceError(c *gin.Context, err error) {
 		respondError(c, http.StatusNotFound, "file_not_found")
 	case errors.Is(err, ErrPathEscaped):
 		respondError(c, http.StatusBadRequest, "path_escaped")
+	case errors.Is(err, ErrNotGitRoot):
+		respondError(c, http.StatusBadRequest, "not_git_root")
 	case errors.Is(err, ErrNotGitRepo):
 		respondError(c, http.StatusBadRequest, "not_a_git_repo")
 	case errors.Is(err, ErrWorktreeNotFound):

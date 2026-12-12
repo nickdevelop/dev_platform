@@ -76,6 +76,12 @@ var (
 	ErrPathEscaped = errors.New("projects: path escapes project root")
 	// ErrNotGitRepo reports that the project directory is not a git work tree.
 	ErrNotGitRepo = errors.New("projects: not a git repository")
+	// ErrNotGitRoot reports that the project directory sits inside a git
+	// repository but is not its top level. Creating a worktree from a
+	// subdirectory would place the default directory inside the repository, so
+	// it is refused with its own code: the fix (register the repository root)
+	// is nothing like the fix for a directory that is not a repository at all.
+	ErrNotGitRoot = errors.New("projects: project directory is not the repository root")
 	// ErrEmptyCommitMessage reports that a commit was attempted with an empty message.
 	ErrEmptyCommitMessage = errors.New("projects: commit message cannot be empty")
 	// ErrGitOperationFailed reports that a git CLI operation failed.

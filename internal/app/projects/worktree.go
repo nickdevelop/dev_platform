@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -313,18 +314,36 @@ func (s *Service) workspaceRoot(projectID uint, worktreeID ...uint) (string, err
 }
 
 // requireGitRoot fails unless directory is the root of a git work tree. A
-// project that is merely a subdirectory of a repository is refused: creating a
-// worktree from it would place the default directory inside the repository.
+// project that is merely a subdirectory of a repository is refused with
+// ErrNotGitRoot: creating a worktree from it would place the default directory
+// inside the repository.
+//
+// "Is this the root?" is answered by `rev-parse --show-prefix`, which is empty
+// exactly when the probed directory is the work tree's top level. Comparing
+// `--show-toplevel` against the stored path instead — as this function once did
+// — cannot work across platforms: git prints forward slashes on Windows while
+// the platform stores the OS-canonical backslash form, and git resolves
+// symlinks and mount points to their physical path, so a genuine repository
+// root was rejected as not_a_git_repo on every Windows deployment.
 func (s *Service) requireGitRoot(ctx context.Context, directory string) error {
-	if !s.isGitDir(ctx, directory) {
+	inside, stderr, err := gitOutputLimitErr(ctx, directory, 1024, "rev-parse", "--is-inside-work-tree")
+	if err != nil || strings.TrimSpace(inside) != "true" {
+		log.Printf("projects: worktree refused for %q: not a git work tree (stdout=%q stderr=%q err=%v)",
+			directory, strings.TrimSpace(inside), stderr, err)
 		return ErrNotGitRepo
 	}
-	root, err := gitOutput(ctx, directory, "rev-parse", "--show-toplevel")
+
+	prefix, stderr, err := gitOutputLimitErr(ctx, directory, 1024, "rev-parse", "--show-prefix")
 	if err != nil {
+		log.Printf("projects: worktree refused for %q: rev-parse --show-prefix failed (stderr=%q err=%v)",
+			directory, stderr, err)
 		return ErrNotGitRepo
 	}
-	if !platform.New().Dirs().SamePath(root, directory) {
-		return ErrNotGitRepo
+	if trimmed := strings.TrimSpace(prefix); trimmed != "" {
+		root, _, _ := gitOutputLimitErr(ctx, directory, 1024, "rev-parse", "--show-toplevel")
+		log.Printf("projects: worktree refused for %q: %q inside the repository root %q; register the repository root instead",
+			directory, trimmed, strings.TrimSpace(root))
+		return ErrNotGitRoot
 	}
 	return nil
 }

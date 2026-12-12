@@ -171,6 +171,89 @@ func TestCreateWorktreeRejectsNonGitProject(t *testing.T) {
 	}
 }
 
+// TestCreateWorktreeRejectsRepositorySubdirectory locks the distinction between
+// "this directory is not a repository" and "this directory is inside a
+// repository but is not its top level". The two need different fixes, so they
+// must not share one error code.
+func TestCreateWorktreeRejectsRepositorySubdirectory(t *testing.T) {
+	svc, _, _, _ := newTestService(t)
+	repo := initGitRepo(t)
+	sub := filepath.Join(repo, "service", "api")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatalf("mkdir sub: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "main.go"), []byte("package api\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-m", "add subdirectory")
+
+	project, err := svc.Register(sub)
+	if err != nil {
+		t.Fatalf("Register subdirectory: %v", err)
+	}
+	_, err = svc.CreateWorktree(context.Background(), project.ID, CreateWorktreeInput{Branch: "feature/x"})
+	if !errors.Is(err, ErrNotGitRoot) {
+		t.Fatalf("error = %v, want ErrNotGitRoot", err)
+	}
+	if errors.Is(err, ErrNotGitRepo) {
+		t.Fatalf("error %v must not also report ErrNotGitRepo: the two need different fixes", err)
+	}
+}
+
+// TestCreateWorktreeAcceptsRootReachedThroughSymlink guards the check behind the
+// Windows regression: the root test once compared `rev-parse --show-toplevel`
+// against the stored project path, so any form difference rejected a genuine
+// repository root as not_a_git_repo — on Windows git's forward slashes against
+// the stored backslash form, here a stored path that reaches the repository
+// through a symlink while git reports the physical directory. Whether the
+// probed directory is the root must depend on git's own answer about that
+// directory and on no path string comparison.
+func TestCreateWorktreeAcceptsRootReachedThroughSymlink(t *testing.T) {
+	svc, _, _, _ := newTestService(t)
+	repo := initGitRepo(t)
+	project, err := svc.Register(repo)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	// Rearrange the filesystem behind the platform's back: the registered path
+	// becomes a symlink, so git's toplevel is a different string than the record.
+	outer, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("EvalSymlinks: %v", err)
+	}
+	physical := filepath.Join(outer, "physical-repo")
+	if err := os.Rename(repo, physical); err != nil {
+		t.Fatalf("rename repository: %v", err)
+	}
+	if err := os.Symlink(physical, repo); err != nil {
+		t.Fatalf("symlink registered path: %v", err)
+	}
+	if top := runGit(t, repo, "rev-parse", "--show-toplevel"); top == repo {
+		t.Fatalf("test setup: toplevel %q still equals the registered path, symlink case not exercised", top)
+	}
+	if prefix := runGit(t, repo, "rev-parse", "--show-prefix"); prefix != "" {
+		t.Fatalf("test setup: show-prefix = %q, want empty", prefix)
+	}
+
+	worktree, err := svc.CreateWorktree(context.Background(), project.ID, CreateWorktreeInput{
+		Branch: "feature/via-symlink",
+	})
+	if err != nil {
+		t.Fatalf("CreateWorktree on a root git reports under another form: %v", err)
+	}
+	if worktree.Branch != "feature/via-symlink" {
+		t.Fatalf("branch = %q, want feature/via-symlink", worktree.Branch)
+	}
+	if !directoryExists(worktree.Path) {
+		t.Fatalf("worktree directory %q was not created", worktree.Path)
+	}
+	if top := runGit(t, worktree.Path, "rev-parse", "--show-prefix"); top != "" {
+		t.Fatalf("created worktree is not a work tree root: show-prefix = %q", top)
+	}
+}
+
 func TestRemoveWorktreeRefusesDirtyAndKeepsBranch(t *testing.T) {
 	svc, _, _, stopper := newTestService(t)
 	repo := initGitRepo(t)

@@ -80,6 +80,7 @@ async function loadGitDetails(force = false) {
       getGitCommits(props.projectId, 20).catch(() => []),
     ])
     gitInfo.value = info
+    gitInfoUnavailable.value = info === null
     branches.value = result.branches ?? []
     currentBranch.value = result.current || info?.branch || ''
     commits.value = commitList
@@ -139,14 +140,42 @@ function onSelectRecentCommit(hash: string) {
 
 const canCreate = computed(() => {
   if (creating.value) return false
+  if (gitBlockedReason.value) return false
   if (baseType.value === 'commit') {
     return Boolean(commitInput.value.trim() || selectedRecentCommit.value)
   }
   return Boolean(branchInput.value.trim())
 })
 
+// 创建工作树的门禁与后端 requireGitRoot 同口径。project.isGit 只探测 .git 存在
+// 与否（仓库子目录、gitdir 悬空的 linked worktree 都会命中），拿它当许可会让按钮
+// 亮起却必然 400；git-info 是后端真跑过 git 的结论。
+const gitInfoUnavailable = ref(false)
+
+// 目录形态归一：git 报的 root 在 Windows 上是正斜杠，登记路径是反斜杠。只有
+// 「登记路径确实在 root 之下」才算子目录；其余形态差异（软链接、挂载点）不拦，
+// 因为后端已能接受，在这里再比一次字符串只会重新制造误判。
+function normalizeDirForm(value: string): string {
+  return value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+const gitBlockedReason = computed(() => {
+  const info = gitInfo.value
+  const registered = project.value?.path
+  if (!info || !registered || gitInfoUnavailable.value) return ''
+  if (!info.isGit) {
+    return 'git 未把该目录识别为可用仓库（可能不是仓库、主仓库已被移动，或服务端无权访问 git）。'
+  }
+  const root = normalizeDirForm(info.root ?? '')
+  const current = normalizeDirForm(registered)
+  if (root && current !== root && current.startsWith(`${root}/`)) {
+    return `项目目录位于仓库根 ${info.root} 之内，创建工作树需要把仓库根目录注册为项目。`
+  }
+  return ''
+})
+
 async function createWorktree() {
-  if (!props.projectId || !project.value?.isGit || creating.value) return
+  if (!props.projectId || !project.value?.isGit || gitBlockedReason.value || creating.value) return
 
   let branch = branchInput.value.trim()
   const isCommitMode = baseType.value === 'commit'
@@ -266,7 +295,13 @@ function formatDate(value?: string): string {
             <code class="path-display">{{ project?.path || '—' }}</code>
           </div>
           <div v-if="project?.isGit" class="git-status-strip" data-test="project-settings-git-status">
-            <span class="status-badge git-badge">Git 仓库</span>
+            <span
+              class="status-badge"
+              :class="gitInfo && !gitInfo.isGit ? 'git-badge-warn' : 'git-badge'"
+              data-test="project-settings-git-badge"
+            >
+              {{ gitInfo && !gitInfo.isGit ? 'Git 未识别' : 'Git 仓库' }}
+            </span>
             <span class="status-item">
               当前分支: <code>{{ gitLoading ? '…' : (currentBranch || '未检出') }}</code>
             </span>
@@ -357,6 +392,10 @@ function formatDate(value?: string): string {
               size="default"
             />
           </div>
+
+          <p v-if="gitBlockedReason" class="worktree-blocked-hint" data-test="worktree-blocked-hint">
+            {{ gitBlockedReason }}
+          </p>
 
           <div class="create-action-row">
             <el-button
@@ -510,6 +549,14 @@ function formatDate(value?: string): string {
   font-weight: 600;
 }
 
+.git-badge-warn {
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
 .status-item code {
   font-family: var(--font-mono);
   font-weight: 600;
@@ -563,6 +610,13 @@ function formatDate(value?: string): string {
 .create-action-row {
   display: flex;
   justify-content: flex-end;
+}
+
+.worktree-blocked-hint {
+  margin: 0;
+  font-size: var(--text-size-11);
+  line-height: 1.5;
+  color: var(--color-warning);
 }
 
 .worktree-list {

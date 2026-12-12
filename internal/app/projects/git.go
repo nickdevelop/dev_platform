@@ -186,15 +186,39 @@ func gitOutput(ctx context.Context, directory string, args ...string) (string, e
 
 // gitOutputLimit runs git -C directory with args and returns up to limit
 // bytes of stdout. Stderr is discarded: probe failures are silent by design.
+// A caller whose failure must explain itself to the operator uses
+// gitOutputLimitErr instead.
 func gitOutputLimit(ctx context.Context, directory string, limit int, args ...string) (string, error) {
-	full := append([]string{"-C", directory}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
-	var stdout bytes.Buffer
-	cmd.Stdout = &limitedWriter{buf: &stdout, limit: limit}
-	if err := cmd.Run(); err != nil {
+	stdout, _, err := gitOutputLimitErr(ctx, directory, limit, args...)
+	if err != nil {
 		return "", err
 	}
-	return stdout.String(), nil
+	return stdout, nil
+}
+
+// gitOutputLimitErr runs git -C directory with args and also returns git's
+// stderr. Git writes the reason a command was refused — "not a git
+// repository", "detected dubious ownership", a pathspec error — to stderr and
+// nowhere else, so dropping it turns every refusal into an undiagnosable HTTP
+// 400. On success stderr is empty.
+func gitOutputLimitErr(ctx context.Context, directory string, limit int, args ...string) (string, string, error) {
+	full := append([]string{"-C", directory}, args...)
+	cmd := exec.CommandContext(ctx, "git", full...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &limitedWriter{buf: &stdout, limit: limit}
+	// stderr is a sentence about one failure, never a payload.
+	cmd.Stderr = &limitedWriter{buf: &stderr, limit: 4096}
+	if err := cmd.Run(); err != nil {
+		errText := strings.TrimSpace(stderr.String())
+		if errText == "" {
+			errText = strings.TrimSpace(stdout.String())
+		}
+		if errText == "" {
+			errText = err.Error()
+		}
+		return "", errText, err
+	}
+	return stdout.String(), "", nil
 }
 
 // limitedWriter caps what it keeps so a chatty command cannot grow memory

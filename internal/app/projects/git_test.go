@@ -440,3 +440,23 @@ func TestWorkspaceChangeStats(t *testing.T) {
 		t.Errorf("unexpected stats for new.txt: %+v", n)
 	}
 }
+
+// TestGitOutputLimitErrKeepsGitRefusal guards the diagnosability of every git
+// refusal: git writes the reason to stderr, so a failing probe must hand that
+// text back instead of leaving a bare exit code behind.
+func TestGitOutputLimitErrKeepsGitRefusal(t *testing.T) {
+	if !gitAvailable() {
+		t.Skip("git CLI is unavailable")
+	}
+	dir := t.TempDir()
+	stdout, stderr, err := gitOutputLimitErr(context.Background(), dir, 1024, "rev-parse", "--show-toplevel")
+	if err == nil {
+		t.Fatal("rev-parse --show-toplevel succeeded outside a repository")
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty when the command failed", stdout)
+	}
+	if strings.TrimSpace(stderr) == "" {
+		t.Error("stderr is empty: git's own refusal reason must survive for the log")
+	}
+}
