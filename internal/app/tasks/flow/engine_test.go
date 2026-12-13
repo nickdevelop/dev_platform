@@ -625,3 +625,37 @@ func TestFlowEngineToolCallingOrchestration(t *testing.T) {
 	}
 }
 
+func TestFlowEngineSetMaxStepsResolver(t *testing.T) {
+	repo := newFakeTaskRepo()
+	repo.taskInfo = GroupTaskInfo{ID: 31, GroupID: 1, Title: "步数解析", ProjectID: 1}
+	repo.groupInfo = GroupInfo{ID: 1, Name: "团队", OrchestratorModel: "gpt-4o"}
+	repo.roles = []tasks.FlowRole{{ID: 1, TaskID: 31, Name: "dev", Backend: agents.BackendOpenCodeV2, Model: "gpt-4o"}}
+
+	resolver := &fakeModelResolver{model: modelconfig.ResolvedModel{ModelID: "gpt-4o"}}
+	completer := &fakeToolCompleter{roleName: "dev", instruction: "work", summary: "done"}
+	launcher := &fakeDelayedSessionLauncher{}
+	engine := NewEngine(repo, launcher, resolver, completer, NewEventBus())
+	engine.SetGroupProvider(repo)
+
+	configured := 42
+	engine.SetMaxStepsResolver(func() int { return configured })
+	run1, err := engine.StartGroupRun(context.Background(), 1, 31, "manual", "go")
+	if err != nil {
+		t.Fatalf("StartGroupRun custom: %v", err)
+	}
+	if run1.MaxSteps != 42 {
+		t.Fatalf("run1.MaxSteps = %d, want 42", run1.MaxSteps)
+	}
+	_ = engine.CancelRun(run1.ID)
+
+	configured = -1
+	run2, err := engine.StartGroupRun(context.Background(), 1, 31, "manual", "go unlimited")
+	if err != nil {
+		t.Fatalf("StartGroupRun unlimited: %v", err)
+	}
+	if run2.MaxSteps != -1 {
+		t.Fatalf("run2.MaxSteps = %d, want -1", run2.MaxSteps)
+	}
+	_ = engine.CancelRun(run2.ID)
+}
+

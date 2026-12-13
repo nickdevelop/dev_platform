@@ -23,18 +23,18 @@ import {
 } from '../api/chats'
 import { ApiError, describeApiError, UnauthorizedError } from '../api/client'
 import type { ImageAttachment } from '../api/messageTypes'
-import type { ChatEntry, StreamStatus } from '../features/chat/state/entry'
+import type { ChatEntry, StreamStatus } from '../shared/chat/entry'
 import {
   applyDelta as applyDeltaToEntries,
   entriesFromMessages,
   settleStreaming,
   upsertMessage,
-} from '../features/chat/pure/chatEntries'
+} from '../shared/chat/chatEntries'
 import {
   createChatStream,
   type ChatStream,
   type ChatStreamStore,
-} from '../features/chat/pure/useChatStream'
+} from '../shared/chat/useChatStream'
 import { useChatsStore } from './chats'
 
 const QUICK_ASSISTANT_GROUP_KEY = 'quick-assistant'

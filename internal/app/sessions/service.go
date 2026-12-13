@@ -185,7 +185,7 @@ type StoreRepository interface {
 	TouchUpdatedAt(id string, at time.Time) error
 	TouchCollabByNative(nativeSessionID, title, status string, at time.Time) error
 	Delete(id string) error
-	DeleteBackendNatives(backend string, nativeIDs []string) error
+	DeleteBackendNatives(backend string, nativeIDs []string) ([]string, error)
 }
 
 // ProjectDirectoryResolver resolves the root directory of a project or worktree.

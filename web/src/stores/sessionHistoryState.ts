@@ -1,4 +1,4 @@
-import type { ChatEntry } from '../features/chat/state/sessionLog'
+import type { ChatEntry } from '../shared/chat/sessionLog'
 
 // State-transition helpers shared across sessions store history actions so
 // loadHistory, loadOlderHistory, refreshSessionTab, and reloadSessionFromAgent

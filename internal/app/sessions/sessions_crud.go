@@ -188,11 +188,17 @@ func (s *Service) DeleteIndexByNative(backend agents.BackendID, nativeIDs []stri
 	if backend == "" || len(nativeIDs) == 0 {
 		return nil
 	}
-	if err := s.store.DeleteBackendNatives(string(backend), nativeIDs); err != nil {
+	deletedIDs, err := s.store.DeleteBackendNatives(string(backend), nativeIDs)
+	if err != nil {
 		return err
 	}
 	for _, native := range nativeIDs {
 		s.turnTracker.Forget(backend, native)
+	}
+	for _, id := range deletedIDs {
+		s.projection.ForgetSession(id)
+		s.historyRecorder.ForgetSession(id)
+		s.deleteSessionHistoryImages(id)
 	}
 	return nil
 }

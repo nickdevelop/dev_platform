@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -325,6 +326,117 @@ func TestProxyGateway(t *testing.T) {
 		if resHidden.StatusCode == http.StatusOK {
 			t.Errorf("%s unexpectedly returned 200 OK; dotfiles must be blocked", hiddenPath)
 		}
+	}
+}
+
+func TestProxyGatewayStripsPlatformCredentials(t *testing.T) {
+	db := setupTestDB(t)
+	svc := NewService(NewRepository(db))
+
+	var capturedCookie string
+	var capturedCSRF string
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen tcp: %v", err)
+	}
+	defer listener.Close()
+
+	mockServer := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			capturedCookie = r.Header.Get("Cookie")
+			capturedCSRF = r.Header.Get("X-CSRF-Token")
+			if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+				hj, ok := w.(http.Hijacker)
+				if !ok {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				conn, _, hijErr := hj.Hijack()
+				if hijErr != nil {
+					return
+				}
+				defer conn.Close()
+				_, _ = conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("ok"))
+		}),
+	}
+	go func() { _ = mockServer.Serve(listener) }()
+	defer mockServer.Close()
+
+	port := listener.Addr().(*net.TCPAddr).Port
+	if _, err := svc.Create(CreateProxyRequest{
+		Name:   "Port App",
+		Alias:  "app",
+		Type:   TypePort,
+		Target: fmt.Sprintf("%d", port),
+	}); err != nil {
+		t.Fatalf("create port proxy: %v", err)
+	}
+
+	engine := setupTestRouterWithGateway(svc)
+	server := httptest.NewServer(engine)
+	defer server.Close()
+
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/proxy/app/check", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Cookie", "platform_session=secret-sess; demo_pref=dark; platform_csrf=secret-csrf")
+	req.Header.Set("X-CSRF-Token", "secret-csrf")
+
+	res, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatalf("do http request: %v", err)
+	}
+	res.Body.Close()
+
+	if strings.Contains(capturedCookie, "platform_session") || strings.Contains(capturedCookie, "platform_csrf") {
+		t.Fatalf("HTTP proxy leaked platform cookie to upstream: %q", capturedCookie)
+	}
+	if !strings.Contains(capturedCookie, "demo_pref=dark") {
+		t.Fatalf("HTTP proxy stripped non-platform cookie: %q", capturedCookie)
+	}
+	if capturedCSRF != "" {
+		t.Fatalf("HTTP proxy leaked X-CSRF-Token: %q", capturedCSRF)
+	}
+
+	// Verify WebSocket upgrade path strips platform credentials as well.
+	capturedCookie = ""
+	capturedCSRF = ""
+	addr := strings.TrimPrefix(server.URL, "http://")
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatalf("dial proxy: %v", err)
+	}
+	defer conn.Close()
+
+	wsReq := "GET /proxy/app/ws HTTP/1.1\r\n" +
+		"Host: " + addr + "\r\n" +
+		"Upgrade: websocket\r\n" +
+		"Connection: Upgrade\r\n" +
+		"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+		"Sec-WebSocket-Version: 13\r\n" +
+		"Cookie: platform_session=ws-secret; app_sid=xyz; platform_csrf=ws-csrf\r\n" +
+		"X-CSRF-Token: ws-csrf\r\n\r\n"
+	if _, err := conn.Write([]byte(wsReq)); err != nil {
+		t.Fatalf("write ws upgrade: %v", err)
+	}
+	buf := make([]byte, 256)
+	n, _ := conn.Read(buf)
+	if !strings.Contains(string(buf[:n]), "101 Switching Protocols") {
+		t.Fatalf("expected 101 Switching Protocols, got %q", string(buf[:n]))
+	}
+	if strings.Contains(capturedCookie, "platform_session") || strings.Contains(capturedCookie, "platform_csrf") {
+		t.Fatalf("WebSocket proxy leaked platform cookie to upstream: %q", capturedCookie)
+	}
+	if !strings.Contains(capturedCookie, "app_sid=xyz") {
+		t.Fatalf("WebSocket proxy stripped non-platform cookie: %q", capturedCookie)
+	}
+	if capturedCSRF != "" {
+		t.Fatalf("WebSocket proxy leaked X-CSRF-Token: %q", capturedCSRF)
 	}
 }
 

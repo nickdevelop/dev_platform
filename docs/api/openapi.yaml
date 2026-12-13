@@ -3595,6 +3595,116 @@ paths:
           $ref: '#/components/responses/CSRFRejected'
         '500':
           $ref: '#/components/responses/InternalError'
+  /settings/engines/coder/plugins:
+    get:
+      summary: List coder engine plugins
+      description: Returns configured hook plugins for the built-in coder engine.
+      operationId: listCoderPlugins
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Plugin list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plugins]
+                properties:
+                  plugins:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CoderPlugin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      summary: Create coder engine plugin
+      description: Creates a hook plugin for the built-in coder engine.
+      operationId: createCoderPlugin
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CoderPlugin'
+      responses:
+        '201':
+          description: Created plugin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoderPlugin'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /settings/engines/coder/plugins/{pluginId}:
+    parameters:
+      - name: pluginId
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      summary: Update coder engine plugin
+      description: Updates an existing coder engine hook plugin.
+      operationId: updateCoderPlugin
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CoderPlugin'
+      responses:
+        '200':
+          description: Updated plugin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoderPlugin'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      summary: Delete coder engine plugin
+      description: Deletes a coder engine hook plugin.
+      operationId: deleteCoderPlugin
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '204':
+          description: Plugin deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /settings/agent-general:
     get:
       summary: Read global agent settings
@@ -3973,41 +4083,6 @@ paths:
               required: [minutes]
               properties:
                 minutes:
-                  type: integer
-      responses:
-        '200':
-          description: The updated backend.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Agent'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/CSRFRejected'
-  /agents/{backend}/max-turn-steps:
-    put:
-      summary: Set an agent max turn steps
-      description: >-
-        Sets the maximum tool-call steps per turn for a backend before failing the turn.
-        -1 means unlimited, 0 resets to default, > 0 specifies the steps.
-      operationId: setAgentMaxTurnSteps
-      security:
-        - cookieAuth: []
-      parameters:
-        - $ref: '#/components/parameters/AgentBackend'
-        - $ref: '#/components/parameters/CSRFToken'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [steps]
-              properties:
-                steps:
                   type: integer
       responses:
         '200':
@@ -8086,9 +8161,9 @@ components:
         idleTimeoutMinutes:
           type: integer
           description: Idle reclamation timeout in minutes.
-        maxTurnSteps:
-          type: integer
-          description: Configured max tool steps per turn (-1 is unlimited).
+        supportsIdleTimeout:
+          type: boolean
+          description: Whether the backend exposes an idle reclamation timeout control.
         defaultMaxTurnSteps:
           type: integer
           description: Backend descriptor's default step limit.
@@ -8927,5 +9002,47 @@ components:
           type: object
         core:
           type: object
+        updatedAt:
+          type: string
+    CoderPluginHookAction:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [prompt, script]
+        prompt:
+          type: string
+        toolNames:
+          type: array
+          items:
+            type: string
+        scriptLang:
+          type: string
+        scriptCode:
+          type: string
+    CoderPlugin:
+      type: object
+      required: [name, enabled]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        enabled:
+          type: boolean
+        beforeUserMessage:
+          $ref: '#/components/schemas/CoderPluginHookAction'
+        beforeToolCall:
+          $ref: '#/components/schemas/CoderPluginHookAction'
+        afterToolCall:
+          $ref: '#/components/schemas/CoderPluginHookAction'
+        beforeTurnEnd:
+          $ref: '#/components/schemas/CoderPluginHookAction'
+        beforeCompact:
+          $ref: '#/components/schemas/CoderPluginHookAction'
+        createdAt:
+          type: string
         updatedAt:
           type: string

@@ -104,10 +104,17 @@ export class LocalServiceManager {
       let portMatchHandler: ((data: Buffer | string) => void) | null = null
 
       const cleanupPortMatcher = () => {
-        if (childProcess && portMatchHandler) {
-          childProcess.stdout?.off('data', portMatchHandler)
-          childProcess.stderr?.off('data', portMatchHandler)
-          portMatchHandler = null
+        if (childProcess) {
+          if (portMatchHandler) {
+            childProcess.stdout?.off('data', portMatchHandler)
+            childProcess.stderr?.off('data', portMatchHandler)
+            portMatchHandler = null
+          }
+          // Keep draining stdout/stderr after port detection: removing the only
+          // 'data' listener puts Node streams back into paused mode, which stops
+          // reading the OS pipe and stalls the Go process once the buffer fills.
+          childProcess.stdout?.resume()
+          childProcess.stderr?.resume()
         }
         stdoutBuffer = ''
       }

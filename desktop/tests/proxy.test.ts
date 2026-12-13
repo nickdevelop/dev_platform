@@ -33,6 +33,20 @@ describe('DesktopProxy', () => {
         res.end(JSON.stringify({ status: 'ok', version: '2.0.0-remote' }))
         return
       }
+      if (req.url === '/mcp') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ jsonrpc: '2.0', result: { ok: true } }))
+        return
+      }
+      if (req.url === '/api/sse') {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        })
+        res.write(':keep-alive\n\n')
+        return
+      }
       if (req.url === '/api/echo' && req.method === 'POST') {
         let body = ''
         req.on('data', (c) => (body += c))
@@ -224,5 +238,40 @@ describe('DesktopProxy', () => {
     })
 
     assert.ok(statusLine.startsWith('HTTP/1.1 502'), `expected 502 response, got: ${statusLine}`)
+  })
+
+  it('forwards /mcp requests and closes cleanly even with active SSE streams', async () => {
+    const remote = store.saveConnection({
+      name: 'MCP 测试远程服',
+      type: 'remote',
+      url: `http://127.0.0.1:${mockRemotePort}`,
+    })
+    store.setActiveId(remote.id)
+
+    const dedicatedProxy = new DesktopProxy(store, serviceManager, tempWebDir)
+    const port = await dedicatedProxy.start(0)
+
+    const mcpRes = await new Promise<any>((resolve, reject) => {
+      http.get(`http://127.0.0.1:${port}/mcp`, (res) => {
+        assert.strictEqual(res.statusCode, 200)
+        let body = ''
+        res.on('data', (c) => (body += c))
+        res.on('end', () => resolve(JSON.parse(body)))
+      }).on('error', reject)
+    })
+    assert.strictEqual(mcpRes.result?.ok, true)
+
+    await new Promise<void>((resolve, reject) => {
+      const req = http.get(`http://127.0.0.1:${port}/api/sse`, (res) => {
+        assert.strictEqual(res.statusCode, 200)
+        res.once('data', () => resolve())
+      })
+      req.on('error', () => {})
+    })
+
+    const stopTimeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('proxy.stop() hung with active SSE stream')), 2000),
+    )
+    await Promise.race([dedicatedProxy.stop(), stopTimeout])
   })
 })

@@ -8,7 +8,7 @@
 // session's tab closes (AppShell retains only the open sessions), the same
 // release rule the open tabs follow.
 import { defineStore } from 'pinia'
-import type { FileTreeNode, GitCommitItem, GitStatusItem } from '../features/files/types'
+import type { FileTreeNode, GitCommitItem, GitStatusItem } from '../shared/types/files'
 
 export interface FileTreeSnapshot {
   activeTab: 'changes' | 'all'

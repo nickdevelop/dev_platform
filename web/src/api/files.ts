@@ -4,9 +4,9 @@
 
 import { get, mutate, type UploadProgressCallback } from './client'
 import { normalizeWorkspacePath } from '../shared/utils/workspacePath'
-import type { FileContentResponse, FileTreeNode, GitCommitItem, GitFileDiffResponse, GitStatusItem } from '../features/files/types'
+import type { FileContentResponse, FileTreeNode, GitCommitItem, GitFileDiffResponse, GitStatusItem } from '../shared/types/files'
 
-export type { GitCommitItem, GitFileDiffResponse, GitStatusItem } from '../features/files/types'
+export type { GitCommitItem, GitFileDiffResponse, GitStatusItem } from '../shared/types/files'
 
 interface FileTreeResponse {
   tree: FileTreeNode[]

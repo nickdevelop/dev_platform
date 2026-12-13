@@ -3,30 +3,26 @@ package mcp
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"gorm.io/gorm"
 
 	"devplatform/internal/app/database"
-	"devplatform/internal/app/secrets"
 	"devplatform/internal/core/agents"
 	coremcp "devplatform/internal/core/mcp"
 )
 
 const (
-	maxToolOutputRunes  = 32000
-	gatewayTokenRefID   = "mcp_gateway_bearer_token"
-	defaultGatewayProto = "http"
+	maxToolOutputRunes         = 32000
+	gatewayTokenRefID          = "mcp_gateway_bearer_token"
+	defaultGatewayProto        = "http"
+	defaultExternalRetryPeriod = 30 * time.Second
 )
 
 var (
@@ -40,6 +36,7 @@ type managedClient struct {
 	client    *coremcp.Client
 	status    string
 	lastError string
+	lastErrAt time.Time
 	tools     []coremcp.Tool
 }
 
@@ -61,6 +58,7 @@ type Service struct {
 	connMus  map[uint]*sync.Mutex
 	tokenMu       sync.Mutex
 	fallbackToken string
+	retryCooldown time.Duration
 }
 
 // Option customizes mcp.Service.
@@ -793,232 +791,20 @@ func (s *Service) UpdateToolConfig(ctx context.Context, serverSlug string, input
 	return s.externalDTO(ctx, extRow), nil
 }
 
-// GatewayProvider exposes the aggregated enabled tools as a coremcp.ToolProvider
-// for the external Streamable HTTP / stdio unified gateway.
-func (s *Service) GatewayProvider() coremcp.ToolProvider {
-	return &gatewayToolProvider{svc: s}
-}
-
-// GatewayHandler returns the Streamable HTTP handler secured by Bearer Token auth.
-func (s *Service) GatewayHandler() http.Handler {
-	srv := coremcp.NewServer(coremcp.ServerOptions{
-		Name:         GatewayServerName,
-		Version:      "1.0.0",
-		Instructions: "dev_platform unified MCP gateway exposing built-in memory and configured external MCP tools.",
-		Provider:     s.GatewayProvider(),
-	})
-	return srv.HTTPHandler(coremcp.HTTPOptions{
-		Source: "external_mcp",
-		Authorize: func(r *http.Request) bool {
-			cfg, err := s.repo.GetGatewaySettings()
-			if err != nil || !cfg.Enabled {
-				return false
-			}
-			authz := strings.TrimSpace(r.Header.Get("Authorization"))
-			const prefix = "Bearer "
-			if !strings.HasPrefix(authz, prefix) {
-				return false
-			}
-			presented := strings.TrimSpace(strings.TrimPrefix(authz, prefix))
-			expected, err := s.EnsureGatewayToken(r.Context())
-			if err != nil || expected == "" {
-				return false
-			}
-			return subtle.ConstantTimeCompare([]byte(presented), []byte(expected)) == 1
-		},
-	})
-}
-
-// ServeStdio runs the unified MCP gateway over stdio (for `platform mcp-stdio`).
-func (s *Service) ServeStdio(ctx context.Context, stdin io.Reader, stdout io.Writer) error {
-	srv := coremcp.NewServer(coremcp.ServerOptions{
-		Name:         GatewayServerName,
-		Version:      "1.0.0",
-		Instructions: "dev_platform unified MCP gateway (stdio).",
-		Provider:     s.GatewayProvider(),
-	})
-	return srv.ServeStdio(ctx, stdin, stdout, coremcp.ExecutionMeta{Source: "external_mcp_stdio"})
-}
-
-// ListAgentSyncStatuses returns MCP support and sync statuses for all cataloged backends.
-func (s *Service) ListAgentSyncStatuses(ctx context.Context) []AgentSyncItem {
-	if s.catalog == nil {
-		return []AgentSyncItem{}
-	}
-	expectedURL := s.GatewayURL()
-	descriptors := s.catalog.All()
-	items := make([]AgentSyncItem, 0, len(descriptors))
-	for _, desc := range descriptors {
-		item := AgentSyncItem{
-			Backend:     string(desc.ID),
-			Label:       desc.Label,
-			SupportsMCP: desc.SupportsMCP,
-			Status:      agents.MCPSyncStatus{Supported: desc.SupportsMCP},
-		}
-		if desc.SupportsMCP && desc.Embedded {
-			item.Status = agents.MCPSyncStatus{
-				Supported:   true,
-				Configured:  true,
-				Synced:      true,
-				AutoMounted: true,
-				ConfigPath:  "embedded (auto-mounted)",
-			}
-		} else if desc.SupportsMCP && s.registry != nil {
-			if adapter, ok := s.registry.Get(desc.ID); ok {
-				if syncer, ok := adapter.(agents.MCPConfigSyncer); ok {
-					if st, err := syncer.MCPConfigStatus(ctx, GatewayServerName, expectedURL); err == nil {
-						item.Status = st
-					} else {
-						item.Status.Error = err.Error()
-					}
-				} else if autoInj, ok := adapter.(agents.MCPAutoInjector); ok && autoInj.MCPAutoInjected() {
-					item.Status = agents.MCPSyncStatus{
-						Supported:   true,
-						Configured:  true,
-						Synced:      true,
-						AutoMounted: true,
-						ConfigPath:  "acp (session auto-injected)",
-						URL:         expectedURL,
-					}
-				}
-			}
-		}
-		items = append(items, item)
-	}
-	return items
-}
-
-// SyncAgent writes the unified MCP gateway config into the target backend's native config.
-func (s *Service) SyncAgent(ctx context.Context, backend agents.BackendID) (AgentSyncItem, error) {
-	if s.catalog == nil || s.registry == nil {
-		return AgentSyncItem{}, ErrUnsupported
-	}
-	desc, ok := s.catalog.Get(backend)
-	if !ok {
-		return AgentSyncItem{}, ErrUnsupported
-	}
-	adapter, found := s.registry.Get(backend)
-	if !found {
-		return AgentSyncItem{}, ErrUnsupported
-	}
-	syncer, ok := adapter.(agents.MCPConfigSyncer)
-	if !ok || !desc.SupportsMCP {
-		return AgentSyncItem{}, ErrUnsupported
-	}
-	token, err := s.EnsureGatewayToken(ctx)
-	if err != nil {
-		return AgentSyncItem{}, err
-	}
-	st, err := syncer.SyncMCPConfig(ctx, agents.MCPGatewayConfig{
-		ServerName:  GatewayServerName,
-		URL:         s.GatewayURL(),
-		BearerToken: token,
-	})
-	item := AgentSyncItem{
-		Backend:     string(desc.ID),
-		Label:       desc.Label,
-		SupportsMCP: desc.SupportsMCP,
-		Status:      st,
-	}
-	return item, err
-}
-
-// UnsyncAgent removes the platform's gateway entry from the target backend's config.
-func (s *Service) UnsyncAgent(ctx context.Context, backend agents.BackendID) (AgentSyncItem, error) {
-	if s.catalog == nil || s.registry == nil {
-		return AgentSyncItem{}, ErrUnsupported
-	}
-	desc, ok := s.catalog.Get(backend)
-	if !ok {
-		return AgentSyncItem{}, ErrUnsupported
-	}
-	adapter, found := s.registry.Get(backend)
-	if !found {
-		return AgentSyncItem{}, ErrUnsupported
-	}
-	syncer, ok := adapter.(agents.MCPConfigSyncer)
-	if !ok || !desc.SupportsMCP {
-		return AgentSyncItem{}, ErrUnsupported
-	}
-	st, err := syncer.RemoveMCPConfig(ctx, GatewayServerName)
-	return AgentSyncItem{
-		Backend:     string(desc.ID),
-		Label:       desc.Label,
-		SupportsMCP: desc.SupportsMCP,
-		Status:      st,
-	}, err
-}
-
-// SyncAllEnabledAgents synchronizes all backends that implement MCPConfigSyncer.
-func (s *Service) SyncAllEnabledAgents(ctx context.Context) ([]AgentSyncItem, error) {
-	if s.catalog == nil {
-		return nil, nil
-	}
-	var out []AgentSyncItem
-	var firstErr error
-	for _, desc := range s.catalog.All() {
-		if !desc.SupportsMCP {
-			continue
-		}
-		if s.registry != nil {
-			if adapter, ok := s.registry.Get(desc.ID); ok {
-				if _, ok := adapter.(agents.MCPConfigSyncer); !ok {
-					continue
-				}
-			}
-		}
-		item, err := s.SyncAgent(ctx, desc.ID)
-		if err != nil && firstErr == nil {
-			firstErr = err
-		}
-		out = append(out, item)
-	}
-	return out, firstErr
-}
-
 // --- Internal helpers ---
 
-type gatewayToolProvider struct {
-	svc *Service
-}
-
-func (g *gatewayToolProvider) ListTools(ctx context.Context) ([]coremcp.Tool, error) {
-	execTools := g.svc.ListExecutableTools(ctx, nil, true)
-	out := make([]coremcp.Tool, 0, len(execTools))
-	for _, t := range execTools {
-		ro := t.ReadOnly
-		schema := t.Parameters
-		if len(schema) == 0 {
-			schema = json.RawMessage(`{"type":"object"}`)
-		}
-		out = append(out, coremcp.Tool{
-			Name:        t.Name,
-			Description: t.Description,
-			InputSchema: schema,
-			Annotations: &coremcp.ToolAnnotations{
-				ReadOnlyHint: &ro,
-			},
-		})
-	}
-	return out, nil
-}
-
-func (g *gatewayToolProvider) CallTool(ctx context.Context, name string, args json.RawMessage, meta coremcp.ExecutionMeta) (coremcp.CallToolResult, error) {
-	txt, _, err := g.svc.ExecuteTool(ctx, name, string(args), meta)
-	if err != nil {
-		return coremcp.TextResult(err.Error(), true), nil
-	}
-	return coremcp.TextResult(txt, false), nil
-}
-
 func (s *Service) ensureExternalTools(ctx context.Context, row database.MCPServer) []coremcp.Tool {
+	cooldown := s.retryCooldown
+	if cooldown <= 0 {
+		cooldown = defaultExternalRetryPeriod
+	}
 	s.mu.RLock()
 	mc := s.clients[row.ID]
 	s.mu.RUnlock()
 	if mc != nil && mc.status == StatusConnected && len(mc.tools) > 0 {
 		return mc.tools
 	}
-	if mc != nil && mc.status == StatusError {
+	if mc != nil && mc.status == StatusError && !mc.lastErrAt.IsZero() && time.Since(mc.lastErrAt) < cooldown {
 		return nil
 	}
 	_, _, _, _ = s.ensureExternalClient(ctx, row)
@@ -1074,6 +860,7 @@ func (s *Service) ensureExternalClient(ctx context.Context, row database.MCPServ
 		s.clients[row.ID] = &managedClient{
 			status:    StatusError,
 			lastError: redactSecrets(err.Error(), envMap, headersMap),
+			lastErrAt: time.Now(),
 		}
 		s.mu.Unlock()
 		return nil, envMap, headersMap, err
@@ -1085,6 +872,7 @@ func (s *Service) ensureExternalClient(ctx context.Context, row database.MCPServ
 		s.clients[row.ID] = &managedClient{
 			status:    StatusError,
 			lastError: redactSecrets(listErr.Error(), envMap, headersMap),
+			lastErrAt: time.Now(),
 		}
 		s.mu.Unlock()
 		return nil, envMap, headersMap, listErr
@@ -1126,394 +914,4 @@ func (s *Service) disconnectServer(id uint) {
 	if mc != nil && mc.client != nil {
 		_ = mc.client.Close()
 	}
-}
-
-func (s *Service) externalDTO(ctx context.Context, row database.MCPServer) ServerDTO {
-	return s.externalDTOWithConfigs(ctx, row, s.loadServerToolConfigMap(row.Slug))
-}
-
-func (s *Service) builtinDTO(ctx context.Context, b BuiltinRegistration, serverCfgs map[string]database.MCPToolConfig) ServerDTO {
-	enabled := true
-	if b.IsEnabled != nil {
-		enabled = b.IsEnabled()
-	}
-	var tools []coremcp.Tool
-	if b.Provider != nil {
-		tools, _ = b.Provider.ListTools(ctx)
-	}
-	summaries := make([]ToolSummary, 0, len(tools))
-	enabledCount := 0
-	for _, t := range tools {
-		var tc *database.MCPToolConfig
-		if serverCfgs != nil {
-			if found, ok := serverCfgs[t.Name]; ok {
-				tc = &found
-			}
-		}
-		summary := toToolSummary(b.Slug, b.Name, KindBuiltin, t, tc)
-		if summary.Enabled {
-			enabledCount++
-		}
-		summaries = append(summaries, summary)
-	}
-	status := StatusDisabled
-	if enabled {
-		status = StatusConnected
-	}
-	return ServerDTO{
-		ID:               0,
-		Kind:             KindBuiltin,
-		Slug:             b.Slug,
-		Name:             b.Name,
-		Description:      b.Description,
-		Transport:        KindBuiltin,
-		Enabled:          enabled,
-		Status:           status,
-		Tools:            summaries,
-		ToolCount:        len(summaries),
-		EnabledToolCount: enabledCount,
-	}
-}
-
-func (s *Service) externalDTOWithConfigs(ctx context.Context, row database.MCPServer, serverCfgs map[string]database.MCPToolConfig) ServerDTO {
-	var args []string
-	if strings.TrimSpace(row.ArgsJSON) != "" {
-		_ = json.Unmarshal([]byte(row.ArgsJSON), &args)
-	}
-	envMap := s.repo.loadSecretMap(ctx, row.EnvSecretRef)
-	headersMap := s.repo.loadSecretMap(ctx, row.HeadersSecretRef)
-
-	s.mu.RLock()
-	mc := s.clients[row.ID]
-	s.mu.RUnlock()
-
-	status := StatusDisconnected
-	lastErr := ""
-	var summaries []ToolSummary
-	enabledCount := 0
-	if !row.Enabled {
-		status = StatusDisabled
-	} else if mc != nil {
-		status = mc.status
-		lastErr = mc.lastError
-		summaries = make([]ToolSummary, 0, len(mc.tools))
-		for _, t := range mc.tools {
-			var tc *database.MCPToolConfig
-			if serverCfgs != nil {
-				if found, ok := serverCfgs[t.Name]; ok {
-					tc = &found
-				}
-			}
-			summary := toToolSummary(row.Slug, row.Name, KindExternal, t, tc)
-			if summary.Enabled {
-				enabledCount++
-			}
-			summaries = append(summaries, summary)
-		}
-	}
-	if summaries == nil {
-		summaries = []ToolSummary{}
-	}
-
-	created := row.CreatedAt
-	updated := row.UpdatedAt
-	return ServerDTO{
-		ID:               row.ID,
-		Kind:             KindExternal,
-		Slug:             row.Slug,
-		Name:             row.Name,
-		Description:      row.Description,
-		Transport:        row.Transport,
-		Enabled:          row.Enabled,
-		Command:          row.Command,
-		Args:             args,
-		Cwd:              row.Cwd,
-		URL:              row.URL,
-		TimeoutSeconds:   row.TimeoutSeconds,
-		EnvKeys:          sortedMapKeys(envMap),
-		HeaderKeys:       sortedMapKeys(headersMap),
-		HasEnvSecrets:    len(envMap) > 0,
-		HasHeaderSecrets: len(headersMap) > 0,
-		Status:           status,
-		LastError:        lastErr,
-		Tools:            summaries,
-		ToolCount:        len(summaries),
-		EnabledToolCount: enabledCount,
-		CreatedAt:        &created,
-		UpdatedAt:        &updated,
-	}
-}
-
-func (s *Service) loadAllToolConfigMap() map[string]map[string]database.MCPToolConfig {
-	rows, err := s.repo.ListAllToolConfigs()
-	if err != nil || len(rows) == 0 {
-		return nil
-	}
-	out := make(map[string]map[string]database.MCPToolConfig)
-	for _, r := range rows {
-		if out[r.ServerSlug] == nil {
-			out[r.ServerSlug] = make(map[string]database.MCPToolConfig)
-		}
-		out[r.ServerSlug][r.RawName] = r
-	}
-	return out
-}
-
-func (s *Service) loadServerToolConfigMap(slug string) map[string]database.MCPToolConfig {
-	rows, err := s.repo.ListToolConfigsByServer(slug)
-	if err != nil || len(rows) == 0 {
-		return nil
-	}
-	out := make(map[string]database.MCPToolConfig, len(rows))
-	for _, r := range rows {
-		out[r.RawName] = r
-	}
-	return out
-}
-
-func (s *Service) checkToolAliasConflict(ctx context.Context, targetSlug, targetRawName, alias string) error {
-	servers, err := s.ListServers(ctx)
-	if err == nil {
-		for _, srv := range servers {
-			for _, t := range srv.Tools {
-				if srv.Slug == targetSlug && t.RawName == targetRawName {
-					continue
-				}
-				if t.Name == alias {
-					return fmt.Errorf("%w: %q is already used by %s/%s", ErrToolConflict, alias, srv.Slug, t.RawName)
-				}
-			}
-		}
-	}
-	rows, err := s.repo.ListAllToolConfigs()
-	if err == nil {
-		for _, r := range rows {
-			if r.ServerSlug == targetSlug && r.RawName == targetRawName {
-				continue
-			}
-			if strings.TrimSpace(r.Alias) == alias {
-				return fmt.Errorf("%w: %q is already assigned to %s/%s", ErrToolConflict, alias, r.ServerSlug, r.RawName)
-			}
-		}
-	}
-	return nil
-}
-
-func resolveExternalTargetByName(name string, cfgMap map[string]map[string]database.MCPToolConfig) (slug, rawName string, cfg *database.MCPToolConfig, matched bool) {
-	for srvSlug, tools := range cfgMap {
-		for rName, tc := range tools {
-			if strings.TrimSpace(tc.Alias) == name {
-				tcCopy := tc
-				return srvSlug, rName, &tcCopy, true
-			}
-		}
-	}
-	return "", "", nil, false
-}
-
-func effectiveToolPresentation(serverSlug, serverName, kind string, t coremcp.Tool, cfg *database.MCPToolConfig) (exposedName, effectiveDesc, rawDesc string, enabled bool) {
-	enabled = true
-	if cfg != nil {
-		enabled = cfg.Enabled
-	}
-
-	exposedName = t.Name
-	if kind == KindExternal {
-		exposedName = externalToolName(serverSlug, t.Name)
-	}
-	if cfg != nil && strings.TrimSpace(cfg.Alias) != "" {
-		exposedName = strings.TrimSpace(cfg.Alias)
-	}
-
-	rawDesc = t.Description
-	effectiveDesc = rawDesc
-	if kind == KindExternal {
-		effectiveDesc = fmt.Sprintf("[%s] %s", serverName, rawDesc)
-	}
-	if cfg != nil && strings.TrimSpace(cfg.Description) != "" {
-		effectiveDesc = strings.TrimSpace(cfg.Description)
-	}
-	return exposedName, effectiveDesc, rawDesc, enabled
-}
-
-func (s *Service) validateExternalInput(input ServerInput, existing *database.MCPServer) (database.MCPServer, map[string]string, map[string]string, error) {
-	slug := strings.ToLower(strings.TrimSpace(input.Slug))
-	if slug == "" && existing != nil {
-		slug = existing.Slug
-	}
-	if !slugPattern.MatchString(slug) {
-		return database.MCPServer{}, nil, nil, fmt.Errorf("%w: slug must match [a-z0-9][a-z0-9_-]*", ErrInvalidServer)
-	}
-	if reservedSlugs[slug] {
-		return database.MCPServer{}, nil, nil, fmt.Errorf("%w: slug %q is reserved", ErrInvalidServer, slug)
-	}
-	name := strings.TrimSpace(input.Name)
-	if name == "" {
-		return database.MCPServer{}, nil, nil, fmt.Errorf("%w: name is required", ErrInvalidServer)
-	}
-	transport := strings.ToLower(strings.TrimSpace(input.Transport))
-	if transport == "" {
-		if strings.TrimSpace(input.URL) != "" {
-			transport = coremcp.TransportHTTP
-		} else {
-			transport = coremcp.TransportStdio
-		}
-	}
-	if transport != coremcp.TransportStdio && transport != coremcp.TransportHTTP {
-		return database.MCPServer{}, nil, nil, fmt.Errorf("%w: unsupported transport %q", ErrInvalidServer, transport)
-	}
-
-	command := strings.TrimSpace(input.Command)
-	rawURL := strings.TrimSpace(input.URL)
-	if transport == coremcp.TransportStdio && command == "" {
-		return database.MCPServer{}, nil, nil, fmt.Errorf("%w: command is required for stdio server", ErrInvalidServer)
-	}
-	if transport == coremcp.TransportHTTP {
-		u, err := url.Parse(rawURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return database.MCPServer{}, nil, nil, fmt.Errorf("%w: valid http(s) url is required", ErrInvalidServer)
-		}
-	}
-
-	enabled := true
-	if input.Enabled != nil {
-		enabled = *input.Enabled
-	} else if existing != nil {
-		enabled = existing.Enabled
-	}
-	timeout := input.TimeoutSeconds
-	if timeout <= 0 {
-		timeout = 60
-	}
-	argsJSON, _ := json.Marshal(input.Args)
-
-	row := database.MCPServer{
-		Slug:           slug,
-		Name:           name,
-		Description:    strings.TrimSpace(input.Description),
-		Transport:      transport,
-		Enabled:        enabled,
-		Command:        command,
-		ArgsJSON:       string(argsJSON),
-		Cwd:            strings.TrimSpace(input.Cwd),
-		URL:            rawURL,
-		TimeoutSeconds: timeout,
-	}
-	if existing != nil {
-		row.ID = existing.ID
-		row.CreatedAt = existing.CreatedAt
-	}
-	return row, sanitizeStringMap(input.Env), sanitizeStringMap(input.Headers), nil
-}
-
-func buildSpec(row database.MCPServer, envMap, headersMap map[string]string) coremcp.ServerSpec {
-	var args []string
-	if strings.TrimSpace(row.ArgsJSON) != "" {
-		_ = json.Unmarshal([]byte(row.ArgsJSON), &args)
-	}
-	return coremcp.ServerSpec{
-		Name:           row.Name,
-		Transport:      row.Transport,
-		Command:        row.Command,
-		Args:           args,
-		Cwd:            row.Cwd,
-		Env:            envMap,
-		URL:            row.URL,
-		Headers:        headersMap,
-		TimeoutSeconds: row.TimeoutSeconds,
-	}
-}
-
-func toToolSummary(serverSlug, serverName, kind string, t coremcp.Tool, cfg *database.MCPToolConfig) ToolSummary {
-	ro := t.Annotations != nil && t.Annotations.ReadOnlyHint != nil && *t.Annotations.ReadOnlyHint
-	exposedName, effectiveDesc, rawDesc, enabled := effectiveToolPresentation(serverSlug, serverName, kind, t, cfg)
-	var alias, customDesc string
-	if cfg != nil {
-		alias = strings.TrimSpace(cfg.Alias)
-		customDesc = strings.TrimSpace(cfg.Description)
-	}
-	return ToolSummary{
-		Name:              exposedName,
-		RawName:           t.Name,
-		Alias:             alias,
-		Description:       effectiveDesc,
-		RawDescription:    rawDesc,
-		CustomDescription: customDesc,
-		InputSchema:       t.InputSchema,
-		ReadOnly:          ro,
-		Enabled:           enabled,
-		ServerSlug:        serverSlug,
-		Kind:              kind,
-	}
-}
-
-func externalToolName(slug, rawTool string) string {
-	return slug + "__" + sanitizeToolToken(rawTool)
-}
-
-func sanitizeToolToken(name string) string {
-	cleaned := toolNameCleaner.ReplaceAllString(strings.TrimSpace(name), "_")
-	cleaned = strings.Trim(cleaned, "_")
-	if cleaned == "" {
-		return "tool"
-	}
-	return cleaned
-}
-
-func sanitizeStringMap(in map[string]string) map[string]string {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		k = strings.TrimSpace(k)
-		if k == "" {
-			continue
-		}
-		out[k] = v
-	}
-	return out
-}
-
-func sortedMapKeys(m map[string]string) []string {
-	if len(m) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func maskToken(token string) string {
-	if len(token) <= 10 {
-		if token == "" {
-			return ""
-		}
-		return "****"
-	}
-	return token[:8] + "..." + token[len(token)-4:]
-}
-
-func redactSecrets(text string, maps ...map[string]string) string {
-	var vals []string
-	for _, m := range maps {
-		for _, v := range m {
-			if strings.TrimSpace(v) != "" {
-				vals = append(vals, v)
-			}
-		}
-	}
-	redacted := secrets.Redact(text, vals...)
-	return agents.RedactSecrets(redacted)
-}
-
-func truncateOutput(s string) string {
-	runes := []rune(s)
-	if len(runes) <= maxToolOutputRunes {
-		return s
-	}
-	return string(runes[:maxToolOutputRunes]) + "\n...(output truncated)"
 }

@@ -87,6 +87,14 @@ func WithDefaultMaxSteps(resolver func() int) Option {
 	}
 }
 
+// WithPlatformToolsGate injects a global predicate controlling whether
+// platform management tools may be enabled for assistants.
+func WithPlatformToolsGate(gate func() bool) Option {
+	return func(s *Service) {
+		s.platformToolsGate = gate
+	}
+}
+
 // ToolPolicy allows an external domain (such as the Bot engine) to customize
 // the tool set, step budget, default model, context values and system prompt
 // for specific chats without introducing a dependency from chat onto that domain.
@@ -158,6 +166,7 @@ type Service struct {
 	memoryHook          TurnMemoryHook
 	promptReader        PromptReader
 	defaultMaxSteps     func() int
+	platformToolsGate   func() bool
 	toolPolicyResolver  ToolPolicyResolver
 	promptPolishEnabled func() bool
 	manager             *runManager
@@ -1084,6 +1093,9 @@ func (s *Service) prepareGeneration(ctx context.Context, chatRef Chat, assistant
 			scope.EnableMCP = group.EnableMCP
 			scope.EnabledMCPServers = append([]string(nil), group.EnabledMCPServers...)
 		}
+	}
+	if s.platformToolsGate != nil && !s.platformToolsGate() {
+		scope.EnablePlatformTools = false
 	}
 
 	var (

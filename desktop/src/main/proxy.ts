@@ -119,6 +119,7 @@ export class DesktopProxy {
   }
 
   public async stop(): Promise<void> {
+    this.closeAllConnections()
     return new Promise((resolve) => {
       this.server.close(() => resolve())
     })
@@ -162,8 +163,13 @@ export class DesktopProxy {
     const parsedUrl = url.parse(reqUrl)
     const pathname = parsedUrl.pathname || '/'
 
-    // Pass through API and Service Proxy requests to the active backend
-    if (pathname.startsWith('/api') || pathname.startsWith('/proxy')) {
+    // Pass through API, Service Proxy, and MCP gateway requests to the active backend
+    if (
+      pathname.startsWith('/api') ||
+      pathname.startsWith('/proxy') ||
+      pathname === '/mcp' ||
+      pathname.startsWith('/mcp/')
+    ) {
       this.proxyHttpToBackend(req, res, pathname, parsedUrl.search || '')
       return
     }

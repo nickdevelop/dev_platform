@@ -52,27 +52,27 @@ import {
   openStreamIds,
   resubscribeSession,
   subscribeSession,
-} from '../features/chat/execution/SessionEventStream'
+} from '../shared/chat/SessionEventStream'
 import {
   subscribeSessionOnBus,
   unsubscribeSessionFromBus,
   closeBus,
-} from '../features/chat/execution/EventBusClient'
+} from '../shared/chat/EventBusClient'
 import {
   findOpenStreaming,
   keepSettledTurn,
   entryFromEvent,
   nextEntryID,
   sessionUsedModel,
-} from '../features/chat/state/sessionLog'
-import type { ChatEntry, StreamStatus } from '../features/chat/state/sessionLog'
+} from '../shared/chat/sessionLog'
+import type { ChatEntry, StreamStatus } from '../shared/chat/sessionLog'
 import {
   applyHistoryPageMetadata,
   applyReloadedHistoryState,
   resetSessionHistoryState,
 } from './sessionHistoryState'
 
-export type { ChatEntry, StreamStatus } from '../features/chat/state/sessionLog'
+export type { ChatEntry, StreamStatus } from '../shared/chat/sessionLog'
 
 // One-shot turn-end repair timers per session. Timed callbacks are module
 // state on purpose — they are ephemeral scheduling, not persisted store data.

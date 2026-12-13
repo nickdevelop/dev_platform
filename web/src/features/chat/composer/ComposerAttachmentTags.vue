@@ -1,17 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-export interface AttachedPromptTag {
-  id: number
-  name: string
-  type: 'role' | 'flow'
-  content: string
-}
-
-export interface AttachedSessionTag {
-  id: string
-  title: string
-}
+import type { AttachedPromptTag, AttachedSessionTag } from '../../../shared/types/composer'
+export type { AttachedPromptTag, AttachedSessionTag }
 
 const props = defineProps<{
   rolePrompt?: AttachedPromptTag | null

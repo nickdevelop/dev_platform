@@ -515,3 +515,63 @@ func TestListAgentSyncStatusesIncludesAutoInjected(t *testing.T) {
 		t.Fatalf("unexpected GatewayConfig: %+v", cfg)
 	}
 }
+
+func TestEnsureExternalToolsRetriesAfterCooldown(t *testing.T) {
+	db, err := database.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() {
+		sqlDB, _ := db.DB()
+		_ = sqlDB.Close()
+	})
+	if err := database.Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	var healthy atomic.Bool
+	remoteSrv := coremcp.NewServer(coremcp.ServerOptions{
+		Name:     "pg",
+		Provider: &fakeRemoteProvider{},
+	})
+	baseHandler := remoteSrv.HTTPHandler(coremcp.HTTPOptions{})
+	flakyHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !healthy.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		baseHandler.ServeHTTP(w, r)
+	}))
+	defer flakyHTTP.Close()
+
+	svc := NewService(db, nil)
+	svc.retryCooldown = 25 * time.Millisecond
+	defer svc.Close()
+
+	if _, err := svc.CreateServer(context.Background(), ServerInput{
+		Slug:      "flaky",
+		Name:      "Flaky",
+		Transport: coremcp.TransportHTTP,
+		URL:       flakyHTTP.URL,
+	}); err != nil {
+		t.Fatalf("CreateServer: %v", err)
+	}
+
+	// First call while upstream returns 503 puts client into StatusError.
+	toolsBefore := svc.ListExecutableTools(context.Background(), nil, true)
+	if len(toolsBefore) != 0 {
+		t.Fatalf("expected 0 tools while server is down, got %+v", toolsBefore)
+	}
+
+	// Upstream recovers, within cooldown -> still cached as empty; after cooldown -> reconnects automatically.
+	healthy.Store(true)
+	if got := svc.ListExecutableTools(context.Background(), nil, true); len(got) != 0 {
+		t.Fatalf("expected cooldown to suppress immediate reconnect, got %+v", got)
+	}
+	time.Sleep(40 * time.Millisecond)
+
+	toolsAfter := svc.ListExecutableTools(context.Background(), nil, true)
+	if len(toolsAfter) != 1 || toolsAfter[0].Name != "flaky__query" {
+		t.Fatalf("expected automatic reconnect after cooldown, got %+v", toolsAfter)
+	}
+}

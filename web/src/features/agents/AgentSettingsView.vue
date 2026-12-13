@@ -139,7 +139,8 @@ const idleTimeoutSaving = reactive<Record<string, boolean>>({})
 
 
 function supportsIdleTimeout(backend: string): boolean {
-  return backend === 'deepseek' || settings.agents.find((a) => a.backend === backend)?.idleTimeoutMinutes !== undefined
+  const agent = settings.agents.find((a) => a.backend === backend)
+  return agent?.supportsIdleTimeout === true || agent?.idleTimeoutMinutes !== undefined
 }
 
 function setIdleTimeoutPreset(backend: string, minutes: number) {
@@ -227,8 +228,7 @@ async function onHistoryModeChange(backend: string, mode: string) {
 
 function historyModeLabel(mode: string): string {
   if (mode === 'acp') return 'acp session/load（协议回放）'
-  if (mode === 'agy') return 'agy（本地 transcript.jsonl）'
-  return mode
+  return `${mode}（本地原生转写）`
 }
 
 function supportsModels(backend: string): boolean {

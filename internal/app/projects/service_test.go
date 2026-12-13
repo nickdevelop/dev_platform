@@ -420,6 +420,30 @@ func TestUnregisterCascadesPlatformRows(t *testing.T) {
 			t.Errorf("%T rows for unregistered project = %d, want 0", model, n)
 		}
 	}
+	var orphanMsgs int64
+	if err := db.Model(&database.AgentSessionMessage{}).Where("session_id = ?", "stopped-inst-s").Count(&orphanMsgs).Error; err != nil {
+		t.Fatalf("count orphan session messages: %v", err)
+	}
+	if orphanMsgs != 0 {
+		t.Errorf("orphan session messages = %d, want 0", orphanMsgs)
+	}
+	var orphanMemories int64
+	if err := db.Model(&database.Memory{}).Where("scope = ? AND project_id = ?", "project", project.ID).Count(&orphanMemories).Error; err != nil {
+		t.Fatalf("count orphan memories: %v", err)
+	}
+	if orphanMemories != 0 {
+		t.Errorf("orphan memories = %d, want 0", orphanMemories)
+	}
+	var keptMsgs int64
+	db.Model(&database.AgentSessionMessage{}).Where("session_id = ?", "other-inst-s").Count(&keptMsgs)
+	if keptMsgs != 1 {
+		t.Errorf("other project session messages = %d, want 1", keptMsgs)
+	}
+	var keptMemories int64
+	db.Model(&database.Memory{}).Where("scope = ? AND project_id = ?", "project", other.ID).Count(&keptMemories)
+	if keptMemories != 1 {
+		t.Errorf("other project memories = %d, want 1", keptMemories)
+	}
 	// Rows of other projects are untouched.
 	var instances int64
 	db.Model(&database.AgentInstance{}).Where("project_id = ?", other.ID).Count(&instances)
@@ -445,6 +469,8 @@ func seedProjectRows(t *testing.T, db *gorm.DB, projectID uint, instanceID strin
 	rows := []any{
 		&database.AgentInstance{ID: instanceID, ProjectID: projectID, Backend: "pi", Directory: "/x", Status: "stopped"},
 		&database.AgentSession{ID: instanceID + "-s", ProjectID: projectID, Backend: "pi", InstanceID: instanceID, NativeSessionID: instanceID + "-native", Status: "idle"},
+		&database.AgentSessionMessage{SessionID: instanceID + "-s", Seq: 1, EventType: "message", Role: "user", Payload: `{}`},
+		&database.Memory{Scope: "project", ProjectID: projectID, Title: "t", Content: "c"},
 	}
 	for _, row := range rows {
 		if err := db.Create(row).Error; err != nil {

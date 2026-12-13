@@ -12,7 +12,7 @@
 // </Snippet>
 // </CodeComment>
 
-import type { CodeCommentCard } from '../../features/files/types'
+import type { CodeCommentCard } from '../types/files'
 
 export interface ParsedCodeComment {
   path: string

@@ -105,4 +105,32 @@ describe('Frontend feature boundaries', () => {
 
     expect(cycles).toEqual([])
   })
+
+  it('forbids stores, shared, and api layers from importing features', () => {
+    const srcRoot = path.resolve(__dirname, '..')
+    const lowerLayers = ['stores', 'shared', 'api']
+    const importRegex = /^\s*(?:import|export)\b[^;'"]*?\sfrom\s+['"]([^'"]+)['"]/gm
+    const violations: string[] = []
+
+    for (const layer of lowerLayers) {
+      const layerDir = path.join(srcRoot, layer)
+      if (!fs.existsSync(layerDir)) continue
+      for (const file of walkFiles(layerDir)) {
+        const content = fs.readFileSync(file, 'utf8')
+        let match: RegExpExecArray | null
+        importRegex.lastIndex = 0
+        while ((match = importRegex.exec(content)) !== null) {
+          const spec = match[1]
+          if (!spec.startsWith('.')) continue
+          const resolved = path.resolve(path.dirname(file), spec)
+          const relToFeatures = path.relative(FEATURES_DIR, resolved)
+          if (!relToFeatures.startsWith('..') && !path.isAbsolute(relToFeatures)) {
+            violations.push(`${path.relative(srcRoot, file)} -> ${spec}`)
+          }
+        }
+      }
+    }
+
+    expect(violations).toEqual([])
+  })
 })

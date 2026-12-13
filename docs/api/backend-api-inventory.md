@@ -236,8 +236,16 @@ end note
 | 65 | PUT | `/agents/{backend}/mode` | 设置传输模式 | 会话+CSRF | 200 |
 | 66 | PUT | `/agents/{backend}/permission-mode` | 设置工具权限模式 | 会话+CSRF | 200 |
 | 67 | PUT | `/agents/{backend}/idle-timeout` | 设置空闲断开时长 | 会话+CSRF | 200 |
-| 68 | PUT | `/agents/{backend}/max-turn-steps` | 设置单轮最大工具调用步数 | 会话+CSRF | 200 |
-| 69 | POST | `/agents/{backend}/detect` | 探测可执行文件 | 会话+CSRF | 200 |
+| 68 | POST | `/agents/{backend}/detect` | 探测可执行文件 | 会话+CSRF | 200 |
+| 69 | GET | `/settings/engines` | 读取平台四引擎全局配置 | 会话 | 200 |
+| 70 | PUT | `/settings/engines/steward` | 更新助手引擎配置（含平台工具开关与最大步数） | 会话+CSRF | 200 |
+| 71 | PUT | `/settings/engines/coder` | 更新会话引擎配置（含最大工具步数） | 会话+CSRF | 200 |
+| 72 | PUT | `/settings/engines/orchestrator` | 更新协同引擎配置（含最大编排步数） | 会话+CSRF | 200 |
+| 73 | PUT | `/settings/engines/core` | 更新内核引擎配置（超时与重试预算） | 会话+CSRF | 200 |
+| 74 | GET | `/settings/engines/coder/plugins` | 列出内置会话引擎生命周期插件 | 会话 | 200 |
+| 75 | POST | `/settings/engines/coder/plugins` | 新建内置会话引擎生命周期插件 | 会话+CSRF | 201 |
+| 76 | PUT | `/settings/engines/coder/plugins/{pluginId}` | 更新内置会话引擎生命周期插件 | 会话+CSRF | 200 |
+| 77 | DELETE | `/settings/engines/coder/plugins/{pluginId}` | 删除内置会话引擎生命周期插件 | 会话+CSRF | 204 |
 
 ### 4.7 任务（8）
 

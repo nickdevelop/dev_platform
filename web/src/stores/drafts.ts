@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
 import type { BackendId, ImageAttachment } from '../api/sessions'
 import type { ScheduleType, TaskType } from '../api/tasks'
-import type { CodeCommentCard } from '../features/files/types'
-import type { AttachedPromptTag, AttachedSessionTag } from '../features/chat/composer/ComposerAttachmentTags.vue'
+import type { CodeCommentCard } from '../shared/types/files'
+import type { AttachedPromptTag, AttachedSessionTag } from '../shared/types/composer'
 
 export interface NewSessionDraft {
   projectId: number | null

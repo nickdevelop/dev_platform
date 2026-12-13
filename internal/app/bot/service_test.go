@@ -613,3 +613,37 @@ func TestAgentModeChannelAutoApproveRoleInjectionAndNewSession(t *testing.T) {
 		t.Fatalf("expected first real message after bare 'new' to inject <Role>, got %+v", sessCtrl.sentTexts)
 	}
 }
+
+func TestSpawnWatchReplacementDoesNotDeleteNewerWatchHandle(t *testing.T) {
+	svc, _, _, _ := setupBotTestEnv(t)
+
+	watch := database.BotSessionWatch{
+		ChannelID: 42,
+		SessionID: "sess-race",
+		ProjectID: 1,
+	}
+	svc.spawnWatch(watch)
+	svc.mu.Lock()
+	first, ok1 := svc.watchCancels["42:sess-race"]
+	svc.mu.Unlock()
+	if !ok1 {
+		t.Fatal("expected first watch handle registered")
+	}
+
+	svc.spawnWatch(watch)
+	svc.mu.Lock()
+	second, ok2 := svc.watchCancels["42:sess-race"]
+	svc.mu.Unlock()
+	if !ok2 || second.gen <= first.gen {
+		t.Fatalf("expected second watch generation > %d, got %+v", first.gen, second)
+	}
+
+	// Allow first goroutine to unwind and ensure it did not delete second's handle.
+	time.Sleep(50 * time.Millisecond)
+	svc.mu.Lock()
+	cur, stillThere := svc.watchCancels["42:sess-race"]
+	svc.mu.Unlock()
+	if !stillThere || cur.gen != second.gen {
+		t.Fatalf("expected newer watch handle (gen %d) to remain intact, got stillThere=%v cur=%+v", second.gen, stillThere, cur)
+	}
+}

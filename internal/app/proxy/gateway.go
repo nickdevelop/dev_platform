@@ -109,6 +109,32 @@ func serveDirectory(c *gin.Context, p ServiceProxy) {
 	fs.ServeHTTP(c.Writer, c.Request)
 }
 
+// stripPlatformHeaders removes platform authentication cookies and CSRF headers
+// before forwarding to local proxied services so same-origin demo targets
+// cannot read platform session credentials, while preserving any non-platform cookies.
+func stripPlatformHeaders(h http.Header) {
+	if h == nil {
+		return
+	}
+	h.Del("X-CSRF-Token")
+	rawCookies := h.Values("Cookie")
+	if len(rawCookies) == 0 {
+		return
+	}
+	parsedReq := http.Request{Header: http.Header{"Cookie": rawCookies}}
+	var kept []string
+	for _, c := range parsedReq.Cookies() {
+		if c.Name == "platform_session" || c.Name == "platform_csrf" {
+			continue
+		}
+		kept = append(kept, c.String())
+	}
+	h.Del("Cookie")
+	if len(kept) > 0 {
+		h.Set("Cookie", strings.Join(kept, "; "))
+	}
+}
+
 func servePort(c *gin.Context, p ServiceProxy, subpath string) {
 	// If the request is a WebSocket upgrade, handle it with raw TCP hijacking
 	if isWebSocketRequest(c.Request) {
@@ -133,6 +159,7 @@ func servePort(c *gin.Context, p ServiceProxy, subpath string) {
 		originalDirector(req)
 		req.URL.Path = subpath
 		req.Host = targetURL.Host
+		stripPlatformHeaders(req.Header)
 
 		// Set forwarding headers
 		req.Header.Set("X-Forwarded-Prefix", prefix)
@@ -185,6 +212,7 @@ func handleWebSocketProxy(c *gin.Context, p ServiceProxy, subpath string) {
 
 	c.Request.URL.Path = subpath
 	c.Request.Host = backendAddr
+	stripPlatformHeaders(c.Request.Header)
 	c.Request.Header.Set("X-Forwarded-Prefix", "/proxy/"+p.Alias)
 
 	if err := c.Request.Write(backendConn); err != nil {

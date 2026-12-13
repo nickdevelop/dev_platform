@@ -159,6 +159,12 @@ function registerIpcHandlers() {
       } catch (e: any) {
         console.error('[Main] Failed to start local service on switch:', e.message)
       }
+    } else {
+      try {
+        await serviceManager.stop()
+      } catch (e: any) {
+        console.error('[Main] Failed to stop local service on switch:', e.message)
+      }
     }
 
     const status = getDesktopStatus()

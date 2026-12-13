@@ -173,13 +173,19 @@ type instanceSessionLister interface {
 	ListByInstance(instanceID string) ([]database.AgentSession, error)
 }
 
+type projectionWatch struct {
+	gen    uint64
+	cancel context.CancelFunc
+}
+
 // TurnProjection subscribes to instance event streams in memory and projects
 // high-SNR turn progress, in-flight message buffers, and turn-level file change sets.
 type TurnProjection struct {
 	service *Service
 
 	mu         sync.Mutex
-	watching   map[string]context.CancelFunc // instanceID -> cancel
+	watchSeq   uint64
+	watching   map[string]projectionWatch // instanceID -> watch handle
 	sessions   map[string]*sessionProjectionState
 	nativeKeys map[string]string // instanceID|nativeSessionID -> platform sessionID
 }
@@ -187,7 +193,7 @@ type TurnProjection struct {
 func newTurnProjection(svc *Service) *TurnProjection {
 	return &TurnProjection{
 		service:    svc,
-		watching:   make(map[string]context.CancelFunc),
+		watching:   make(map[string]projectionWatch),
 		sessions:   make(map[string]*sessionProjectionState),
 		nativeKeys: make(map[string]string),
 	}
@@ -266,19 +272,23 @@ func (p *TurnProjection) Ensure(instanceID string) {
 		p.mu.Unlock()
 		return
 	}
+	p.watchSeq++
+	gen := p.watchSeq
 	ctx, cancel := context.WithCancel(context.Background())
-	p.watching[instanceID] = cancel
+	p.watching[instanceID] = projectionWatch{gen: gen, cancel: cancel}
 	p.mu.Unlock()
 
 	eventsCh, err := p.service.instances.Subscribe(ctx, instanceID)
 	if err != nil {
 		cancel()
 		p.mu.Lock()
-		delete(p.watching, instanceID)
+		if cur, ok := p.watching[instanceID]; ok && cur.gen == gen {
+			delete(p.watching, instanceID)
+		}
 		p.mu.Unlock()
 		return
 	}
-	go p.consume(ctx, instanceID, eventsCh)
+	go p.consume(ctx, instanceID, gen, eventsCh)
 }
 
 // Close cancels all instance projection subscriptions.
@@ -288,10 +298,10 @@ func (p *TurnProjection) Close() {
 	}
 	p.mu.Lock()
 	cancels := make([]context.CancelFunc, 0, len(p.watching))
-	for _, cancel := range p.watching {
-		cancels = append(cancels, cancel)
+	for _, w := range p.watching {
+		cancels = append(cancels, w.cancel)
 	}
-	p.watching = make(map[string]context.CancelFunc)
+	p.watching = make(map[string]projectionWatch)
 	p.mu.Unlock()
 
 	for _, cancel := range cancels {
@@ -299,10 +309,12 @@ func (p *TurnProjection) Close() {
 	}
 }
 
-func (p *TurnProjection) consume(ctx context.Context, instanceID string, ch <-chan agents.NormalizedEvent) {
+func (p *TurnProjection) consume(ctx context.Context, instanceID string, gen uint64, ch <-chan agents.NormalizedEvent) {
 	defer func() {
 		p.mu.Lock()
-		delete(p.watching, instanceID)
+		if cur, ok := p.watching[instanceID]; ok && cur.gen == gen {
+			delete(p.watching, instanceID)
+		}
 		p.mu.Unlock()
 	}()
 

@@ -77,6 +77,11 @@ type inboundWork struct {
 // Service manages external IM message channels, QR login flows, single-channel
 // inbound routing (bound to either an AI Assistant or an embedded Agent session),
 // and asynchronous session completion watches.
+type watchEntry struct {
+	gen    uint64
+	cancel context.CancelFunc
+}
+
 type Service struct {
 	repo                Repository
 	registry            *channels.Registry
@@ -98,7 +103,8 @@ type Service struct {
 	runtimes     map[uint]*channelRuntime
 	qrLogins     map[uint]context.CancelFunc
 	qrStates     map[uint]QRLoginState
-	watchCancels map[string]context.CancelFunc
+	watchSeq     uint64
+	watchCancels map[string]watchEntry
 }
 
 // NewService constructs a Channel Bot Service. The defaultAgentBackend is injected
@@ -130,7 +136,7 @@ func NewService(
 		runtimes:            make(map[uint]*channelRuntime),
 		qrLogins:            make(map[uint]context.CancelFunc),
 		qrStates:            make(map[uint]QRLoginState),
-		watchCancels:        make(map[string]context.CancelFunc),
+		watchCancels:        make(map[string]watchEntry),
 	}
 }
 
@@ -180,8 +186,8 @@ func (s *Service) Close(ctx context.Context) {
 		for _, cancelQR := range s.qrLogins {
 			cancelQR()
 		}
-		for _, cancelWatch := range s.watchCancels {
-			cancelWatch()
+		for _, w := range s.watchCancels {
+			w.cancel()
 		}
 		s.mu.Unlock()
 

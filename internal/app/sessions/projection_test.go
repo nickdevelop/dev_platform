@@ -359,3 +359,59 @@ func TestTurnProjectionEmptyChangesSerializeAsArray(t *testing.T) {
 		t.Fatalf("activity JSON must not serialize files as null: %s", string(rawAct))
 	}
 }
+
+func TestTurnProjectionCloseAndReEnsurePreservesNewWatcher(t *testing.T) {
+	env := newTestEnv(t)
+	sess := createNativeSession(t, env, "native-proj-close")
+
+	env.svc.projection.Ensure(sess.InstanceID)
+	env.svc.projection.Close()
+	env.svc.projection.Ensure(sess.InstanceID)
+
+	time.Sleep(50 * time.Millisecond)
+
+	env.svc.projection.mu.Lock()
+	_, watching := env.svc.projection.watching[sess.InstanceID]
+	env.svc.projection.mu.Unlock()
+	if !watching {
+		t.Fatal("expected re-ensured watcher to remain registered after prior goroutine exited")
+	}
+}
+
+func TestDeleteIndexByNativeCleansProjectionAndHistoryRecorder(t *testing.T) {
+	env := newTestEnv(t)
+	sess := createNativeSession(t, env, "native-purge-1")
+
+	env.svc.projection.RegisterSession(sessionMeta{
+		sessionID:       sess.ID,
+		projectID:       env.projectID,
+		instanceID:      sess.InstanceID,
+		backend:         sess.Backend,
+		nativeSessionID: sess.NativeSessionID,
+	})
+	env.svc.historyRecorder.getOrCreate(sessionMeta{
+		sessionID:       sess.ID,
+		projectID:       env.projectID,
+		backend:         sess.Backend,
+		instanceID:      sess.InstanceID,
+		nativeSessionID: sess.NativeSessionID,
+	})
+
+	if err := env.svc.DeleteIndexByNative(sess.Backend, []string{sess.NativeSessionID}); err != nil {
+		t.Fatalf("DeleteIndexByNative: %v", err)
+	}
+
+	env.svc.projection.mu.Lock()
+	_, projExists := env.svc.projection.sessions[sess.ID]
+	env.svc.projection.mu.Unlock()
+	if projExists {
+		t.Fatal("expected projection state to be removed by DeleteIndexByNative")
+	}
+
+	env.svc.historyRecorder.mu.Lock()
+	_, recExists := env.svc.historyRecorder.sessions[sess.ID]
+	env.svc.historyRecorder.mu.Unlock()
+	if recExists {
+		t.Fatal("expected historyRecorder state to be removed by DeleteIndexByNative")
+	}
+}

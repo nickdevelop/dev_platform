@@ -514,3 +514,35 @@ func TestManagerGCTimerNotifiesChannelHandlersOnDisconnect(t *testing.T) {
 		t.Fatalf("expected empty subscriptions after GC, got %+v", subs)
 	}
 }
+
+func TestManagerGCCollectsOrphanSubscriptionWithoutSSEStream(t *testing.T) {
+	mgr := NewManager()
+	mgr.gcTTL = 30 * time.Millisecond
+
+	handler := &recordingHandler{done: make(chan string, 4)}
+	mgr.RegisterHandler(ChannelSessions, handler)
+
+	busID := "orphan-sub-bus"
+	if _, err := mgr.Subscribe(context.Background(), busID, SubscribeRequest{
+		Channel:  ChannelSessions,
+		TargetID: "sess-orphan-1",
+	}); err != nil {
+		t.Fatalf("Subscribe failed: %v", err)
+	}
+
+	select {
+	case got := <-handler.done:
+		if got != "orphan-sub-bus:sessions:sess-orphan-1" {
+			t.Fatalf("unexpected OnUnsubscribe arg: %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for orphan bus GC OnUnsubscribe callback")
+	}
+
+	mgr.mu.RLock()
+	_, exists := mgr.buses[busID]
+	mgr.mu.RUnlock()
+	if exists {
+		t.Fatal("orphan bus should be removed from manager after gcTTL")
+	}
+}

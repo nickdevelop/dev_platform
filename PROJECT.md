@@ -25,11 +25,11 @@
 | **后端语言** | Go 1.24.0 | 静态类型、跨平台编译（Linux / Windows / macOS） |
 | **HTTP 与网关** | Gin v1.11.0 | RESTful 路由编排、全局统一 SSE（Server-Sent Events）事件网关（`/api/events/bus/:uuid`），配合前端 SharedWorker 共享工作线程实现全浏览器跨标签页单长连接多路复用，根除浏览器并发长连接耗尽问题 |
 | **实时通信** | Gorilla WebSocket v1.5.3 | 终端 PTY 双向字符流转发（带严密 RFC 6455 同源 Origin 校验） |
-| **数据持久化** | GORM v1.25.7 + SQLite (`glebarez/sqlite`) | 纯 Go 实现的嵌入式数据库（无需 CGO），自建迁移版本链（当前 v43，含 Agent 模型快照表、快捷助手固定分组、服务代理映射表 `service_proxies`、助手平台管理与最大工具步数配置、多 Agent 协同流程流转表、内置 Agent 会话转写表 `agent_builtin_sessions` / `agent_builtin_messages`、`prompts` 增加 `type` 字段区分角色类与流程类、全局专家角色管理表 `agent_roles`、`chat_groups` / `chats` 增加 `prompt_id` 实现对话与角色对提示词管理的统一引用机制、`agent_models` 增加 `name_customized` 标记、v38 Git 工作树体系 `project_worktrees`、v40 团队中心 `groups` / `group_members` / `group_tasks`、v42 外部渠道体系 `bot_channels` / `bot_channel_contexts` / `bot_session_watches`，以及 **v43 单渠道双模与 BOT 隔离体系**：为 `chats` 增加 `source` / `bot_channel_id`（实现 `source='bot'` 与快捷助手历史物理隔离）、为 `agent_sessions` 增加 `source` / `bot_channel_id` / `permission_mode`（支撑内置 Agent 渠道会话自动放行）、为 `bot_channels` 增加 `target_mode` / `worktree_id` / `agent_model` / `active_session_id` / `typing_indicator` / `max_reply_length`） |
+| **数据持久化** | GORM v1.25.7 + SQLite (`glebarez/sqlite`) | 纯 Go 实现的嵌入式数据库（无需 CGO），自建迁移版本链（当前 **v48**，含 `prompts` / `agent_roles` / `chat_groups` / `agent_models` / `service_proxies`、内置 Agent 转写表 `agent_builtin_sessions` / `agent_builtin_messages`、v38 Git 工作树体系 `project_worktrees`、v40 团队中心 `groups` / `group_members` / `group_tasks`、v42–v44 外部渠道与 `kind='collab'` 回填、`bot_channels` / `agent_sessions.source` 物理隔离、v45 向量模型与维度、v46–v47 `memories` / `mcp_servers` / `mcp_tool_configs`，以及 **v48 统一全后端会话历史持久化表 `agent_session_messages`**） |
 | **Agent 协议栈** | `github.com/coder/acp-go-sdk` v0.20.0 | 标准 ACP（Agent Client Protocol）Go SDK，为 `internal/providers/acp` 提供 JSON-RPC 2.0 双向通信、通知屏障、取消语义与完整强类型协议模型 |
 | **系统与进程** | `creack/pty`、`golang.org/x/sys`、`crypto` | 跨平台子进程生命周期管理、Linux/Unix POSIX PTY 与 Windows 原生 ConPTY（Pseudo Console API）分配、安全密码哈希与 SSH 客户端 |
 | **调度引擎** | `robfig/cron/v3` | 支持标准 5/6/7 段 Cron 表达式（秒、分、时、日、月、周、年）及单次定时调度 |
-| **前端工程** | Vue 3.5 (SFC, `<script setup>`), Vite 8.3, TypeScript 5.9, Tailwind CSS 3.4, PostCSS 8.5, **Element Plus 2.14 + @element-plus/icons-vue + unplugin-vue-components** | 单页面应用（SPA），组合式 API，原子化样式与全局扁平微圆角规范。**UI 基座已迁至 Element Plus**：模板里的 `<el-*>` 由解析器按需引入 JS，样式采**单文件全量** `element-plus/dist/index.css`（函数式 API 不在模板解析器射程内），层叠顺序固定 `element-plus → style.css → theme/element-tokens.css`；全部库级 token 映射与密度桥接集中在 `web/src/theme/element-tokens.css`；新增/编辑表单统一走共享外壳 `web/src/shared/components/EntityFormDialog.vue`（分区骨架类在 `web/src/shared/styles/entity-editor.css`），列表页主体为 v3 三段式（Type 01：通栏白底 `.page-header` + L0 灰底 `.page-list-body` 托 L1 白卡 `.surface-card--flush`，内为 `.list-band-toolbar` 固定顶 / `el-table` 铺满中间 / `.list-band-footer`（L2 浅灰衬底）固定底；v2 过渡别名 `.list-page-* / .list-panel-* / .settings-*` 与 `shared/styles/settings-page.css` 已随 v3 全量换装删除），工具条统一走 `web/src/shared/components/ListToolbar.vue`（左全局动作按钮 / 右搜索表单 + 搜索 + 重置，表单内控件间距 4px、枚举筛选框 120px / 关键词框 150px、控件统一 default 28px；枚举分类值走 `entity-chip` + 与皮肤无关的 `--cat-hue-1…6` 分类色轴，状态值才用语义 `type`），列表空行统一走 `web/src/shared/components/ListEmptyState.vue`（loading 行形骨架 / filtered / empty 三态），页头与骨架节奏类在 `web/src/shared/styles/list-page.css`（含 `.status-dot-sm--warning/-danger/-muted` 语义档位），弹窗由 `App.vue` 的 `el-config-provider` 全局垂直居中、宽度固化 480/640/720 三档（辅助动作入 `#head-extra`，底栏仅取消/保存；只读/工具型弹窗走裸 `el-dialog` 单「关闭」且 `.el-dialog__body` 为**唯一**滚动容器，内部禁止叠加 `display: flex` + `max-height`，否则带 `overflow: hidden` 的 flex 子卡自动最小尺寸会解析为 `0` 而被压缩、`overflow` 静默裁掉后续行且父容器不产生滚动条）；工作区右侧文件面板（`WorkspaceDockPanel` + `WorkspaceFileTreePanel` + `FileSidebar`）已对齐 v3：`WorkbenchTabStrip` 与两处面板头部统一 `36px` 4px 栅格、Tab 圆角走 `var(--radius)`、外部/跨工作区/Diff 标记走 `el-tag` 单一 chip 档位、未保存脏点走 `.status-dot-sm--warning`、空态走 `ListEmptyState`、`FileSidebar` 已清零 `dark:` 工具类与 `text-slate-* / text-sky-* / text-amber-*` 彩虹色相并改走语义 token；全站一致性由 v3 五条铁律约束（100% 铺满 + 24px 左基准线 + L0/L1/L2 三层表面不反转，铁律见 `docs/architecture/frontend-ui-system.md` §1.3）；规范见 `docs/architecture/frontend-ui-system.md`，`web/src/tests/ui-element-boundary.spec.ts` 负责把库内部选择器挡在业务组件之外并锁定 `Ui*` 退役棘轮（当前基线 **78**） |
+| **前端工程** | Vue 3.5 (SFC, `<script setup>`), Vite 8.3, TypeScript 5.9, Tailwind CSS 3.4, PostCSS 8.5, **Element Plus 2.14 + @element-plus/icons-vue + unplugin-vue-components** | 单页面应用（SPA），组合式 API，原子化样式与全局扁平微圆角规范。**UI 基座已迁至 Element Plus**：模板里的 `<el-*>` 由解析器按需引入 JS，样式采**单文件全量** `element-plus/dist/index.css`（函数式 API 不在模板解析器射程内），层叠顺序固定 `element-plus → style.css → theme/element-tokens.css`；全部库级 token 映射与密度桥接集中在 `web/src/theme/element-tokens.css`；新增/编辑表单统一走共享外壳 `web/src/shared/components/EntityFormDialog.vue`（分区骨架类在 `web/src/shared/styles/entity-editor.css`），列表页主体为 v3 三段式（Type 01：通栏白底 `.page-header` + L0 灰底 `.page-list-body` 托 L1 白卡 `.surface-card--flush`，内为 `.list-band-toolbar` 固定顶 / `el-table` 铺满中间 / `.list-band-footer`（L2 浅灰衬底）固定底；v2 过渡别名 `.list-page-* / .list-panel-* / .settings-*` 与 `shared/styles/settings-page.css` 已随 v3 全量换装删除），工具条统一走 `web/src/shared/components/ListToolbar.vue`（左全局动作按钮 / 右搜索表单 + 搜索 + 重置，表单内控件间距 4px、枚举筛选框 120px / 关键词框 150px、控件统一 default 28px；枚举分类值走 `entity-chip` + 与皮肤无关的 `--cat-hue-1…6` 分类色轴，状态值才用语义 `type`），列表空行统一走 `web/src/shared/components/ListEmptyState.vue`（loading 行形骨架 / filtered / empty 三态），页头与骨架节奏类在 `web/src/shared/styles/list-page.css`（含 `.status-dot-sm--warning/-danger/-muted` 语义档位），弹窗由 `App.vue` 的 `el-config-provider` 全局垂直居中、宽度固化 480/640/720 三档（辅助动作入 `#head-extra`，底栏仅取消/保存；只读/工具型弹窗走裸 `el-dialog` 单「关闭」且 `.el-dialog__body` 为**唯一**滚动容器，内部禁止叠加 `display: flex` + `max-height`，否则带 `overflow: hidden` 的 flex 子卡自动最小尺寸会解析为 `0` 而被压缩、`overflow` 静默裁掉后续行且父容器不产生滚动条）；工作区右侧文件面板（`WorkspaceDockPanel` + `WorkspaceFileTreePanel` + `FileSidebar`）已对齐 v3：`WorkbenchTabStrip` 与两处面板头部统一 `36px` 4px 栅格、Tab 圆角走 `var(--radius)`、外部/跨工作区/Diff 标记走 `el-tag` 单一 chip 档位、未保存脏点走 `.status-dot-sm--warning`、空态走 `ListEmptyState`、`FileSidebar` 已清零 `dark:` 工具类与 `text-slate-* / text-sky-* / text-amber-*` 彩虹色相并改走语义 token；全站一致性由 v3 五条铁律约束（100% 铺满 + 24px 左基准线 + L0/L1/L2 三层表面不反转，铁律见 `docs/architecture/frontend-ui-system.md` §1.3）；规范见 `docs/architecture/frontend-ui-system.md`，`web/src/tests/ui-element-boundary.spec.ts` 负责把库内部选择器挡在业务组件之外并锁定 `Ui*` 退役棘轮（当前基线 **0**） |
 | **前端状态与路由** | Pinia 4.0, Vue Router 5.4 | 领域驱动的 Store 分层，支持草稿跨会话暂存 |
 | **前端展现渲染** | xterm.js 5.3, Monaco Editor 0.58, Marked 18.1, DOMPurify 3.4, `@plantuml/core` | 终端仿真、文件查看/编辑与 Diff 对比（`CodeView` / `DiffViewer`）、安全 Markdown 流式渲染、PlantUML 在线绘图 |
 | **桌面客户端外壳** | Electron v34, TypeScript, Node.js 原生 HTTP/WebSocket 透明代理, `electron-builder` | 原生跨平台桌面封装（Linux/Windows/macOS，禁用/移除默认原生菜单栏）、Sidecar 本地子进程纳管、双模网络同构代理与凭据加密安全存储 |
@@ -98,7 +98,7 @@
 | **`agentdata/`** | 内置 Agent 转写数据域服务。承载"声明拥有自身会话数据"（Descriptor `OwnsSessionData`）的后端在平台数据库中的会话转写：adapter 侧经组合根注入的 `TranscriptStore` 契约读写，设置中心侧提供会话数据管理（分页列表 / 单条删除 / 批量清空，路由 `GET/DELETE /api/settings/agent-data/sessions...`）。删除时联动清理会话工作台索引行（组合根绑定 `sessions.Service.DeleteIndexByNative`），运行中的轮次拒绝删除（409 `session_busy`）；本包不出现任何后端 ID 字面量，服务的目标后端由组合根绑定。 | `store.go`（GORM 转写表读写与生命周期管理）、`handlers.go`（管理 REST API） | 只依赖 `database` 与 `core/agents`；purger 与 activity gate 为组合根注入的函数钩子，保持包的完全后端中立。 |
 | **`roles/`** | 全局专家角色管理。将多 Agent 协同流程中的角色抽取为平台一等实体，统一人设名称、职责描述、执行引擎（Backend）、分配模型（Model）与标识色彩；统一关联并动态同步提示词库中的角色类提示词，供多 Agent 协同流程与对话助手按需选用与复用。 | `model.go`（角色模型与 DTO）、`service.go`（角色 CRUD 与提示词动态同步）、`repository.go`（持久化存储与平滑兼容转换）、`handlers.go`（REST API 路由） | 依赖 `core/agents` 契约与 `prompts.Service` 接口，与具体后端实现解耦。 |
 | **`database/`** | 平台数据持久化基础设施。GORM 数据库连接池初始化、版本化自动迁移（当前 **v48** 迁移链：v35 含 `prompts` 表、`agent_roles`、`chat_groups`、`agent_models`、`service_proxies` 与协同核心表；v36 新增内置 Agent 平台持久化转写表 `agent_builtin_sessions` / `agent_builtin_messages`；v37 为 `agent_models` 增加 `name_customized` 并回填旧自动名称；v38 新增 `project_worktrees` 工作树表，并为 `agent_instances` / `agent_sessions` 增加 `worktree_id`；v39–v41 引入并在笔记下线后 drop `notes` 表；v40 新增 `groups`、`group_members`、`group_tasks` 表及 `flow_runs.group_id/worktree_id`；v42 新增 `bot_channels`、`bot_channel_contexts` 与 `bot_session_watches`；v43 扩展 BOT 来源与渠道绑定列；v44 (`agent_session_kind_and_collab_backfill`) 为 `agent_sessions` 增加 `kind` 字段（默认 `'agent'`）并将历史 `backend='group-flow'` 记录回填迁移为 `kind='collab', backend=''`；v45 (`add_model_type_and_dimensions`) 为 `model_defs` 增加 `model_type`（默认回填 `'llm'`）与 `dimensions` 列；v46 (`create_memories_and_mcp_tables`) 新增 `memories` 与 `mcp_servers` 表，并为 `chat_groups` / `bot_channels` 增加 `enable_mcp` 与 `enabled_mcp_servers` 列；v47 (`create_mcp_tool_configs_table`) 新增 `mcp_tool_configs` 表用于持久化内置与外部 MCP 工具级启停、别称与描述覆盖；**v48 (`create_agent_session_messages_table`) 新增 `agent_session_messages` 表用于统一持久化全后端会话历史事件**）。迁移历史模型与当前活动模型（`models.go`）严格解耦，废弃表结构内聚为 `migrations.go` 私有影子类型。连接池设置纯 Go SQLite 驱动 `MaxOpenConns(1)`，结合 WAL 模式、5 秒 `busy_timeout` 与 `:memory:` 内存库测试兼容性，配合 `setStatus` 状态未变跳过落库策略避免读接口触发无效写锁。 | `database.go`（SQLite 连接与连接池配置）、`migrations.go`（版本演化迁移逻辑与私有迁移模型） | 单一 SQLite 数据库；纯 Go 驱动无需系统 SQLite 动态库。 |
-| **`mcp/`** | **平台统一 MCP 管理与聚合网关引擎**。统一纳管外部 MCP 服务（`stdio` 本地进程与 `http` Streamable HTTP）及平台内置 MCP 能力（如 `memory` 记忆服务，按 `KindBuiltin="internal"` 标识）；负责连接池监控、单服务按 ID 加锁防并发重复派生（`connectLockFor`）与重连、`env`/`headers` 凭据交由 `secrets.Store` 加密落盘；支持单工具级启停、工具别称与自定义描述覆盖（`mcp_tool_configs` 表，对内/对外统一使用生效别称与描述并路由回原始工具名），以及工具 `inputSchema` 定义查看；按 `<slug>__<tool>`（或自定义别称）暴露统一可执行工具给内置 Agent / AI 助手 / BOT；并通过 `/mcp`（Streamable HTTP + Bearer Token 鉴权，独立挂载于 `NewHTTPHandler` 以绕开浏览器 Cookie/CSRF）与子命令 `platform mcp-stdio`（启动时若未显式指定 `--listen`，由组合根通过 `atomic.Value` 动态读取实际 `net.Listen` 端口推导网关地址，完整兼容 `--listen :0` 临时端口）对外暴露统一聚合 MCP 服务；当 `autoSyncAgents` 开启或配置变更时，协同 `agents.MCPConfigSyncer` 自动写入本机支持静态配置同步的编码 Agent（如 `pi`），而基于 ACP 底座的后端（`opencode-v2` / `agy`）则通过 `MCPAutoInjector` 在会话级动态注入网关。 | `service.go`（服务聚合、连接池、工具覆盖与网关调度）、`repository.go`（`mcp_servers` 与 `mcp_tool_configs` 持久化）、`handlers.go`（`/api/mcp/*` 管理接口与 `GatewayHandler`）、`types.go` | 仅依赖 `core/mcp`、`core/agents`、`settings`、`secrets` 与 `database`，严禁包含后端字面量或直接导入 `providers`。 |
+| **`mcp/`** | **平台统一 MCP 管理与聚合网关引擎**。统一纳管外部 MCP 服务（`stdio` 本地进程与 `http` Streamable HTTP）及平台内置 MCP 能力（如 `memory` 记忆服务，按 `KindBuiltin="internal"` 标识）；负责连接池监控、单服务按 ID 加锁防并发重复派生（`connectLockFor`）与重连、`env`/`headers` 凭据交由 `secrets.Store` 加密落盘；支持单工具级启停、工具别称与自定义描述覆盖（`mcp_tool_configs` 表，对内/对外统一使用生效别称与描述并路由回原始工具名），以及工具 `inputSchema` 定义查看；按 `<slug>__<tool>`（或自定义别称）暴露统一可执行工具给内置 Agent / AI 助手 / BOT；并通过 `/mcp`（Streamable HTTP + Bearer Token 鉴权，独立挂载于 `NewHTTPHandler` 以绕开浏览器 Cookie/CSRF）与子命令 `platform mcp-stdio`（启动时若未显式指定 `--listen`，由组合根通过 `atomic.Value` 动态读取实际 `net.Listen` 端口推导网关地址，完整兼容 `--listen :0` 临时端口）对外暴露统一聚合 MCP 服务；当 `autoSyncAgents` 开启或配置变更时，协同 `agents.MCPConfigSyncer` 自动写入本机支持静态配置同步的编码 Agent（如 `pi`），而基于 ACP 底座的后端（`opencode-v2` / `agy`）则通过 `MCPAutoInjector` 在会话级动态注入网关。 | | `service.go`（服务聚合、连接池、工具覆盖与外部服务冷却重连）、`gateway.go`（MCP 统一网关 HTTP / Stdio 传输与 Provider 适配）、`sync.go`（编码 Agent 同步治理）、`helpers.go`（DTO 组装、别称校验与纯工具函数）、`repository.go`（`mcp_servers` 与 `mcp_tool_configs` 持久化）、`handlers.go`（`/api/mcp/*` 管理接口）、`types.go` | 仅依赖 `core/mcp`、`core/agents`、`settings`、`secrets` 与 `database`，严禁包含后端字面量或直接导入 `providers`。 |
 | **`memory/`** | **轻量级智能体长期记忆域服务与内置 MCP Provider**。提供 `global`（全局）与 `project`（项目隔离）双作用域记忆 CRUD、`agents.RedactSecrets` 入库前密钥脱敏；支持基于纯 Go SQLite `BLOB` 浮点向量 + 内存余弦相似度与中英文/CJK 分词关键词的混合检索引擎（当未配置 `embeddingModelId` 或请求失败时平滑降级为关键词 + 重要度排序，零 C 库依赖以保持 `CGO_ENABLED=0` 跨平台构建）；提供 `RecallForPrompt`（按策略配置自动拼装 `<recalled_memories>` 上下文注入）、有界后台异步提炼 Worker（`ExtractCh` 缓冲队列，每轮对话后抽取偏好/决策/经验并去重落库）以及实现 `coremcp.ToolProvider` 的内置 MCP 工具集（`memory_search` / `memory_get` / `memory_save` / `memory_update` / `memory_delete`）。 | `service.go`（CRUD、混合检索、自动召回与异步提炼 Worker）、`embedding.go`（Embedding API 调用、BLOB 编解码与余弦相似度）、`mcp_provider.go`（5 个内置 MCP 工具适配器）、`repository.go`（`memories` 持久化）、`handlers.go`（`/api/memories*` 与 `/api/settings/memory`） | 依赖 `core/mcp`、`core/agents`、`modelconfig`、`settings` 与 `database`，由组合根注册进 `mcp` 与记忆钩子。 |
 | **`runtime/`** | 单实例互斥控制。通过工作目录文件锁（lockfile）防止多个服务端进程并发冲突打开同一个 SQLite 数据库。 | `single_instance.go`（跨平台文件排他锁实现） | 组合根启动时最先获取，退出时最后释放。 |
 | **`paths/`** | 跨平台路径解析与安全性校验。规范化路径表示，防范 `../` 目录穿越攻击，检验项目工作区授权边界。 | `paths.go`（安全路径判定与绝对路径规范化） | 被 `projects`、`instances` 等模块作为安全基座调用。 |
@@ -141,7 +141,7 @@
 web/src/
   ├── api/             ── 网络传输层（client.ts 统管 CSRF，子文件映射后端 RESTful API）
   ├── stores/          ── 全局领域状态（agents, projects, settings, auth, models, chats, quickAssistant, drafts, viewport, fileTreeState, ...）
-  ├── shared/          ── Provider 中性通用控件与工具（Markdown、PlantUML、Color、Format；根层文本设施 `highlight.ts` 代码高亮切片与 `textHighlight.ts` 纯文本命中高亮（`escapeHtml` 先转义 + `highlightMatch` 后插 `<span>`，类名由调用方传入））
+  ├── shared/          ── Provider 中性通用控件、领域状态基座与工具（Markdown、PlantUML、Color、Format；`shared/chat/` 沉淀纯逻辑与流式传输原语 `SessionEventStream` / `EventBusClient` / `useChatStream` / `chatEntries` / `sessionLog`，`shared/types/` 沉淀跨层类型契约；根层文本设施 `highlight.ts` 代码高亮切片与 `textHighlight.ts` 纯文本命中高亮（`escapeHtml` 先转义 + `highlightMatch` 后插 `<span>`，类名由调用方传入））
   │     ├── events/    ── 统一事件总线前端设施（event-bus.worker.ts 跨标签页单连接 SharedWorker：连接 error/CLOSED 后 3s 自愈重拨且状态保持 `reconnecting`（触发主线程 reconnectListeners 的带序号重订重放）、busId 所有权仲裁（首个 tab 建立 bus，后续 tab 经 init 回复采纳胜者 busId 并持久化，杜绝多 tab 各持 sessionStorage busId 互踩单连接）；UnifiedEventBusClient.ts 主线程单例与 fallback 本地 EventSource（CLOSED 同样自愈重拨）；event-types.ts 全线事件类型单一来源清单（worker 与 fallback 共享，含 `lifecycle/unknown/ready`，防漂移））
   │     ├── composables/ ── Provider 中性通用设施（useDraggablePosition.ts 浮动拖拽定位与持久化；useActivityPane.ts 会话工作区活动面板激活状态与布局控制；useSearchableOptions.ts `el-select` 的可搜索下拉选项状态（一个下拉一份查询串，自定义 `filter-method` 同时接管「主标题 + 次级说明 + chip」的过滤与命中高亮，高亮类固定 `entity-option-hit`；由 `SearchableSelect.vue` 内部调用，业务侧不再直接接 `filter-method`））
   │     ├── components/── Provider 中性业务通用控件（ModelSelect.vue 平台统一模型选择器；SearchableSelect.vue 可搜索下拉（包 `el-select`：主标题 + 次级说明两行选项、输入即过滤（次级说明参与匹配）+ 命中高亮 + 分类 chip + 收起态触发器同排显示次级说明，props 只有 `modelValue` / `options` / `placeholder` / `noDataText` / `monoLabel`（标识符在主标题上时等宽）/ `monoSub`（标识符在次级说明上时等宽）/ `labelOnly`（收起态只回显主标题，浮层仍两行），其余属性透传给 `el-select`，单选专用）；McpServerChecklist.vue（统一 MCP 启用开关与多选清单，供 AI 助手与消息渠道编辑弹窗复用）；ServerDirectoryPicker.vue 服务器目录选择器；CronBuilder.vue 可视化 Cron 生成器；RunningIndicator.vue 呼吸态标识；BackendTag.vue；BackendIcon.vue（支持 `kind === 'collab'` 协同徽标，无后端字面量）；BackendDiagnostics.vue；PlantumlViewer.vue；`diagrams/`：{PlantumlBlock,MermaidBlock}.vue 图表渲染块；`quick-search/`：QuickFileSearchDialog.vue + quickSearchExt.ts + quickSearchHighlight.ts；`flow/`：{FlowMessageItem,FlowRoleBadge}.vue 协同消息气泡与角色徽标）
@@ -150,7 +150,7 @@ web/src/
   │     └── ui/        ── 历史中性 UI 原语（增量迁移至 Element Plus，已清退零引用组件）：
   │           ├── components/── 业务无关共享复合组件（`EntityFormDialog`、`ListToolbar`、`ListEmptyState`、`SearchableSelect`、`CronBuilder`、`CodeMirrorEditor` 等；原 `shared/ui/` 的 `Ui*` 原语已全部迁往 Element Plus 并清零删除）
   │           └── index.ts   ── 统一入口导出
-  ├── features/        ── 业务领域垂直拆分目录（各 feature 规范化导出接口，`tests/feature-boundaries.spec.ts` 守卫 DAG，严禁非 AppShell 跨 Feature 越界耦合与循环依赖）：
+  ├── features/        ── 业务领域垂直拆分目录（各 feature 规范化导出接口，`tests/feature-boundaries.spec.ts` 同时守卫 feature DAG 与严禁 `stores`/`shared`/`api` 反向导入 `features`）：
   │     ├── chat/      ── Agent 工作台（核心）
   │     │     ├── composer/      ── 输入框外壳组件（ChatComposerFrame.vue：外壳/弹性文本域/发送分裂菜单，四处界面共用）与高度状态机（useComposerAutosize.ts）、模型选择器、图片附件槽、斜杠命令调度器（slashActionDispatcher.ts）与多源补全（ProviderSlashSource 按会话持久化缓存真实命令并在缓存为空时按需向后端请求）、通用附件上传调度器（useAttachmentUploader.ts）与键盘快捷键控制器（useComposerKeyboard.ts）
   │     │     ├── execution/     ── SessionEventStream.ts 事件流消费与状态维护；EventBusClient.ts 会话↔统一总线装配（带序号重订触发 `ReplaySince`/resync 重放）；会话 store 的 applyTurn 在轮次结束时若仍有未收到 final 的流式条目，延迟触发 repairDanglingEntries 按 history final 快照回填（在线丢帧自愈）
@@ -173,7 +173,7 @@ web/src/
   │     ├── terminal/  ── Web 终端悬浮窗工作区（ProjectTerminalModal.vue 全局悬浮弹窗支持多窗口、多 Tab 拖拽缩放与多服务器连接、XtermView.vue xterm.js 核心终端画布交互、ServerDialog.vue 服务器配置弹窗）
   │     ├── tasks/     ── 计划任务管理、执行面板、任务专属对话弹窗（TasksView.vue，空态走 Type 05 `.focused-stage` + `.focused-card--wide` + `.option-card-grid` 三列特性卡）、任务侧边栏（TasksSidebar.vue，Zone A/B 走 `el-button` / `el-input` / `el-select`，状态与类型徽章走 `el-tag` 状态轨）、新建面板（TaskCreatePanel.vue，聚焦单 Agent 自动化任务，Type 04 的 880px `.form-measure` 表单）、任务详情（TaskDetailView.vue，通栏 `.page-header` + `.meta-grid-4` 四栏元数据 + KPI 分隔条 + `.surface-card--flush` 内 `el-table` 执行历史，状态一律 `el-tag`，无 `dark:` / `amber-*` / `slate-*` 硬色），`flow/` 仅保留兼容组件（`FlowMessageItem.vue`、`FlowRoleBadge.vue` 已下沉至 `shared/components/flow/`；独立 `TaskTypeFlow` / `/tasks/:id/roles` 等流程任务接口已退役）
   │     ├── prompts/   ── 提示词管理核心组件（PromptManageDialog.vue 支持角色类与流程类单选区分、promptBlock.ts 角色/流程标签构造与解析；会话首条提示词与消息渲染共用该协议）
-  │     └── files/     ── 文件查看器（FileViewer.vue，支持普通查看与 Diff 双模式；CodeView.vue 基于 monaco-editor 统一承载只读查看、默认可编辑（无编辑态开关，Ctrl+S 保存、Alt+Z 切换换行）、主题与字号自适应、原生 Ctrl+F/Ctrl+G、右上角只读/未保存 chip 及选区划词批注；monaco/ 子目录封装 Vite Worker 与主题适配）、文件树与侧边栏（FileSidebar.vue / FileTree.vue，样式全面适配系统主题变量，非 Git 项目在工作区变更模式下保留顶部项目路径展示，树行不带任何行内按钮，节点操作全部收敛到右键菜单（shared/components/ContextMenu.vue：目录=展开或折叠/上传到此目录/复制相对与绝对路径/删除目录，文件=打开/下载/复制相对与绝对路径/删除文件），支持大文件上传【1 GiB 请求上限与流式写入】、实时上传进度条【UiProgress】与滚动文件清单、下载与删除二次确认防误删）、变更展示组件（ChangeGroupList.vue / ChangeTree.vue，支持按文件夹分组（默认）与树形层级展示切换，支持暂存/取消暂存/放弃修改悬浮操作）、本地分支选择器（BranchSelector.vue，支持分支切换与快速新建）、Git 提交操作栏（GitCommitBar.vue，支持 Ctrl+Enter 快捷提交与自动暂存闭环）、Git 提交详情栏（GitCommitDetailBar.vue，展示完整 hash 与格式化日期）、Diff 预览器（DiffViewer.vue，基于 Monaco DiffEditor 与后端 originalContent/modifiedContent 高亮对比，关闭易混淆字符高亮 `unicodeHighlight.ambiguousCharacters: false`，工具栏支持上下差异行导航与一键校验存在性后切换至编辑模式）、Markdown/PlantUML/Mermaid/图片 Artifact 预览（MarkdownArtifactView.vue 预览集成 Mermaid 与 PlantUML 图表渲染和代码高亮、PlantumlArtifactView.vue 为 `.puml` 等源文件的图表预览，默认出图、预览/源码切换）、HTML 源码高亮与“🌐 预览”独立弹窗沙箱预览（HtmlArtifactView.vue、HtmlPreviewModal.vue）
+  │     └── files/     ── 文件查看器（FileViewer.vue，支持普通查看与 Diff 双模式；CodeView.vue 基于 monaco-editor 统一承载只读查看、默认可编辑（无编辑态开关，Ctrl+S 保存、Alt+Z 切换换行）、主题与字号自适应、原生 Ctrl+F/Ctrl+G、右上角只读/未保存 chip 及选区划词批注；monaco/ 子目录封装 Vite Worker 与主题适配）、文件树与侧边栏（FileSidebar.vue / FileTree.vue，样式全面适配系统主题变量，非 Git 项目在工作区变更模式下保留顶部项目路径展示，树行不带任何行内按钮，节点操作全部收敛到右键菜单（shared/components/ContextMenu.vue：目录=展开或折叠/上传到此目录/复制相对与绝对路径/删除目录，文件=打开/下载/复制相对与绝对路径/删除文件），支持大文件上传【1 GiB 请求上限与流式写入】、实时上传进度条【`el-progress`】与滚动文件清单、下载与删除二次确认防误删）、变更展示组件（ChangeGroupList.vue / ChangeTree.vue，支持按文件夹分组（默认）与树形层级展示切换，支持暂存/取消暂存/放弃修改悬浮操作）、本地分支选择器（BranchSelector.vue，支持分支切换与快速新建）、Git 提交操作栏（GitCommitBar.vue，支持 Ctrl+Enter 快捷提交与自动暂存闭环）、Git 提交详情栏（GitCommitDetailBar.vue，展示完整 hash 与格式化日期）、Diff 预览器（DiffViewer.vue，基于 Monaco DiffEditor 与后端 originalContent/modifiedContent 高亮对比，关闭易混淆字符高亮 `unicodeHighlight.ambiguousCharacters: false`，工具栏支持上下差异行导航与一键校验存在性后切换至编辑模式）、Markdown/PlantUML/Mermaid/图片 Artifact 预览（MarkdownArtifactView.vue 预览集成 Mermaid 与 PlantUML 图表渲染和代码高亮、PlantumlArtifactView.vue 为 `.puml` 等源文件的图表预览，默认出图、预览/源码切换）、HTML 源码高亮与“🌐 预览”独立弹窗沙箱预览（HtmlArtifactView.vue、HtmlPreviewModal.vue）
   └── router.ts        ── 路由映射与鉴权守卫（SPA 路由入口）
 ```
 
@@ -193,7 +193,7 @@ web/src/
        - **选中与激活法则（The Move）**：所有列表项激活态严格收敛为**左侧边缘 2px accent 科技蓝实线标尺（`border-l-2 border-l-[var(--color-accent,#4a8ad6)]`）** 与阶梯底色（`var(--surface-muted)`），全平台第二栏彻底清除静止投影（`box-shadow`）与毛玻璃模糊。
        - **色彩预算**：彩色严格控制在 3% 以内，任务与终端状态仅在运行/阻断错误时显色，已完成与常规状态保持中性阶梯底色。
    - **折叠/展开交互按钮**：全平台统一采用紧凑方圆角微按钮（`var(--radius, 4px)`），展开与收起按钮双向镜像对称，消除突兀的长胶囊贴边条与文字大块按钮。
-   - **会话工作台解耦与右侧工作区布局联动**：彻底物理移除已废弃的会话右侧细导航栏组件（`ChatSideRail.vue`）及其孤儿状态，将原先 2600+ 行的巨石组件 `SessionChatPanel.vue` 按职责解耦拆分，抽离出独立的 `SessionHeader.vue`（承载头部状态与信息），右侧工作区全面统一收敛为 `WorkspaceDockPanel.vue`（已删除冗余 `WorkspacePreviewPane.vue`）；在页面顶层会话 Tab 栏（SessionTabs）最右侧增设极简纯图标的布局控制按钮（`SidebarRight` 图标），统一控制右侧工作区面板的展开与收起；工作区面板内部采用统一的 Tab 架构排布，文件树直接作为常驻 Tab（`tab-filetree`）展示，与打开的文件预览 Tab 平行并列切换，彻底消灭左右两列分割对代码阅读区的挤压；在文件树中点击文件时新增/激活对应文件 Tab，关闭所有文件预览时自动切回文件树 Tab；外层总宽度（`previewWidth`）锁定并支持平滑拖拽调整，外框对主对话区的占用宽度分毫不变，彻底消除主对话区文字与代码块的任何跳变和晃动；操作按钮全面纯图标化，去除冗余文字描述，留出最大的代码审阅空间；支持 `hideSideRail` 精简模式，用于任务会话查看弹窗等内嵌场景。
+   - **会话工作台解耦与右侧工作区布局联动**：彻底物理移除已废弃的会话右侧细导航栏组件（`ChatSideRail.vue`）及其孤儿状态，将原先 2600+ 行的巨石组件 `SessionChatPanel.vue` 按职责解耦拆分，抽离出独立的 `SessionHeader.vue`（承载头部状态与信息），右侧工作区采用 `WorkspaceDockPanel.vue`（已删除冗余 `WorkspacePreviewPane.vue`）+ 独立文件树面板 `WorkspaceFileTreePanel.vue`（默认隐藏，`Ctrl+\` / `Cmd+\` 切换显隐）共置于 `.workbench-right-dock` 内；在页面顶层会话 Tab 栏（SessionTabs）最右侧增设布局控制按钮，统一控制右侧工作区与文件树面板的展开与收起；`WorkspaceDockPanel` 内部采用统一的 Tab 架构排布，工作区文件树独立置于右侧 `WorkspaceFileTreePanel` 内，与文件预览区平行拖拽调宽而不互踩阅读区，关闭或隐藏文件树面板时其区域自动由文件预览区扩充；操作按钮全面纯图标化，去除冗余文字描述，留出最大的代码审阅空间；支持 `hideSideRail` 精简模式，用于任务会话查看弹窗等内嵌场景。
    - **终端操作体验增强**：在线终端（XtermView）原生集成“划选即复制”（Selection Copy）与“右键粘贴”（Contextmenu Paste），提升终端操作流体验。
 3. **Data Terminal 极客终端视觉风格与 Token 规范**：
    - 全局遵循 **Data Terminal** 终端工程风格（基于 `design-taste-frontend` 开发者工具标准）：
@@ -207,7 +207,7 @@ web/src/
    - 状态标识不得混用语义：设置中心 Agent 标签（`AgentSettings.vue`）标题后的状态圆点表示**平台启用状态**（绿=已启用、灰=未启用，取 `agent.enabled`），可执行文件检测结果只在卡片内部以徽标呈现（`agent.available` → 已检测到/未检测到）；共享侧栏卡片 `.sidebar-card-row-bottom` 默认 `align-items: center`，任何把它改成纵向堆叠的变体必须显式声明 `align-items: stretch; justify-content: flex-start; text-align: left` 并让元信息行 `width: 100%`，否则摘要与项目/时间会被水平居中。
    - **禁止在生产代码中调用浏览器原生 `window.confirm` / `window.alert` / `window.prompt`**；确认统一使用 `ElMessageBox.confirm`，操作结果/错误提示统一使用单次 `ElMessage`（持久环境前提提示使用 `el-alert`），并由 `web/src/tests/native-dialog-guard.spec.ts` 扫描源码阻断回归。
    - 破坏性/危险操作一律采用 Danger 红色警示按钮。
-   - 异常状态与重试引导统一使用 `UiAlert`。
+   - 异常状态与重试引导统一使用 `el-alert`。
 ```
 
 ---
@@ -222,7 +222,7 @@ web/src/
 | **`desktop/src/main/icon.ts`** | 桌面端图标路径调度器。提供自适应环境感知（兼容未打包开发调试态、纯 Node.js 测试态及 asar 生产打包态），安全解析窗口与任务栏应用图标路径。 |
 | **`desktop/src/main/shortcuts.ts`** | 桌面端窗口快捷键调度器。通过 `webContents` 的 `before-input-event` 在输入事件下发前置阶段精确捕获快捷键，在移除应用菜单栏后稳定支持 `Ctrl+R` / `Cmd+R`（普通重载）、`Ctrl+Shift+R` / `Cmd+Shift+R`（忽略缓存强制重载）、`F5` 刷新及 `Ctrl+Shift+I` / `Cmd+Shift+I`（切换 Electron 开发人员工具）。 |
 | **`desktop/src/main/service-manager.ts`** | 本地 Go 服务端（Sidecar）生命周期调度器。在本地模式下派生 `bin/platform` 子进程，监听回环地址随机端口（`-listen 127.0.0.1:0`），自动从日志中探测绑定端口并做 `/api/health` 可达性校验（端口识别后立即解绑标准输出/标准错误流监听并清空缓冲区，防止日志无限膨胀阻塞主进程事件循环）；应用关闭时发送 SIGTERM 优雅退出，并在 5 秒超时后兜底回收，彻底消除孤儿进程。 |
-| **`desktop/src/main/proxy.ts`** | 本地透明反向代理（Desktop Local Proxy）。主进程在 `127.0.0.1:DESKTOP_PORT` 启动轻量高性能代理，前端无论连接本地还是远程后端均访问该同源端口；代理负责 HTTP/SSE 请求透明转发（TLS 证书默认严格校验证书链，仅当连接配置显式开启 `allowInsecureTls` 时才允许自签名 HTTPS；客户端提前断开时同步销毁上游请求连接）、静态文件严格限制在根目录解析与 SPA 路由直接响应，并在 WebSocket 握手时自动重写 Host 与 Origin，保证终端 `checkSameOrigin` 与 CSRF 双提交校验 100% 同构兼容。 |
+| **`desktop/src/main/proxy.ts`** | 本地透明反向代理（Desktop Local Proxy）。主进程在 `127.0.0.1:DESKTOP_PORT` 启动轻量高性能代理，前端无论连接本地还是远程后端均访问该同源端口；代理负责 `/api`、`/proxy`、`/mcp`（携带 Bearer Token 的统一网关请求）与静态资源透明转发（TLS 证书默认严格校验证书链，仅当连接配置显式开启 `allowInsecureTls` 时才允许自签名 HTTPS；客户端提前断开时同步销毁上游请求连接；`stop()` 主动断开所有活跃 SSE/Keep-Alive 连接避免优雅关闭阻塞）、静态文件严格限制在根目录解析与 SPA 路由直接响应，并在切换远端连接时自动停止本地 Sidecar 且在清理端口探测子进程时主动排干 stdio 管道。 |
 | **`desktop/src/main/connection-store.ts`** | 多环境连接配置与安全凭据管理。持久化存储“本地单机内置服务”及“远程服务器”连接列表，利用 Electron 原生 `safeStorage`（系统 Keychain / DPAPI）对敏感凭据进行操作系统级硬件加密存储。 |
 | **`desktop/src/preload/index.ts`** | Preload 安全上下文隔离网桥。向渲染进程安全暴露只读中立契约 `window.desktopAPI`，包含获取连接、保存配置、切换连接、连通性探测及原生目录对话框。 |
 
@@ -511,7 +511,7 @@ web/src/
 - **deepseek 宿主启动预算**：deepseek 的刷新会懒启动共享 `dsh` 宿主，启动超时默认 30s（`dsh` 自身打印 launch URL 实测 4.9~5.3s，因此不可下调到秒级；可用 `DEEPSEEK_STARTUP_TIMEOUT` 覆盖）。参见 `docs/agent-compatibility.md` 的 deepseek transport 小节。
 - **刷新策略**：无 TTL、无后台刷新、无轮询、无定时任务。只有运维员在 Agent 设置页点击“刷新”才会同步。空目录表示平台级/后端默认作用域，不考虑项目目录级模型配置。
 - **边界**：Agent 模型属于各 Agent 后端的模型字典，支持平台级启停与配置覆盖；平台「模型」设置中的 OpenAI 兼容模型服务保持独立，服务于纯 Chat 对话。
-- **Agent 专属控制**：内置 Agent（`builtin`）支持在平台设置中动态配置单轮最大工具调用步数（`PUT /api/agents/{backend}/max-turn-steps`），Descriptor 默认 30 步，支持自定义步数或配置 `-1` 解除次数限制（无限制循环）。支持动态热更新并在下一轮对话中即时生效。
+- **引擎与后端策略控制（统一单一数据源）**：单轮/协同最大步数与助手平台工具开关统一收敛至平台引擎配置：`PUT /api/settings/engines/steward`（`enablePlatformTools` 真正门控 `chat.Service` 的平台管理工具注入）、`PUT /api/settings/engines/coder`（`maxSteps`，动态注入内置 Agent `builtin`，Descriptor 默认 30 步、支持 `-1` 解除限制）、`PUT /api/settings/engines/orchestrator`（`maxSteps`，动态注入 `tasks/flow.Engine` 协同调度轮数），已退役曾被前者覆盖失效的冗余端点 `PUT /api/agents/{backend}/max-turn-steps`；后端是否支持空闲断开时长由 Descriptor `supportsIdleTimeout` 能力元数据驱动渲染，前端禁止硬编码后端 ID。
 
 ---
 
@@ -585,7 +585,7 @@ web/src/
 
 ---
 
-### 9. 服务代理与 ContextPath 动态分发流（Service Proxy & Gateway Flow）
+### 10. 服务代理与 ContextPath 动态分发流（Service Proxy & Gateway Flow）
 
 ```
 [ 客户端访问 http://host:port/proxy/:alias/*subpath ]
@@ -602,8 +602,8 @@ web/src/
        • 防穿越与隐含文件隔离：目标路径由 paths.Resolve 规范化绝对路径，并经由 safeStaticFS 阻断符号链接逃逸与敏感点文件/目录（如 `.git`、`.env`，仅放行 `.well-known`），清除写入截止时间以支持大文件下载
        • 默认索引与目录树：目录下有 index.html 则直接渲染；无 index.html 则自动生成安全文件树浏览列表，支持直接点击下载
    - 分支 B：端口反代 (port)
-       • WebSocket 升级侦测：若标头包含 Upgrade: websocket，清除连接截止时间并重写转发头后通过 c.Writer.Hijack() 升级原生 TCP 连接，全双工双向 io.Copy 透传 (满足 Vite/Webpack HMR)
-       • HTTP 反向代理：清除响应写入截止时间并启用即时流式 Flush（支持 SSE），通过 httputil.ReverseProxy 透明代理至 127.0.0.1:<target_port>，自动剥离 /proxy/:alias 前缀并追加 X-Forwarded-Prefix: /proxy/:alias
+       • WebSocket 升级侦测：若标头包含 Upgrade: websocket，清除连接截止时间、剥离平台认证凭证（`platform_session`、`platform_csrf` Cookie 与 `X-CSRF-Token` 头，同时保留第三方自身 Cookie）并重写转发头后通过 c.Writer.Hijack() 升级原生 TCP 连接，全双工双向 io.Copy 透传 (满足 Vite/Webpack HMR)
+       • HTTP 反向代理：清除响应写入截止时间并启用即时流式 Flush（支持 SSE），剥离平台 `platform_session`/`platform_csrf` Cookie 与 `X-CSRF-Token` 防同源站点凭证泄漏至上游第三方服务，通过 httputil.ReverseProxy 透明代理至 127.0.0.1:<target_port>，自动剥离 /proxy/:alias 前缀并追加 X-Forwarded-Prefix: /proxy/:alias
                            │
                            ▼
 3. 控制面治理 (internal/app/proxy/handlers.go & web/src/features/proxies)
@@ -614,7 +614,7 @@ web/src/
 
 ---
 
-### 10. 桌面应用双模连接与本地透明代理流（Desktop Dual-Mode & Proxy Flow）
+### 11. 桌面应用双模连接与本地透明代理流（Desktop Dual-Mode & Proxy Flow）
 
 ```
 [ 用户启动桌面客户端 / 进入“设置 → 服务连接”切换服务器 ]
@@ -648,7 +648,7 @@ web/src/
 
 ---
 
-### 9. 用户认证鉴权与本机免命令行首次初始化流（First-Run Localhost Setup & Auth Flow）
+### 12. 用户认证鉴权与本机免命令行首次初始化流（First-Run Localhost Setup & Auth Flow）
 
 ```
 [ 平台首次启动且数据库未配置密码 ]
@@ -685,7 +685,7 @@ web/src/
 
 ---
 
-### 11. 全平台统一事件总线与跨标签页连接收敛体系（Unified Event Bus & SharedWorker Architecture）
+### 13. 全平台统一事件总线与跨标签页连接收敛体系（Unified Event Bus & SharedWorker Architecture）
 
 针对浏览器对同域名并发长连接限制（最多 6 个）导致的“长连接过多引发页面假死/请求挂起”顽疾，平台在传输层构建了全局统一的事件网关体系，彻底消灭分散的烟囱式长连接：
 
@@ -738,7 +738,7 @@ web/src/
 
 ---
 
-### 12. Git Worktree 并行开发与工作区作用域流（Git Worktree Flow）
+### 14. Git Worktree 并行开发与工作区作用域流（Git Worktree Flow）
 
 ```
  [ 项目设置弹窗：ProjectSettingsDialog ]
@@ -784,7 +784,7 @@ web/src/
 
 ---
 
-### 13. 消息渠道与个人微信（iLink Bot）双模双向交互流（Message Channels Flow）
+### 15. 消息渠道与个人微信（iLink Bot）双模双向交互流（Message Channels Flow）
 
 ```
  [ 组织中心 -> 消息渠道 (/org/channels, ChannelListView.vue) ]
@@ -810,7 +810,7 @@ web/src/
                          - agent 模式创建的 BOT 会话在项目工作台 ProjectSessionItem.vue 展示 `BOT` 分类徽标，支持一键跳转至对应项目会话页
 ```
 
-### 14. 统一 MCP 管理网关与轻量级智能体记忆流（Unified MCP Hub & Agent Memory Flow）
+### 16. 统一 MCP 管理网关与轻量级智能体记忆流（Unified MCP Hub & Agent Memory Flow）
 
 ```
  [ MCP 管理 (/mcp/*) ]                            [ 组织中心 -> 记忆库 (/org/memories) ]
@@ -852,7 +852,7 @@ web/src/
    - 通用管理接口应用 `limitRequestBody(1 MiB)` 防御非法大包；
    - 对话与会话接口因支持图片附件（最多 4 张 5 MiB 图片 base64 展开）配置为 32 MiB；
    - 工作区文件上传接口（`POST /api/projects/:id/files/upload`）挂载于独立上传组，放宽至 1 GiB（`maxFileUploadRequestBodyBytes`），满足大型归档、模型权重、二进制包等文件的上传需要；
-   - 前端 `client.ts` 的 `mutate()` 支持 `onUploadProgress` 回调，底层通过 `XMLHttpRequest` 监听 `upload.onprogress`，在 `FileSidebar.vue` 中无缝驱动 `UiProgress` 进度条、已传大小显示及滚动文件清单，上传错误独立展示不摧毁文件树。
+   - 前端 `client.ts` 的 `mutate()` 支持 `onUploadProgress` 回调，底层通过 `XMLHttpRequest` 监听 `upload.onprogress`，在 `FileSidebar.vue` 中无缝驱动 `el-progress` 进度条、已传大小显示及滚动文件清单，上传错误独立展示不摧毁文件树。
 
 ---
 

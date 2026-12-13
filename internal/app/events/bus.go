@@ -146,12 +146,20 @@ func (b *ClientBus) onDisconnect(connID uint64) {
 
 	b.active = false
 	b.connCancel = nil
+	b.scheduleGCLocked(connID)
+}
+
+func (b *ClientBus) scheduleGCLocked(connID uint64) {
 	if b.gcTimer != nil {
 		b.gcTimer.Stop()
+		b.gcTimer = nil
+	}
+	ttl := b.mgr.gcTTL
+	if ttl <= 0 {
+		return
 	}
 	uuid := b.id
 	mgr := b.mgr
-	ttl := mgr.gcTTL
 	b.gcTimer = time.AfterFunc(ttl, func() {
 		mgr.removeBusIfInactive(uuid, connID)
 	})
@@ -304,6 +312,9 @@ func (m *Manager) Subscribe(ctx context.Context, uuid string, req SubscribeReque
 		bus.subs[req.Channel] = make(map[string]struct{})
 	}
 	bus.subs[req.Channel][req.TargetID] = struct{}{}
+	if !bus.active {
+		bus.scheduleGCLocked(bus.connID)
+	}
 	bus.mu.Unlock()
 
 	m.mu.RLock()

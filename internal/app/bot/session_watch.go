@@ -84,10 +84,12 @@ func (s *Service) spawnWatch(watch database.BotSessionWatch) {
 
 	s.mu.Lock()
 	if prev, ok := s.watchCancels[key]; ok {
-		prev()
+		prev.cancel()
 	}
+	s.watchSeq++
+	gen := s.watchSeq
 	watchCtx, cancel := context.WithTimeout(s.baseCtx, turnTimeout)
-	s.watchCancels[key] = cancel
+	s.watchCancels[key] = watchEntry{gen: gen, cancel: cancel}
 	s.mu.Unlock()
 
 	s.wg.Add(1)
@@ -96,7 +98,9 @@ func (s *Service) spawnWatch(watch database.BotSessionWatch) {
 		defer func() {
 			cancel()
 			s.mu.Lock()
-			delete(s.watchCancels, key)
+			if cur, ok := s.watchCancels[key]; ok && cur.gen == gen {
+				delete(s.watchCancels, key)
+			}
 			s.mu.Unlock()
 		}()
 

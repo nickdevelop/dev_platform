@@ -63,7 +63,7 @@ function stubFetch(extra: Record<string, unknown> = {}) {
       { backend: 'pi', enabled: true, path: '/usr/local/bin/pi', pathSource: 'auto', available: true, version: '1.1.0' },
       { backend: 'opencode-v2', enabled: false, path: '', pathSource: 'none', available: false },
       { backend: 'deepseek', enabled: true, path: '/usr/local/bin/dsh', pathSource: 'auto', available: true, version: '0.2.1', idleTimeoutMinutes: 30 },
-      { backend: 'builtin', enabled: true, path: '', pathSource: 'embedded', available: true, maxTurnSteps: 30, defaultMaxTurnSteps: 30 },
+      { backend: 'builtin', enabled: true, path: '', pathSource: 'embedded', available: true, defaultMaxTurnSteps: 30 },
     ],
   }
   vi.stubGlobal(

@@ -28,7 +28,8 @@ type agentDTO struct {
 	Modes              []string `json:"modes,omitempty"`
 	Version            string   `json:"version,omitempty"`
 	CheckedAt          string   `json:"checkedAt,omitempty"`
-	IdleTimeoutMinutes int      `json:"idleTimeoutMinutes,omitempty"`
+	IdleTimeoutMinutes  int      `json:"idleTimeoutMinutes,omitempty"`
+	SupportsIdleTimeout bool     `json:"supportsIdleTimeout,omitempty"`
 	// PermissionMode is the configured tool permission mode of backends that
 	// support the control; PermissionModes lists the choices.
 	PermissionMode  string   `json:"permissionMode,omitempty"`
@@ -37,8 +38,6 @@ type agentDTO struct {
 	// offer more than one in descriptor.HistoryModes.
 	HistoryMode  string   `json:"historyMode,omitempty"`
 	HistoryModes []string `json:"historyModes,omitempty"`
-	// MaxTurnSteps is the configured maximum tool steps per turn (-1 = unlimited).
-	MaxTurnSteps int `json:"maxTurnSteps,omitempty"`
 	// DefaultMaxTurnSteps is the backend descriptor's default step limit.
 	DefaultMaxTurnSteps int `json:"defaultMaxTurnSteps,omitempty"`
 	// Embedded reports an in-process backend: no executable check applies.
@@ -232,26 +231,6 @@ func (s *Service) handleSetAgentIdleTimeout(c *gin.Context) {
 	c.JSON(http.StatusOK, s.agentDTO(backend, setting))
 }
 
-func (s *Service) handleSetAgentMaxTurnSteps(c *gin.Context) {
-	backend, ok := s.backendParam(c)
-	if !ok {
-		return
-	}
-	var request struct {
-		Steps int `json:"steps"`
-	}
-	if err := c.ShouldBindJSON(&request); err != nil {
-		respondError(c, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	setting, err := s.SetAgentMaxTurnSteps(backend, request.Steps)
-	if err != nil {
-		respondError(c, http.StatusBadRequest, "invalid_max_turn_steps")
-		return
-	}
-	c.JSON(http.StatusOK, s.agentDTO(backend, setting))
-}
-
 func (s *Service) handleDetectAgent(c *gin.Context) {
 	backend, ok := s.backendParam(c)
 	if !ok {
@@ -304,11 +283,11 @@ func (s *Service) agentDTO(backend agents.BackendID, setting AgentSetting) agent
 		Version:            setting.Version,
 		CheckedAt:          setting.CheckedAt,
 		IdleTimeoutMinutes:  setting.IdleTimeoutMinutes,
+		SupportsIdleTimeout: descriptor.DefaultIdleTimeoutMinutes > 0,
 		PermissionMode:      setting.PermissionMode,
 		PermissionModes:     descriptor.PermissionModes,
 		HistoryMode:         setting.HistoryMode,
 		HistoryModes:        descriptor.HistoryModes,
-		MaxTurnSteps:        setting.MaxTurnSteps,
 		DefaultMaxTurnSteps: descriptor.DefaultMaxTurnSteps,
 		Embedded:            descriptor.Embedded,
 		SessionDataOwner:    descriptor.OwnsSessionData,

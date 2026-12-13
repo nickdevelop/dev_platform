@@ -119,6 +119,20 @@ func (r *gormRepository) RemoveProject(id uint) error {
 			return fmt.Errorf("%w: %d instance(s) of project %d are still live", ErrInstanceStop, live, id)
 		}
 
+		var sessionIDs []string
+		if err := tx.Model(&database.AgentSession{}).
+			Where("project_id = ?", id).
+			Pluck("id", &sessionIDs).Error; err != nil {
+			return fmt.Errorf("projects: list sessions of project %d: %w", id, err)
+		}
+		if len(sessionIDs) > 0 {
+			if err := tx.Where("session_id IN ?", sessionIDs).Delete(&database.AgentSessionMessage{}).Error; err != nil {
+				return fmt.Errorf("projects: delete session messages of project %d: %w", id, err)
+			}
+		}
+		if err := tx.Where("scope = ? AND project_id = ?", "project", id).Delete(&database.Memory{}).Error; err != nil {
+			return fmt.Errorf("projects: delete memories of project %d: %w", id, err)
+		}
 		for _, model := range []any{&database.AgentSession{}, &database.AgentInstance{}, &database.ProjectWorktree{}} {
 			if err := tx.Where("project_id = ?", id).Delete(model).Error; err != nil {
 				return fmt.Errorf("projects: delete project %d rows: %w", id, err)

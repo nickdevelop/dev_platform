@@ -621,3 +621,63 @@ func TestCreateForwardsImagesToCompleter(t *testing.T) {
 		t.Fatalf("forwarded image mismatch: %+v", captured[0].Images[0])
 	}
 }
+
+type stubToolExecutor struct{}
+
+func (s *stubToolExecutor) Definitions() []ToolDefinition {
+	return []ToolDefinition{{
+		Type:     "function",
+		Function: FunctionSchema{Name: "platform_list_projects", Description: "list"},
+	}}
+}
+
+func (s *stubToolExecutor) Execute(_ context.Context, _ string, _ string) (string, error) {
+	return "[]", nil
+}
+
+func TestWithPlatformToolsGateDisablesPlatformTools(t *testing.T) {
+	var seenTools []ToolDefinition
+	completer := &fakeCompleter{
+		stream: func(ctx context.Context, req CompletionRequest, onDelta func(CompletionDelta) error) error {
+			seenTools = append([]ToolDefinition(nil), req.Tools...)
+			return onDelta(CompletionDelta{Text: "done"})
+		},
+	}
+
+	gateOpen := false
+	service, repo, _ := testService(t, completer,
+		WithToolExecutor(&stubToolExecutor{}),
+		WithPlatformToolsGate(func() bool { return gateOpen }),
+	)
+	group, err := service.CreateGroup(CreateGroupInput{
+		Name:                "工具测试助手",
+		DefaultModelID:      1,
+		EnablePlatformTools: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+	gid := group.ID
+
+	// Gate closed -> platform tools suppressed even when group.EnablePlatformTools is true.
+	c1, err := service.Create(context.Background(), CreateInput{GroupID: &gid, ModelID: 1, Text: "hi"})
+	if err != nil {
+		t.Fatalf("Create 1: %v", err)
+	}
+	waitIdle(t, repo, c1.ID)
+	if len(seenTools) != 0 {
+		t.Fatalf("expected 0 tools when platformToolsGate=false, got %+v", seenTools)
+	}
+
+	// Gate opened -> platform tools active.
+	gateOpen = true
+	seenTools = nil
+	c2, err := service.Create(context.Background(), CreateInput{GroupID: &gid, ModelID: 1, Text: "hi2"})
+	if err != nil {
+		t.Fatalf("Create 2: %v", err)
+	}
+	waitIdle(t, repo, c2.ID)
+	if len(seenTools) != 1 || seenTools[0].Function.Name != "platform_list_projects" {
+		t.Fatalf("expected platform_list_projects when platformToolsGate=true, got %+v", seenTools)
+	}
+}

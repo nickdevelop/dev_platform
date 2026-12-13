@@ -29,7 +29,7 @@ listed as provisional below.
 
 | Backend | Tested version | Supported range | Notes |
 | --- | --- | --- | --- |
-| `opencode-v2` | **2.0.24** | `[2.0.0, 3.0.0)` | One binary provides both the CLI and the v2 API server, so the CLI version is also the API version. |
+| `opencode-v2` | **2.4.3** | `[2.0.0, 3.0.0)` | Shared ACP stdio host (`opencode acp` via `internal/providers/acp`), multiplexed across workspaces with idle reclamation and platform DB history persistence. |
 | `pi` | **1.1.0** | `[1.0.0, 2.0.0)` | RPC (`--mode rpc`) only; long-lived per-session child process. |
 | `deepseek` | **0.2.1-rc.2** | `[0.2.0, 1.0.0)` | Shared Host daemon (`dsh --profile web --port 0 --no-open`) via Typert HTTP & WebSocket Remote RPC. |
 | `agy` | **1.5.6** | `[1.0.0, 2.0.0)` | Shared global ACP Stdio Server (`agy acp --stdio`) multiplexing sessions across workspaces with idle timeout reclamation. |
@@ -50,14 +50,14 @@ must never expose a control for a capability a backend did not declare.
 
 | Capability | `opencode-v2` | `pi` | `deepseek` | `agy` |
 | --- | --- | --- | --- | --- |
-| `streaming` | ✅ — `session.text.delta` normalized into incremental message events. Verified against the mock v2 server. | ✅ — RPC stdout JSONL `text_delta` provider events. Verified against the RPC stub. | ✅ — `session/follow` streaming `text-delta` and `reasoning-delta` chunks. Verified. | ✅ — `session/update` (`agent_message_chunk`) normalized into incremental message events. Verified. |
+| `streaming` | ✅ — ACP `session/update` (`agent_message_chunk`) normalized into incremental message events. Verified. | ✅ — RPC stdout JSONL `text_delta` provider events. Verified against the RPC stub. | ✅ — `session/follow` streaming `text-delta` and `reasoning-delta` chunks. Verified. | ✅ — `session/update` (`agent_message_chunk`) normalized into incremental message events. Verified. |
 | `sessionDiscovery` | ❌ — Removed completely per requirement. Returns unsupported capability. | ✅ — bounded scan of pi's on-disk JSONL session files for the instance directory. Verified. | ✅ — `session/list` filtered by instance working directory. Verified. | ❌ — Session discovery across directories unsupported; platform tracks sessions by ID. |
-| `sessionContinue` | ✅ — `GET /api/session/{id}` re-attach. Verified. | ✅ — the next prompt re-uses `--session-id`. Verified at the adapter level; end-to-end transcript continuity is **provisional** (see below). | ✅ — `session/projections` re-attach. Verified. | ✅ — `session/load` re-attach and transcript continuity verified. |
+| `sessionContinue` | ✅ — ACP `session/load` re-attach over shared `opencode acp` process. Verified. | ✅ — the next prompt re-uses `--session-id`. Verified at the adapter level; end-to-end transcript continuity is **provisional** (see below). | ✅ — `session/projections` re-attach. Verified. | ✅ — `session/load` re-attach and transcript continuity verified. |
 | `stop` | ✅ — closes the session lease on the shared `opencode acp` host process cleanly (idle host reclaims after timeout). Verified. | ✅ — RPC closes the session child's stdin for an orderly shutdown, bounded then backed by a process-group kill. Verified. | ✅ — drops platform instance reference and releases shared host lease; shared host reclaims process after idle timeout. Verified. | ✅ — `session/cancel` notification graceful turn interruption and process-group kill on close via `coder/acp-go-sdk`. Verified. |
-| `modelSelection` | ⚠️ — session-create `model` is accepted (verified); per-message switching via `session.switchModel` is **provisional** (see below). | ⚠️ — the `--model` flag is passed through, and `set_model` command switches model; real model resolution is **provisional**. | ✅ — `session/modelCatalog` and per-session `session/selectModel`. Verified. | ✅ — ACP `ConfigOptions` (`model` + `thought_level` variants via `model#variant`) and `session/set_config_option` (with `session/set_model` fallback). Verified. |
-| `toolCallEvents` | ✅ — `session.tool.*` normalized into tool call/result events. Verified against the mock server. | ✅ — `tool_execution_start/update/end` records. Verified against the fake stub. | ✅ — `tool/call`, `tool/result`, `tool/ptc-dispatch` normalized into tool call/result events. Verified. | ✅ — `tool_call` and `tool_call_update` normalized into tool call and result events. Verified. |
-| `toolConfirmation` | ✅ — `permission.asked` / `form.*` arrive as normalized `interaction` events; answers go through the opencode-only `agents.PermissionReplier` extension. | ✅ — `extension_ui_request` `confirm` becomes a `PermissionRequest` (`agents.PermissionReplier`). Question plugins (such as `ask_user_question`) and `select`/`input` dialogs map onto normalized `InteractionForm` question forms with pipeline auto-reply, preventing auto-cancellation. | ✅ — `$events` waterfall frames (`approval/request`, `user-questions/request`) become normalized `interaction` events and replies travel back through `$events/result`. Verified against a mock dsh event stream; a live dsh round trip is **provisional** (see below). | ✅ — `session/request_permission` reverse RPC becomes normalized `interaction` events; answers route through `agents.PermissionReplier`. |
-| `sessionHistory` | ✅ — `GET /api/session/{id}/message` read back and normalized (user text, assistant reasoning/text/tool blocks). Verified against the mock server. | ✅ — the adapter re-reads the session's own on-disk JSONL transcript, mapping `model_change` to message models. Verified. | ✅ — `session/page` and `session/projections` read back and normalized. Verified. | ✅ — Supports configurable `historyMode`: `agy` (`transcript.jsonl`) or generic ACP `session/load` replay (`ReplayCollector`), backed by platform DB persistence (`agent_session_messages`) for offline viewing and incremental reload. Verified. |
+| `modelSelection` | ✅ — ACP `ConfigOptions` / model selection over `opencode acp`. Verified. | ⚠️ — the `--model` flag is passed through, and `set_model` command switches model; real model resolution is **provisional**. | ✅ — `session/modelCatalog` and per-session `session/selectModel`. Verified. | ✅ — ACP `ConfigOptions` (`model` + `thought_level` variants via `model#variant`) and `session/set_config_option` (with `session/set_model` fallback). Verified. |
+| `toolCallEvents` | ✅ — ACP `tool_call` / `tool_call_update` normalized into tool call/result events. Verified. | ✅ — `tool_execution_start/update/end` records. Verified against the fake stub. | ✅ — `tool/call`, `tool/result`, `tool/ptc-dispatch` normalized into tool call/result events. Verified. | ✅ — `tool_call` and `tool_call_update` normalized into tool call and result events. Verified. |
+| `toolConfirmation` | ✅ — ACP `session/request_permission` arrives as normalized `interaction` events; replies route via `agents.PermissionReplier`. | ✅ — `extension_ui_request` `confirm` becomes a `PermissionRequest` (`agents.PermissionReplier`). Question plugins (such as `ask_user_question`) and `select`/`input` dialogs map onto normalized `InteractionForm` question forms with pipeline auto-reply, preventing auto-cancellation. | ✅ — `$events` waterfall frames (`approval/request`, `user-questions/request`) become normalized `interaction` events and replies travel back through `$events/result`. Verified against a mock dsh event stream; a live dsh round trip is **provisional** (see below). | ✅ — `session/request_permission` reverse RPC becomes normalized `interaction` events; answers route through `agents.PermissionReplier`. |
+| `sessionHistory` | ✅ — ACP `session/load` replay (`ReplayCollector`) backed by platform DB persistence (`agent_session_messages`). Verified. | ✅ — the adapter re-reads the session's own on-disk JSONL transcript, mapping `model_change` to message models. Verified. | ✅ — `session/page` and `session/projections` read back and normalized. Verified. | ✅ — Supports configurable `historyMode`: `agy` (`transcript.jsonl`) or generic ACP `session/load` replay (`ReplayCollector`), backed by platform DB persistence (`agent_session_messages`) for offline viewing and incremental reload. Verified. |
 | `rawEvents` | ❌ — removed along with the legacy HTTP serve transport and `RawEventOpener`; live interactions flow exclusively via normalized `/events`. | ❌ — no untouched event stream is exposed. | ❌ — no untouched event stream is exposed. | ❌ — no untouched event stream is exposed. |
 | `slashCommands` | ✅ — Discovered `/<skill-name>` entries (project `.skills/` and user `~/.agents/skills/` tiers) passed through verbatim to the backend; the platform owns no executable slash command. | ✅ — Discovered `/<skill-name>` entries (project `.skills/` and user `~/.agents/skills/` tiers) passed through verbatim to the backend; the platform owns no executable slash command. | ✅ — Discovered `/<skill-name>` entries (project `.skills/` and user `~/.agents/skills/` tiers) passed through verbatim to the backend; the platform owns no executable slash command. | ✅ — Live native commands via ACP `available_commands_update` (`SessionCommandLister` with on-demand `session/load` for historical sessions & prewarm draft), cached per session and passed through verbatim. |
 
@@ -204,29 +204,11 @@ Rules the session layer enforces:
   event only to buses that subscribed that native session id; a card pending in
   one project is never routed to another project's session.
 
-## Machine-level service (`opencode-v2`)
+### `opencode-v2` transport (Shared ACP stdio host)
 
-`opencode serve --service` is a **third-party process**, not a resource the
-platform owns. One service serves the whole machine, and clients other than the
-platform (the desktop `opencode` app, a CLI session) share it. The rules the
-adapter enforces:
+`opencode-v2` runs as a shared `opencode acp` stdio process managed via `internal/providers/acp` (`coder/acp-go-sdk`), using per-session lease multiplexing with idle reclamation. The legacy external `opencode serve --service` HTTP mode has been removed; `/api/agent-services/opencode-v2` answers `supported: false` and platform restarts/stops cleanly reclaim the shared child process.
 
-| Situation | Behaviour |
-| --- | --- |
-| Work on a backend whose service is down | Refused with `service_not_running` (HTTP 409). No session, instance, or other request starts the service as a side effect. |
-| A registered, live service exists | Adopted, whatever started it — including one started before the platform booted, or by another client. |
-| A registration names a dead process | Reported `stopped`; never relaunched from a business path. |
-| Platform shutdown / restart | The service keeps running. Only the platform's own child processes (pi CLIs, per-instance servers) are reclaimed. |
-| Operator starts or stops the service | Only through `GET/POST /api/agent-services/opencode-v2{,/start,/stop}`, driven by Platform Settings → Agent, and only after the operator confirms the consequence for other clients. |
-| `service.json` | Owned by opencode. The platform reads it and never writes or deletes it. |
-
-Two different checks back this: the business path uses the cheap one (read the
-registration file, `kill(pid, 0)`), so a session request never waits on an HTTP
-round trip; the settings page and diagnostics use the full probe (one
-`/api/info` call with a bounded timeout) and report `running` or `unreachable`
-with a reason.
-
-### Windows: service discovery and executable resolution
+### Windows: executable resolution
 
 The registration rule is platform-independent: `$XDG_STATE_HOME` wins, else
 `%USERPROFILE%\.local\state\opencode\service.json` (e.g.
@@ -262,7 +244,7 @@ diagnostic is built, and server startup output is bounded.
 | --- | --- | --- |
 | `executable` | ✅ resolves the binary (never starts it). Missing → `error` with install/configuration guidance. | ✅ same. |
 | `version` | ✅ runs `opencode --version` and classifies against `[2.0.0, 3.0.0)`. | ✅ runs `pi --version` and classifies against `[1.0.0, 2.0.0)`. |
-| `api` | ✅ probes `GET /api/info` of every running instance. Unreachable → `error` naming the instance and "stop and restart"; server version outside the range → `warning`. | — (no API server; the check is omitted rather than faked). |
+| `api` | — (ACP runs over stdio; no third-party HTTP service probe). | — (no API server; the check is omitted rather than faked). |
 | `event_stream` | runtime only: a malformed SSE payload surfaces as an error event with code `malformed_event`, the connection is dropped and reconnected with backoff — one bad payload never kills the instance. | runtime only: a malformed JSONL record surfaces as `parse_error` with the offending record preserved as raw bytes, and the stream continues. |
 
 A backend whose adapter fails to produce diagnostics (including a crash) is

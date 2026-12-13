@@ -84,12 +84,13 @@ type GroupProvider interface {
 
 // Engine coordinates multi-agent collaborative workflows driven by the orchestrator brain.
 type Engine struct {
-	repo          TaskRepository
-	launcher      tasks.SessionLauncher
-	resolver      ModelResolver
-	completer     Completer
-	eventBus      *EventBus
-	groupProvider GroupProvider
+	repo             TaskRepository
+	launcher         tasks.SessionLauncher
+	resolver         ModelResolver
+	completer        Completer
+	eventBus         *EventBus
+	groupProvider    GroupProvider
+	maxStepsResolver func() int
 
 	mu       sync.Mutex
 	cancels  map[uint]context.CancelFunc
@@ -121,6 +122,11 @@ func NewEngine(
 // SetGroupProvider attaches a provider for group and group task execution.
 func (e *Engine) SetGroupProvider(p GroupProvider) {
 	e.groupProvider = p
+}
+
+// SetMaxStepsResolver attaches a dynamic resolver for orchestrator max steps (-1 = unlimited).
+func (e *Engine) SetMaxStepsResolver(fn func() int) {
+	e.maxStepsResolver = fn
 }
 
 // EventBus exposes the event bus for SSE handlers.
@@ -201,6 +207,15 @@ func (e *Engine) StartGroupRun(ctx context.Context, groupID uint, taskID uint, t
 		prompt = fmt.Sprintf("执行群组任务：%s\n%s", taskInfo.Title, taskInfo.Description)
 	}
 
+	maxSteps := 20
+	if e.maxStepsResolver != nil {
+		if d := e.maxStepsResolver(); d > 0 {
+			maxSteps = d
+		} else if d < 0 {
+			maxSteps = -1
+		}
+	}
+
 	now := time.Now().UTC()
 	run := tasks.FlowRun{
 		TaskID:            taskInfo.ID,
@@ -209,7 +224,7 @@ func (e *Engine) StartGroupRun(ctx context.Context, groupID uint, taskID uint, t
 		WorktreeID:        taskInfo.WorktreeID,
 		Status:            tasks.FlowRunRunning,
 		CurrentStep:       0,
-		MaxSteps:          20,
+		MaxSteps:          maxSteps,
 		OrchestratorModel: groupInfo.OrchestratorModel,
 		TriggerType:       triggerType,
 		Prompt:            prompt,
@@ -368,7 +383,7 @@ func (e *Engine) executeLoop(ctx context.Context, runID uint) {
 			return
 		}
 
-		if run.CurrentStep >= run.MaxSteps {
+		if run.MaxSteps > 0 && run.CurrentStep >= run.MaxSteps {
 			now := time.Now().UTC()
 			run.Status = tasks.FlowRunWaitingUser
 			_ = e.repo.UpdateFlowRun(run)

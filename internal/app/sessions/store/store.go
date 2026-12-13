@@ -201,12 +201,12 @@ func (r *Store) Delete(id string) error {
 // arrives as a parameter so this method stays free of backend ids; transcript
 // data management uses it to purge rows pointing at conversations whose
 // transcript was already removed.
-func (r *Store) DeleteBackendNatives(backend string, nativeIDs []string) error {
+func (r *Store) DeleteBackendNatives(backend string, nativeIDs []string) ([]string, error) {
 	if backend == "" || len(nativeIDs) == 0 {
-		return nil
+		return nil, nil
 	}
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		var ids []string
+	var ids []string
+	err := r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&database.AgentSession{}).
 			Where("backend = ? AND native_session_id IN ?", backend, nativeIDs).
 			Pluck("id", &ids).Error; err != nil {
@@ -220,6 +220,10 @@ func (r *Store) DeleteBackendNatives(backend string, nativeIDs []string) error {
 		return tx.Where("backend = ? AND native_session_id IN ?", backend, nativeIDs).
 			Delete(&database.AgentSession{}).Error
 	})
+	if err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 // CountMessages reports how many persisted transcript messages exist for a

@@ -433,7 +433,7 @@ func runServer(args []string) error {
 			if engines, err := settingsService.Engines(); err == nil && engines.Coder.MaxSteps != 0 {
 				return engines.Coder.MaxSteps
 			}
-			return settingsService.AgentMaxTurnSteps(agents.BackendBuiltin)
+			return builtin.Descriptor.DefaultMaxTurnSteps
 		},
 		ExternalTools:  &builtinMCPTools{mcp: mcpService, projects: projPathResolver},
 		TurnMemoryHook: &builtinMemoryHook{memory: memoryService},
@@ -515,10 +515,16 @@ func runServer(args []string) error {
 			return err == nil && cfg.Enabled
 		}),
 		chat.WithDefaultMaxSteps(func() int {
-			if engines, err := settingsService.Engines(); err == nil && engines.Steward.MaxSteps > 0 {
+			if engines, err := settingsService.Engines(); err == nil && engines.Steward.MaxSteps != 0 {
 				return engines.Steward.MaxSteps
 			}
 			return 5
+		}),
+		chat.WithPlatformToolsGate(func() bool {
+			if engines, err := settingsService.Engines(); err == nil {
+				return engines.Steward.EnablePlatformTools
+			}
+			return true
 		}),
 	)
 	if err := chatService.EnsureBuiltinGroups(); err != nil {
@@ -536,6 +542,12 @@ func runServer(args []string) error {
 	taskRepo := tasks.NewRepository(db)
 	taskService := tasks.NewService(taskRepo, sessionService)
 	flowEngine := flow.NewEngine(taskRepo, sessionService, modelConfig, chat.NewOpenAICompleter(), flow.NewEventBus())
+	flowEngine.SetMaxStepsResolver(func() int {
+		if engines, err := settingsService.Engines(); err == nil && engines.Orchestrator.MaxSteps != 0 {
+			return engines.Orchestrator.MaxSteps
+		}
+		return 20
+	})
 	taskService.SetFlowController(flowEngine)
 
 	groupRepo := groups.NewRepository(db)
