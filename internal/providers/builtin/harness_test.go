@@ -414,3 +414,126 @@ func TestSteeringInterruptsToolBatchAndContinues(t *testing.T) {
 		t.Fatalf("expected steering message to be passed to next LLM call")
 	}
 }
+
+type stubPluginProvider struct {
+	plugins []CoderPlugin
+}
+
+func (s stubPluginProvider) ListEnabledPlugins(context.Context) ([]CoderPlugin, error) {
+	return s.plugins, nil
+}
+
+func TestCoderPluginLifecycleInjectionAndSingleShotTurnEnd(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "note.txt"), []byte("hello"), 0o644)
+
+	var mu sync.Mutex
+	calls := 0
+	var sawBeforeUser, sawAfterTool, sawBeforeTurnEnd bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req chatRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		mu.Lock()
+		calls++
+		step := calls
+		for _, m := range req.Messages {
+			raw := string(m.Content)
+			if strings.Contains(raw, "USER_HOOK_NOTE") {
+				sawBeforeUser = true
+			}
+			if strings.Contains(raw, "AFTER_TOOL_NOTE") {
+				sawAfterTool = true
+			}
+			if strings.Contains(raw, "END_CHECK_NOTE") {
+				sawBeforeTurnEnd = true
+			}
+		}
+		mu.Unlock()
+
+		switch step {
+		case 1:
+			sseToolCallResponse(w, []wireToolCall{{
+				ID:       "c1",
+				Type:     "function",
+				Function: wireFunctionCall{Name: "read_file", Arguments: `{"path":"note.txt"}`},
+			}})
+		case 2:
+			// First attempt to finish -> intercepted once by BeforeTurnEnd
+			sseTextResponse(w, "Draft done.")
+		default:
+			// Second attempt to finish -> allowed to finalize (no infinite loop)
+			sseTextResponse(w, "Verified and done.")
+		}
+	}))
+	defer server.Close()
+
+	store := newTranscriptMemory()
+	adapter := New(Options{
+		TranscriptStore: store,
+		ModelResolver:   modelStub{endpoint: ModelEndpoint{BaseURL: server.URL, ModelID: "m1"}},
+		PermissionMode:  func() string { return PermissionModeAuto },
+		HTTPClient:      server.Client(),
+		PluginProvider: stubPluginProvider{plugins: []CoderPlugin{
+			{
+				ID:                "p1",
+				Name:              "CheckPlugin",
+				Enabled:           true,
+				BeforeUserMessage: &PluginHookAction{Mode: "prompt", Prompt: "USER_HOOK_NOTE"},
+				AfterToolCall:     &PluginHookAction{Mode: "prompt", Prompt: "AFTER_TOOL_NOTE", ToolNames: []string{"read_file"}},
+				BeforeTurnEnd:     &PluginHookAction{Mode: "prompt", Prompt: "END_CHECK_NOTE"},
+			},
+		}},
+	})
+
+	inst, err := adapter.StartInstance(context.Background(), agents.StartInstanceRequest{Directory: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer adapter.StopInstance(context.Background(), inst.ID)
+	stream, _ := adapter.Subscribe(context.Background(), inst.ID)
+
+	ref, err := adapter.CreateSession(context.Background(), inst.ID, agents.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.SendMessage(context.Background(), *ref, agents.SendMessageRequest{Text: "check note"}); err != nil {
+		t.Fatal(err)
+	}
+
+	var userBubbleCount int
+	var gotFinal string
+	var gotOutcome agents.TurnOutcome
+	timeout := time.After(3 * time.Second)
+	for gotOutcome == "" {
+		select {
+		case ev := <-stream:
+			if ev.Type == agents.EventMessage && ev.Message != nil {
+				if ev.Message.Role == "user" {
+					userBubbleCount++
+				}
+				if ev.Message.Role == "assistant" && ev.Message.Final {
+					gotFinal = ev.Message.Text
+				}
+			}
+			if ev.Type == agents.EventTurn && ev.Turn != nil && ev.Turn.Phase == agents.TurnEnded {
+				gotOutcome = ev.Turn.Outcome
+			}
+		case <-timeout:
+			t.Fatal("timed out waiting for plugin turn")
+		}
+	}
+
+	if gotOutcome != agents.TurnCompleted || gotFinal != "Verified and done." {
+		t.Fatalf("unexpected outcome=%q final=%q", gotOutcome, gotFinal)
+	}
+	if !sawBeforeUser || !sawAfterTool || !sawBeforeTurnEnd {
+		t.Fatalf("expected all plugin hooks to fire: user=%v tool=%v end=%v", sawBeforeUser, sawAfterTool, sawBeforeTurnEnd)
+	}
+	if userBubbleCount != 1 {
+		t.Fatalf("expected BeforeTurnEnd prompt to stay internal (1 user bubble), got %d", userBubbleCount)
+	}
+	if calls != 3 {
+		t.Fatalf("expected exactly 3 LLM calls (no infinite loop), got %d", calls)
+	}
+}

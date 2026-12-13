@@ -53,6 +53,8 @@ type Options struct {
 	ExternalTools ExternalToolProvider
 	// TurnMemoryHook provides automatic memory recall and post-turn extraction.
 	TurnMemoryHook TurnMemoryHook
+	// PluginProvider supplies enabled hook plugins for the builtin coding agent.
+	PluginProvider PluginProvider
 	// HTTPClient overrides the completer's client; a nil value uses one
 	// without an overall timeout (streaming turns can run for minutes).
 	HTTPClient *http.Client
@@ -152,6 +154,7 @@ type Adapter struct {
 	registry      *tools.Registry
 	externalTools ExternalToolProvider
 	memoryHook     TurnMemoryHook
+	plugins        PluginProvider
 	hooks          HookPipeline
 	retryBaseDelay time.Duration
 	completions    *completer
@@ -189,6 +192,7 @@ func New(options Options) *Adapter {
 		registry:      tools.NewRegistry(),
 		externalTools: options.ExternalTools,
 		memoryHook:     options.TurnMemoryHook,
+		plugins:        options.PluginProvider,
 		retryBaseDelay: 200 * time.Millisecond,
 		completions:    &completer{client: options.HTTPClient},
 		now:          options.Now,

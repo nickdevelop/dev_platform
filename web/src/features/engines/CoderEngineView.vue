@@ -5,9 +5,18 @@
 // full-bleed `.page-header` on the shared 24px baseline, an L0 `.page-scroll-body`
 // canvas carrying L1 `.surface-card`s, and L2 `--color-surface-muted` insets for
 // the numbered rule cascade and the tool roster. Never the other way round.
-import { ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { onMounted, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  createCoderPlugin,
+  deleteCoderPlugin,
+  listCoderPlugins,
+  updateCoderPlugin,
+  type CoderPlugin,
+  type CoderPluginPayload,
+} from '../../api/engines'
 import { useEnginesStore } from '../../stores/engines'
+import CoderPluginDialog from './CoderPluginDialog.vue'
 import EngineStepControl, { type StepPreset } from './EngineStepControl.vue'
 
 const enginesStore = useEnginesStore()
@@ -79,6 +88,110 @@ async function save() {
     ElMessage.success('会话引擎配置已保存')
   } else {
     ElMessage.error(enginesStore.error || '保存会话引擎配置失败')
+  }
+}
+
+const plugins = ref<CoderPlugin[]>([])
+const pluginsLoading = ref(false)
+const pluginSaving = ref(false)
+const pluginDialogVisible = ref(false)
+const editingPlugin = ref<CoderPlugin | null>(null)
+
+async function loadPlugins() {
+  pluginsLoading.value = true
+  try {
+    plugins.value = await listCoderPlugins()
+  } catch (err: unknown) {
+    ElMessage.error(err instanceof Error ? err.message : '加载 Plugin 列表失败')
+  } finally {
+    pluginsLoading.value = false
+  }
+}
+
+onMounted(() => {
+  void loadPlugins()
+})
+
+function openCreatePlugin() {
+  editingPlugin.value = null
+  pluginDialogVisible.value = true
+}
+
+function openEditPlugin(plugin: CoderPlugin) {
+  editingPlugin.value = plugin
+  pluginDialogVisible.value = true
+}
+
+function closePluginDialog() {
+  pluginDialogVisible.value = false
+  editingPlugin.value = null
+}
+
+function activeHookLabels(plugin: CoderPlugin): string[] {
+  const labels: string[] = []
+  if (plugin.beforeUserMessage?.prompt) labels.push('用户消息发送时')
+  if (plugin.beforeToolCall?.prompt) labels.push('工具执行前')
+  if (plugin.afterToolCall?.prompt) labels.push('工具执行后')
+  if (plugin.beforeTurnEnd?.prompt) labels.push('回合结束前')
+  if (plugin.beforeCompact?.prompt) labels.push('上下文压缩前')
+  return labels
+}
+
+async function handleSavePlugin(payload: CoderPluginPayload) {
+  pluginSaving.value = true
+  try {
+    if (editingPlugin.value) {
+      const updated = await updateCoderPlugin(editingPlugin.value.id, payload)
+      plugins.value = plugins.value.map((item) => (item.id === updated.id ? updated : item))
+      ElMessage.success('Plugin 已更新')
+    } else {
+      const created = await createCoderPlugin(payload)
+      plugins.value = [...plugins.value, created]
+      ElMessage.success('Plugin 已创建')
+    }
+    closePluginDialog()
+  } catch (err: unknown) {
+    ElMessage.error(err instanceof Error ? err.message : '保存 Plugin 失败')
+  } finally {
+    pluginSaving.value = false
+  }
+}
+
+async function togglePluginEnabled(plugin: CoderPlugin, enabled: boolean) {
+  try {
+    const updated = await updateCoderPlugin(plugin.id, {
+      name: plugin.name,
+      description: plugin.description,
+      enabled,
+      beforeUserMessage: plugin.beforeUserMessage,
+      beforeToolCall: plugin.beforeToolCall,
+      afterToolCall: plugin.afterToolCall,
+      beforeTurnEnd: plugin.beforeTurnEnd,
+      beforeCompact: plugin.beforeCompact,
+    })
+    plugins.value = plugins.value.map((item) => (item.id === updated.id ? updated : item))
+    ElMessage.success(enabled ? '已启用 Plugin' : '已停用 Plugin')
+  } catch (err: unknown) {
+    ElMessage.error(err instanceof Error ? err.message : '切换状态失败')
+  }
+}
+
+async function handleDeletePlugin(plugin: CoderPlugin) {
+  try {
+    await ElMessageBox.confirm(`确认删除 Plugin「${plugin.name}」吗？删除后将不再触发其 Hook 动作。`, '删除确认', {
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  try {
+    await deleteCoderPlugin(plugin.id)
+    plugins.value = plugins.value.filter((item) => item.id !== plugin.id)
+    ElMessage.success('Plugin 已删除')
+  } catch (err: unknown) {
+    ElMessage.error(err instanceof Error ? err.message : '删除 Plugin 失败')
   }
 }
 </script>
@@ -159,7 +272,60 @@ async function save() {
         </div>
       </section>
 
-      <!-- Section 4: Extensibility Slots -->
+      <!-- Section 4: Coder Hook Plugins (Preview) -->
+      <section class="surface-card" aria-labelledby="coder-plugins-title">
+        <header class="surface-card-head surface-card-head-split">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 id="coder-plugins-title" class="surface-card-title">Plugin 生命周期扩展</h2>
+              <el-tag type="info">预览版</el-tag>
+            </div>
+            <p class="surface-card-desc">
+              在内置编码 Agent 关键生命周期节点注入提示词（预留脚本支持），启用后全局生效。
+            </p>
+          </div>
+          <el-button type="primary" data-test="create-coder-plugin" @click="openCreatePlugin">
+            新建 Plugin
+          </el-button>
+        </header>
+        <div class="form-measure">
+          <div v-if="pluginsLoading" class="py-2">
+            <el-skeleton :rows="2" />
+          </div>
+          <div v-else-if="plugins.length === 0" class="plugin-empty">
+            暂无已配置的 Plugin。点击右上角「新建 Plugin」即可通过 Hook 注入提示词验证新能力。
+          </div>
+          <ul v-else class="plugin-list">
+            <li v-for="plugin in plugins" :key="plugin.id" class="plugin-row">
+              <div class="plugin-main">
+                <div class="plugin-title-line">
+                  <strong class="plugin-name">{{ plugin.name }}</strong>
+                  <el-tag :type="plugin.enabled ? 'success' : 'info'">
+                    {{ plugin.enabled ? '已启用' : '已停用' }}
+                  </el-tag>
+                </div>
+                <p v-if="plugin.description" class="plugin-desc">{{ plugin.description }}</p>
+                <div v-if="activeHookLabels(plugin).length > 0" class="plugin-hooks">
+                  <el-tag v-for="label in activeHookLabels(plugin)" :key="label">
+                    {{ label }}
+                  </el-tag>
+                </div>
+              </div>
+              <div class="plugin-actions">
+                <el-switch
+                  :model-value="plugin.enabled"
+                  :aria-label="`切换 ${plugin.name} 启用状态`"
+                  @change="(val: boolean | string | number) => togglePluginEnabled(plugin, Boolean(val))"
+                />
+                <el-button link type="primary" size="small" @click="openEditPlugin(plugin)">编辑</el-button>
+                <el-button link type="danger" size="small" @click="handleDeletePlugin(plugin)">删除</el-button>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Section 5: Extensibility Slots -->
       <section class="surface-card" aria-labelledby="coder-ext-title">
         <header class="surface-card-head surface-card-head-split">
           <h2 id="coder-ext-title" class="surface-card-title">规划中扩展能力</h2>
@@ -182,6 +348,14 @@ async function save() {
     <div v-else class="page-scroll-body">
       <el-skeleton :rows="3" />
     </div>
+
+    <CoderPluginDialog
+      v-if="pluginDialogVisible"
+      :plugin="editingPlugin"
+      :saving="pluginSaving"
+      @save="handleSavePlugin"
+      @cancel="closePluginDialog"
+    />
   </section>
 </template>
 
@@ -318,5 +492,74 @@ async function save() {
 
 .roadmap-desc {
   color: var(--color-text-muted);
+}
+
+.plugin-empty {
+  padding: 12px 14px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  font-size: var(--text-size-12);
+  color: var(--color-text-muted);
+}
+
+.plugin-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plugin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+
+.plugin-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plugin-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.plugin-name {
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.plugin-desc {
+  margin: 0;
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+}
+
+.plugin-hooks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.plugin-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 </style>

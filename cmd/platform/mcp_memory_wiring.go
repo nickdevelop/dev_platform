@@ -12,6 +12,7 @@ import (
 	"devplatform/internal/app/mcp"
 	"devplatform/internal/app/memory"
 	"devplatform/internal/app/projects"
+	"devplatform/internal/app/settings"
 	coremcp "devplatform/internal/core/mcp"
 	"devplatform/internal/providers/builtin"
 )
@@ -120,6 +121,52 @@ func (h *builtinMemoryHook) OnTurnCompleted(directory, sessionID, userText, assi
 		AssistantText: assistantText,
 		SourceLabel:   "embedded_agent",
 	})
+}
+
+// builtinPluginProvider adapts settings.Service onto builtin.PluginProvider.
+type builtinPluginProvider struct {
+	settings *settings.Service
+}
+
+func (p *builtinPluginProvider) ListEnabledPlugins(ctx context.Context) ([]builtin.CoderPlugin, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if p.settings == nil {
+		return nil, nil
+	}
+	items, err := p.settings.EnabledCoderPlugins()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]builtin.CoderPlugin, 0, len(items))
+	for _, item := range items {
+		out = append(out, builtin.CoderPlugin{
+			ID:                item.ID,
+			Name:              item.Name,
+			Description:       item.Description,
+			Enabled:           item.Enabled,
+			BeforeUserMessage: toBuiltinPluginAction(item.BeforeUserMessage),
+			BeforeToolCall:    toBuiltinPluginAction(item.BeforeToolCall),
+			AfterToolCall:     toBuiltinPluginAction(item.AfterToolCall),
+			BeforeTurnEnd:     toBuiltinPluginAction(item.BeforeTurnEnd),
+			BeforeCompact:     toBuiltinPluginAction(item.BeforeCompact),
+		})
+	}
+	return out, nil
+}
+
+func toBuiltinPluginAction(a *settings.CoderPluginHookAction) *builtin.PluginHookAction {
+	if a == nil {
+		return nil
+	}
+	return &builtin.PluginHookAction{
+		Mode:       a.Mode,
+		Prompt:     a.Prompt,
+		ToolNames:  a.ToolNames,
+		ScriptLang: a.ScriptLang,
+		ScriptCode: a.ScriptCode,
+	}
 }
 
 // chatScopedToolBuilder merges platformtools and selected MCP tools per ChatGroup/BotChannel.

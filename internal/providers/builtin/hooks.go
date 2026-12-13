@@ -36,30 +36,70 @@ type AfterToolCallArgs struct {
 	IsError   *bool
 }
 
+// BeforeUserMessageArgs is passed to BeforeUserMessageHook handlers once per user message
+// before building the LLM prompt, allowing prompt rewriting or enrichment.
+type BeforeUserMessageArgs struct {
+	SessionID string
+	Directory string
+	Text      *string
+}
+
+// BeforeTurnEndArgs is passed to BeforeTurnEndHook handlers when the model produces
+// no tool calls and is about to finish the turn. Setting InjectPrompt interrupts
+// completion, appends the prompt to LLM context (without a user chat bubble), and
+// continues the turn loop.
+type BeforeTurnEndArgs struct {
+	SessionID     string
+	Directory     string
+	TurnID        string
+	AssistantText string
+	InjectPrompt  *string
+}
+
 // BeforeCompactArgs is passed to BeforeCompactHook handlers prior to context compaction.
 // Returning an error cancels the compaction attempt.
 type BeforeCompactArgs struct {
-	SessionID string
-	Directory string
-	Endpoint  ModelEndpoint
-	Records   []TranscriptRecord
+	SessionID   string
+	Directory   string
+	Endpoint    ModelEndpoint
+	Records     []TranscriptRecord
+	ExtraPrompt *string
 }
 
 type (
-	PrepareContextHook func(ctx context.Context, args *PrepareContextArgs) error
-	BeforeToolCallHook func(ctx context.Context, args *BeforeToolCallArgs) error
-	AfterToolCallHook  func(ctx context.Context, args *AfterToolCallArgs)
-	BeforeCompactHook  func(ctx context.Context, args *BeforeCompactArgs) error
+	BeforeUserMessageHook func(ctx context.Context, args *BeforeUserMessageArgs) error
+	PrepareContextHook    func(ctx context.Context, args *PrepareContextArgs) error
+	BeforeToolCallHook    func(ctx context.Context, args *BeforeToolCallArgs) error
+	AfterToolCallHook     func(ctx context.Context, args *AfterToolCallArgs)
+	BeforeTurnEndHook     func(ctx context.Context, args *BeforeTurnEndArgs) error
+	BeforeCompactHook     func(ctx context.Context, args *BeforeCompactArgs) error
 )
 
 // HookPipeline holds extensible lifecycle hooks around the agent loop.
 // Builtin defenses (schema validation, context compaction) and future extensions
-// attach to these four seams without coupling into the loop core.
+// attach to these seams without coupling into the loop core.
 type HookPipeline struct {
-	PrepareContext []PrepareContextHook
-	BeforeToolCall []BeforeToolCallHook
-	AfterToolCall  []AfterToolCallHook
-	BeforeCompact  []BeforeCompactHook
+	BeforeUserMessage []BeforeUserMessageHook
+	PrepareContext    []PrepareContextHook
+	BeforeToolCall    []BeforeToolCallHook
+	AfterToolCall     []AfterToolCallHook
+	BeforeTurnEnd     []BeforeTurnEndHook
+	BeforeCompact     []BeforeCompactHook
+}
+
+func (hp *HookPipeline) runBeforeUserMessage(ctx context.Context, args *BeforeUserMessageArgs) error {
+	if hp == nil {
+		return nil
+	}
+	for _, h := range hp.BeforeUserMessage {
+		if h == nil {
+			continue
+		}
+		if err := h(ctx, args); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (hp *HookPipeline) runPrepareContext(ctx context.Context, args *PrepareContextArgs) error {
@@ -102,6 +142,21 @@ func (hp *HookPipeline) runAfterToolCall(ctx context.Context, args *AfterToolCal
 		}
 		h(ctx, args)
 	}
+}
+
+func (hp *HookPipeline) runBeforeTurnEnd(ctx context.Context, args *BeforeTurnEndArgs) error {
+	if hp == nil {
+		return nil
+	}
+	for _, h := range hp.BeforeTurnEnd {
+		if h == nil {
+			continue
+		}
+		if err := h(ctx, args); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (hp *HookPipeline) runBeforeCompact(ctx context.Context, args *BeforeCompactArgs) error {

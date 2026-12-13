@@ -123,8 +123,9 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		return out, nil
 	}
 
+	enabledPlugins := a.loadEnabledPlugins(ctx)
 	_ = records
-	currentUserMsg := a.buildTurnUserMessage(ctx, inst.directory, message, endpoint)
+	currentUserMsg := a.buildTurnUserMessage(ctx, ref.SessionID, inst.directory, message, endpoint, enabledPlugins)
 	messages := make([]chatMessage, 0, len(records)+2)
 	if staticPrompt != "" {
 		messages = append(messages, textMessage("system", staticPrompt))
@@ -147,6 +148,8 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 	limit := a.stepLimit()
 	doom := &doomLoopTracker{}
 	overflowRetries := 0
+	firedEndPlugins := make(map[string]bool)
+	endHookFired := false
 	for steps := 1; ctx.Err() == nil; steps++ {
 		if limit > 0 && steps > limit {
 			a.failTurn(inst, ref, current, "step_limit",
@@ -167,7 +170,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		// Proactive context compaction when approaching the model context window.
 		if shouldCompactProactively(messages, endpoint) {
 			keepTokens := contextWindowFor(endpoint) / compactionKeepFraction
-			if compacted, cerr := a.tryCompact(ctx, ref, state, inst.directory, endpoint, keepTokens, false); cerr == nil && compacted {
+			if compacted, cerr := a.tryCompact(ctx, ref, state, inst.directory, endpoint, keepTokens, false, enabledPlugins); cerr == nil && compacted {
 				if rebuilt, rerr := rebuildMessages(currentUserMsg); rerr == nil {
 					messages = rebuilt
 				}
@@ -234,7 +237,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 			if isContextOverflowError(streamErr) && overflowRetries < maxOverflowCompactionRetries {
 				overflowRetries++
 				keepTokens := contextWindowFor(endpoint) / (compactionKeepFraction * 2)
-				if compacted, cerr := a.tryCompact(ctx, ref, state, inst.directory, endpoint, keepTokens, true); cerr == nil && compacted {
+				if compacted, cerr := a.tryCompact(ctx, ref, state, inst.directory, endpoint, keepTokens, true, enabledPlugins); cerr == nil && compacted {
 					if rebuilt, rerr := rebuildMessages(currentUserMsg); rerr == nil {
 						messages = rebuilt
 						steps--
@@ -254,7 +257,17 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 
 		if len(result.ToolCalls) == 0 {
 			if steerMsgs := a.popSteering(state); len(steerMsgs) > 0 {
-				a.applySteeringMessages(ctx, inst, ref, state, endpoint, &messages, steerMsgs)
+				a.applySteeringMessages(ctx, inst, ref, state, endpoint, &messages, steerMsgs, enabledPlugins)
+				continue
+			}
+			if endPrompt := a.collectBeforeTurnEndPrompt(ctx, ref.SessionID, inst.directory, current.id, result.Text, enabledPlugins, firedEndPlugins, &endHookFired); endPrompt != "" {
+				// Record the assistant's interim reply into context so the next
+				// completion sees what it was about to finish with, then inject
+				// the internal self-check prompt without emitting a user bubble.
+				if strings.TrimSpace(result.Text) != "" {
+					messages = append(messages, textMessage("assistant", result.Text))
+				}
+				messages = append(messages, textMessage("user", endPrompt))
 				continue
 			}
 			a.finalizeTurn(inst, ref, state, current, endpoint, message.Text, result)
@@ -271,7 +284,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		})
 
 		for idx, call := range result.ToolCalls {
-			exit, toolFailed := a.executeToolCall(ctx, inst, ref, state, mode, current, &messages, call, extMap, schemaByName)
+			exit, toolFailed := a.executeToolCall(ctx, inst, ref, state, mode, current, &messages, call, extMap, schemaByName, enabledPlugins)
 			if exit == toolLoopExitCancelled {
 				a.cancelTurn(inst, ref, current)
 				return
@@ -285,7 +298,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 				for _, skipped := range result.ToolCalls[idx+1:] {
 					a.skipToolCallForSteering(inst, ref, state, &messages, skipped)
 				}
-				a.applySteeringMessages(ctx, inst, ref, state, endpoint, &messages, steerMsgs)
+				a.applySteeringMessages(ctx, inst, ref, state, endpoint, &messages, steerMsgs, enabledPlugins)
 				break
 			}
 		}
@@ -373,6 +386,7 @@ func (a *Adapter) executeToolCall(
 	call wireToolCall,
 	extMap map[string]ExternalToolDef,
 	schemaByName map[string]*toolSchema,
+	enabledPlugins []CoderPlugin,
 ) (toolLoopExit, bool) {
 	callID := call.ID
 	if callID == "" {
@@ -464,6 +478,9 @@ func (a *Adapter) executeToolCall(
 		Output:    &output,
 		IsError:   &isErr,
 	})
+	if pluginNotes := collectPluginToolNotes(toolName, enabledPlugins); pluginNotes != "" {
+		output += "\n\n" + pluginNotes
+	}
 	// Publish the raw tool output; the stored transcript keeps the same
 	// model-facing output so later turns rebuild an honest context.
 	a.publishToolResult(inst, ref, state, callID, output, isErr)
@@ -673,22 +690,50 @@ func (a *Adapter) seededRecordCount(sessionID string) int {
 	return len(records)
 }
 
-func (a *Adapter) buildTurnUserMessage(ctx context.Context, directory string, message agents.SendMessageRequest, endpoint ModelEndpoint) chatMessage {
+func (a *Adapter) loadEnabledPlugins(ctx context.Context) []CoderPlugin {
+	if a.plugins == nil {
+		return nil
+	}
+	list, err := a.plugins.ListEnabledPlugins(ctx)
+	if err != nil {
+		return nil
+	}
+	return list
+}
+
+func (a *Adapter) buildTurnUserMessage(ctx context.Context, sessionID, directory string, message agents.SendMessageRequest, endpoint ModelEndpoint, plugins []CoderPlugin) chatMessage {
+	enriched := message
+	if err := a.hooks.runBeforeUserMessage(ctx, &BeforeUserMessageArgs{
+		SessionID: sessionID,
+		Directory: directory,
+		Text:      &enriched.Text,
+	}); err == nil {
+		// Hook may have rewritten enriched.Text directly.
+	}
+	var pluginPrompts []string
+	for _, p := range plugins {
+		if prompt := p.BeforeUserMessage.activePrompt(); prompt != "" {
+			pluginPrompts = append(pluginPrompts, fmt.Sprintf("[%s]\n%s", p.Name, prompt))
+		}
+	}
+
 	var prefixes []string
 	if a.prompts != nil {
 		if brief := strings.TrimSpace(a.prompts.dynamicBrief()); brief != "" {
 			prefixes = append(prefixes, brief)
 		}
 	}
-	if a.memoryHook != nil && strings.TrimSpace(message.Text) != "" {
-		if recalled, rErr := a.memoryHook.RecallContext(ctx, directory, message.Text); rErr == nil && strings.TrimSpace(recalled) != "" {
+	if a.memoryHook != nil && strings.TrimSpace(enriched.Text) != "" {
+		if recalled, rErr := a.memoryHook.RecallContext(ctx, directory, enriched.Text); rErr == nil && strings.TrimSpace(recalled) != "" {
 			prefixes = append(prefixes, strings.TrimSpace(recalled))
 		}
 	}
-	if len(prefixes) == 0 {
-		return userChatMessage(message, endpoint)
+	if len(pluginPrompts) > 0 {
+		prefixes = append(prefixes, "[Plugin 提示词注入]\n"+strings.Join(pluginPrompts, "\n\n"))
 	}
-	enriched := message
+	if len(prefixes) == 0 {
+		return userChatMessage(enriched, endpoint)
+	}
 	prefixBlock := "[当前轮次上下文]\n" + strings.Join(prefixes, "\n\n")
 	if strings.TrimSpace(enriched.Text) != "" {
 		enriched.Text = prefixBlock + "\n\n---\n\n" + enriched.Text
@@ -715,20 +760,32 @@ func (a *Adapter) tryCompact(
 	endpoint ModelEndpoint,
 	keepTokens int,
 	force bool,
+	plugins []CoderPlugin,
 ) (bool, error) {
 	records, err := a.loadTranscriptRecords(ctx, ref.SessionID)
 	if err != nil {
 		return false, err
 	}
+	var extraPrompt string
 	if herr := a.hooks.runBeforeCompact(ctx, &BeforeCompactArgs{
-		SessionID: ref.SessionID,
-		Directory: directory,
-		Endpoint:  endpoint,
-		Records:   records,
+		SessionID:   ref.SessionID,
+		Directory:   directory,
+		Endpoint:    endpoint,
+		Records:     records,
+		ExtraPrompt: &extraPrompt,
 	}); herr != nil {
 		return false, herr
 	}
-	_, compacted, err := a.compactTranscript(ctx, ref, state, endpoint, keepTokens, force)
+	var pluginParts []string
+	if strings.TrimSpace(extraPrompt) != "" {
+		pluginParts = append(pluginParts, strings.TrimSpace(extraPrompt))
+	}
+	for _, p := range plugins {
+		if prompt := p.BeforeCompact.activePrompt(); prompt != "" {
+			pluginParts = append(pluginParts, fmt.Sprintf("[%s] %s", p.Name, prompt))
+		}
+	}
+	_, compacted, err := a.compactTranscript(ctx, ref, state, endpoint, keepTokens, force, strings.Join(pluginParts, "\n"))
 	return compacted, err
 }
 
@@ -820,6 +877,7 @@ func (a *Adapter) applySteeringMessages(
 	endpoint ModelEndpoint,
 	messages *[]chatMessage,
 	steerings []agents.SendMessageRequest,
+	plugins []CoderPlugin,
 ) {
 	for _, steer := range steerings {
 		now := a.now()
@@ -832,6 +890,62 @@ func (a *Adapter) applySteeringMessages(
 			Timestamp: now,
 			Message:   &agents.MessagePayload{Role: "user", Text: steer.Text, Images: steer.Images, Final: true},
 		})
-		*messages = append(*messages, a.buildTurnUserMessage(ctx, inst.directory, steer, endpoint))
+		*messages = append(*messages, a.buildTurnUserMessage(ctx, ref.SessionID, inst.directory, steer, endpoint, plugins))
 	}
+}
+
+func collectPluginToolNotes(toolName string, plugins []CoderPlugin) string {
+	var notes []string
+	for _, p := range plugins {
+		if p.BeforeToolCall.matchesTool(toolName) {
+			if prompt := p.BeforeToolCall.activePrompt(); prompt != "" {
+				notes = append(notes, fmt.Sprintf("[Plugin 前置提示 - %s]\n%s", p.Name, prompt))
+			}
+		}
+		if p.AfterToolCall.matchesTool(toolName) {
+			if prompt := p.AfterToolCall.activePrompt(); prompt != "" {
+				notes = append(notes, fmt.Sprintf("[Plugin 工具后提示 - %s]\n%s", p.Name, prompt))
+			}
+		}
+	}
+	return strings.Join(notes, "\n\n")
+}
+
+func (a *Adapter) collectBeforeTurnEndPrompt(
+	ctx context.Context,
+	sessionID string,
+	directory string,
+	turnID string,
+	assistantText string,
+	plugins []CoderPlugin,
+	firedEndPlugins map[string]bool,
+	endHookFired *bool,
+) string {
+	var prompts []string
+	if endHookFired != nil && !*endHookFired {
+		var hookPrompt string
+		if err := a.hooks.runBeforeTurnEnd(ctx, &BeforeTurnEndArgs{
+			SessionID:     sessionID,
+			Directory:     directory,
+			TurnID:        turnID,
+			AssistantText: assistantText,
+			InjectPrompt:  &hookPrompt,
+		}); err == nil && strings.TrimSpace(hookPrompt) != "" {
+			*endHookFired = true
+			prompts = append(prompts, strings.TrimSpace(hookPrompt))
+		}
+	}
+	for _, p := range plugins {
+		if firedEndPlugins[p.ID] {
+			continue
+		}
+		if prompt := p.BeforeTurnEnd.activePrompt(); prompt != "" {
+			firedEndPlugins[p.ID] = true
+			prompts = append(prompts, fmt.Sprintf("[Plugin 回合结束前自检 - %s]\n%s", p.Name, prompt))
+		}
+	}
+	if len(prompts) == 0 {
+		return ""
+	}
+	return strings.Join(prompts, "\n\n")
 }

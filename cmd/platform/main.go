@@ -437,6 +437,7 @@ func runServer(args []string) error {
 		},
 		ExternalTools:  &builtinMCPTools{mcp: mcpService, projects: projPathResolver},
 		TurnMemoryHook: &builtinMemoryHook{memory: memoryService},
+		PluginProvider: &builtinPluginProvider{settings: settingsService},
 	})
 	if err := registry.Register(agents.BackendBuiltin, builtinAdapter); err != nil {
 		return fmt.Errorf("register builtin adapter: %w", err)

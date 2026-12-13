@@ -267,6 +267,7 @@ func (a *Adapter) compactTranscript(
 	endpoint ModelEndpoint,
 	keepTokens int,
 	force bool,
+	extraPrompt string,
 ) (*compactionRecord, bool, error) {
 	records, err := a.loadTranscriptRecords(ctx, ref.SessionID)
 	if err != nil {
@@ -283,8 +284,12 @@ func (a *Adapter) compactTranscript(
 		serialized = serialized[len(serialized)-120*1024:]
 	}
 
+	sysPrompt := compactionSystemPrompt
+	if strings.TrimSpace(extraPrompt) != "" {
+		sysPrompt += "\n\n额外压缩要求：\n" + strings.TrimSpace(extraPrompt)
+	}
 	req := []chatMessage{
-		textMessage("system", compactionSystemPrompt),
+		textMessage("system", sysPrompt),
 		textMessage("user", "请压缩以下历史对话：\n\n"+serialized),
 	}
 	res, err := a.completions.streamChat(ctx, endpoint, req, nil, nil)
