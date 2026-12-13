@@ -124,6 +124,9 @@ type Capabilities struct {
 	// lightweight draft session before the first turn to discover live
 	// session-scoped models and native slash commands.
 	SessionPrewarm bool `json:"sessionPrewarm"`
+	// SessionReference reports whether the backend can resolve referenced
+	// session context via the platform MCP tool (session_read).
+	SessionReference bool `json:"sessionReference"`
 }
 
 // ModelInfo is one model an agent can run, as the backend reports it. ID is

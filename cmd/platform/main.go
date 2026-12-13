@@ -492,6 +492,12 @@ func runServer(args []string) error {
 		}),
 	)
 	defer sessionService.Close()
+	mcpService.RegisterBuiltin(mcp.BuiltinRegistration{
+		Slug:        sessions.BuiltinMCPProviderSlug,
+		Name:        "会话上下文",
+		Description: "平台内置会话引用读取服务（短会话直出，长会话导出临时文件按需查阅）",
+		Provider:    sessions.NewMCPProvider(sessionService),
+	})
 	promptRepo := prompts.NewRepository(db)
 	promptService := prompts.NewService(promptRepo)
 	platformTools := platformtools.NewExecutor(projectService, promptService, sessionService).Configure(

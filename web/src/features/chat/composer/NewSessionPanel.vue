@@ -42,7 +42,7 @@ import { ProviderSlashSource } from './dropdown/sources/ProviderSlashSource'
 import { WorkspaceFileSource } from './dropdown/sources/WorkspaceFileSource'
 import { PromptMentionSource } from './dropdown/sources/PromptMentionSource'
 import { SessionMentionSource } from './dropdown/sources/SessionMentionSource'
-import { fetchReferencedSessionContexts, resolveSessionMentions } from './sessionMentionResolver'
+import { buildReferencedSessionTags, resolveSessionMentions } from './sessionMentionResolver'
 import ComposerImageTray from './ComposerImageTray.vue'
 import ChatComposerFrame from './ChatComposerFrame.vue'
 import ComposerCommentCards from './ComposerCommentCards.vue'
@@ -589,12 +589,13 @@ const dropdown = useComposerDropdown({
       () => true,
       attachPromptTag,
     ),
-    // The panel has no open session yet, so mentions resolve against the
-    // project's previously loaded session index.
+    // Session references query the project's live backend session list and are
+    // gated by the selected backend's sessionReference capability.
     new SessionMentionSource(
-      () => (selectedProjectId.value ? sessions.sessionsByProject[selectedProjectId.value] ?? [] : []),
+      () => selectedProjectId.value ?? 0,
       () => '',
       attachSessionTag,
+      () => sessionMode.value !== 'collab' && selectedCapabilities.value?.sessionReference === true,
     ),
   ],
   text: messageText,
@@ -825,12 +826,7 @@ async function createSession() {
           getSessionHistory(targetProjectId, targetId, options),
         )
         const textWithCards = buildCodeCommentsMessage(commentCards.value, textToSend)
-        const sessionContexts =
-          attachedSessions.value.length > 0
-            ? await fetchReferencedSessionContexts(attachedSessions.value, (targetId, options) =>
-                getSessionHistory(targetProjectId, targetId, options),
-              )
-            : []
+        const sessionContexts: string[] = []
         finalPrompt = assembleComposerMessage({
           role: attachedRolePrompt.value,
           flow: attachedFlowPrompt.value,
@@ -877,10 +873,8 @@ async function createSession() {
         : ''
     const textWithCards = buildCodeCommentsMessage(commentCards.value, textToSend)
     const sessionContexts =
-      attachedSessions.value.length > 0
-        ? await fetchReferencedSessionContexts(attachedSessions.value, (targetId, options) =>
-            getSessionHistory(targetProjectId, targetId, options),
-          )
+      attachedSessions.value.length > 0 && selectedCapabilities.value?.sessionReference === true
+        ? buildReferencedSessionTags(attachedSessions.value)
         : []
     finalMessage = assembleComposerMessage({
       role: attachedRolePrompt.value,

@@ -268,6 +268,7 @@ func (a *Adapter) Capabilities() agents.Capabilities {
 		ToolConfirmation: true,
 		Interrupt:        true,
 		SessionPrewarm:   true,
+		SessionReference: a.options.ResolveMCPGateway != nil,
 	}
 	if a.options.CapabilitiesOverride != nil {
 		return a.options.CapabilitiesOverride(base)

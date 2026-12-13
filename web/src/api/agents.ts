@@ -22,6 +22,7 @@ export interface Capabilities {
   sessionHistory: boolean
   rawEvents: boolean
   sessionPrewarm?: boolean
+  sessionReference?: boolean
 }
 
 // A backend id as the platform catalog names it. The set is not enumerated in

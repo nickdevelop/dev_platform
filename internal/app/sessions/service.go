@@ -176,6 +176,7 @@ type StoreRepository interface {
 	GetByNative(projectID uint, backend, nativeID string) (database.AgentSession, error)
 	List(projectID uint) ([]database.AgentSession, error)
 	ListPaged(projectID uint, limit, offset int) ([]database.AgentSession, int, error)
+	ListPagedFiltered(projectID uint, limit, offset int, filter store.ListFilter) ([]database.AgentSession, int, error)
 	Update(row database.AgentSession) error
 	UpdateOnContinue(row database.AgentSession) error
 	UpdateStatus(id, status string) error

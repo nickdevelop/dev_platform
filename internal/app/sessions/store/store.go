@@ -7,6 +7,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -71,15 +72,40 @@ func (r *Store) List(projectID uint) ([]database.AgentSession, error) {
 	return rows, nil
 }
 
+// ListFilter specifies optional server-side filters for ListPagedFiltered.
+type ListFilter struct {
+	Query         string
+	Kind          string
+	ExcludeSource string
+}
+
 // ListPaged returns a page of a project's sessions, ordered by updated_at DESC, created_at DESC, id DESC.
 // If limit <= 0, it returns all sessions.
 // It returns (rows, total, error).
 func (r *Store) ListPaged(projectID uint, limit, offset int) ([]database.AgentSession, int, error) {
+	return r.ListPagedFiltered(projectID, limit, offset, ListFilter{})
+}
+
+// ListPagedFiltered returns a filtered page of a project's sessions, ordered by updated_at DESC, created_at DESC, id DESC.
+func (r *Store) ListPagedFiltered(projectID uint, limit, offset int, filter ListFilter) ([]database.AgentSession, int, error) {
+	base := r.db.Model(&database.AgentSession{}).Where("project_id = ?", projectID)
+	if kind := strings.TrimSpace(filter.Kind); kind != "" {
+		base = base.Where("kind = ?", kind)
+	}
+	if excl := strings.TrimSpace(filter.ExcludeSource); excl != "" {
+		base = base.Where("(source IS NULL OR source != ?)", excl)
+	}
+	if q := strings.TrimSpace(filter.Query); q != "" {
+		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(q))
+		pattern := "%" + escaped + "%"
+		base = base.Where(`(LOWER(title) LIKE ? ESCAPE '\' OR LOWER(id) LIKE ? ESCAPE '\')`, pattern, pattern)
+	}
+
 	var total int64
-	if err := r.db.Model(&database.AgentSession{}).Where("project_id = ?", projectID).Count(&total).Error; err != nil {
+	if err := base.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("sessions: count project %d: %w", projectID, err)
 	}
-	query := r.db.Where("project_id = ?", projectID).Order("updated_at DESC, created_at DESC, id DESC")
+	query := base.Order("updated_at DESC, created_at DESC, id DESC")
 	if limit > 0 {
 		query = query.Limit(limit).Offset(offset)
 	}

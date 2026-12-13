@@ -83,6 +83,23 @@ function escapeSessionAttr(value: string): string {
     .replace(/[\r\n\t]/g, ' ')
 }
 
+export function formatReferencedSessionTag(session: ReferencedSessionItem): string {
+  const safeId = escapeSessionAttr(session.id)
+  const safeTitle = escapeSessionAttr(session.title || `会话 ${session.id.slice(0, 8)}`)
+  return `<referenced_session id="${safeId}" title="${safeTitle}" />`
+}
+
+export function buildReferencedSessionTags(sessions: readonly ReferencedSessionItem[]): string[] {
+  const tags: string[] = []
+  const seen = new Set<string>()
+  for (const session of sessions) {
+    if (!session.id || seen.has(session.id)) continue
+    seen.add(session.id)
+    tags.push(formatReferencedSessionTag(session))
+  }
+  return tags
+}
+
 export async function fetchReferencedSessionContexts(
   sessions: readonly ReferencedSessionItem[],
   fetchHistory: (sessionId: string, options?: SessionHistoryFetchOptions) => Promise<SessionHistory>,

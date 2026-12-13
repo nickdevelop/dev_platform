@@ -196,6 +196,7 @@ func (a *Adapter) Capabilities() agents.Capabilities {
 		ToolConfirmation: true,
 		Interrupt:        true,
 		SessionHistory:   true,
+		SessionReference: true,
 	}
 }
 

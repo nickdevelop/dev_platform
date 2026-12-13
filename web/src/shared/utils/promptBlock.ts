@@ -71,7 +71,7 @@ const PROMPT_BLOCK_RE = /^\s*<(Role|Flow)\s+name="([^"]*)"\s*>([\s\S]*?)<\/\1>\s
 const PROMPT_NAME_BREAKS_RE = /[\r\n\t]/g
 
 const REFERENCED_SESSION_SELF_CLOSING_RE =
-  /<referenced_session\s+id="([^"]*)"\s+title="([^"]*)"(?:\s+unavailable="true")?\s*\/>/g
+  /<referenced_session\s+id="([^"]*)"\s+title="([^"]*)"(?:\s+unavailable="(true|false)")?\s*\/>/g
 const REFERENCED_SESSION_BLOCK_RE =
   /<referenced_session\s+id="([^"]*)"\s+title="([^"]*)"(?:\s+unavailable="(true|false)")?\s*>([\s\S]*?)<\/referenced_session>/g
 
@@ -231,12 +231,12 @@ export function parseUserMessageBlocks(text: string): ParsedUserMessage {
 
   remaining = remaining.replace(
     REFERENCED_SESSION_SELF_CLOSING_RE,
-    (_full, id: string, title: string) => {
+    (_full, id: string, title: string, unavailable: string | undefined) => {
       sessions.push({
         id: decodePromptName(id),
         title: decodePromptName(title),
         body: '',
-        unavailable: true,
+        unavailable: unavailable === 'true',
       })
       return ''
     },

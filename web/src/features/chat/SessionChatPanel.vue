@@ -61,7 +61,7 @@ import { ProviderSlashSource as PlatformSlashSource } from './composer/dropdown/
 import { WorkspaceFileSource } from './composer/dropdown/sources/WorkspaceFileSource'
 import { PromptMentionSource } from './composer/dropdown/sources/PromptMentionSource'
 import { SessionMentionSource } from './composer/dropdown/sources/SessionMentionSource'
-import { fetchReferencedSessionContexts, resolveSessionMentions } from './composer/sessionMentionResolver'
+import { buildReferencedSessionTags, resolveSessionMentions } from './composer/sessionMentionResolver'
 import { getSessionHistory } from '../../api/sessions'
 import type { ImageAttachment } from '../../api/messageTypes'
 import {
@@ -226,9 +226,10 @@ const promptSource = new PromptMentionSource(
 )
 
 const sessionSource = new SessionMentionSource(
-  () => sessions.sessions,
+  () => props.projectId,
   () => props.sessionId,
   attachSessionTag,
+  () => activeSession.value?.capabilities?.sessionReference === true,
 )
 
 const dropdown = useComposerDropdown({
@@ -848,10 +849,8 @@ async function send() {
     )
     const textWithCards = buildCodeCommentsMessage(commentCards.value, resolvedText)
     const sessionContexts =
-      attachedSessions.value.length > 0
-        ? await fetchReferencedSessionContexts(attachedSessions.value, (targetId, options) =>
-            getSessionHistory(props.projectId, targetId, options),
-          )
+      attachedSessions.value.length > 0 && activeSession.value?.capabilities?.sessionReference === true
+        ? buildReferencedSessionTags(attachedSessions.value)
         : []
     textToSend = assembleComposerMessage({
       role: allowRolePrompt.value ? attachedRolePrompt.value : null,

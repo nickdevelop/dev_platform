@@ -88,6 +88,7 @@ func TestContractsCapabilityCombinations(t *testing.T) {
 	for _, key := range []string{
 		"streaming", "sessionDiscovery", "sessionContinue", "stop",
 		"modelSelection", "toolCallEvents", "toolConfirmation", "interrupt",
+		"sessionReference",
 	} {
 		if !strings.Contains(string(data), `"`+key+`":false`) {
 			t.Errorf("marshaled Capabilities %s lacks explicit key %q", data, key)

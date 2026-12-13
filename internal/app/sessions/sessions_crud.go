@@ -10,6 +10,7 @@ import (
 
 	"devplatform/internal/app/database"
 	"devplatform/internal/app/instances"
+	"devplatform/internal/app/sessions/store"
 	"devplatform/internal/core/agents"
 	"devplatform/internal/core/textutil"
 )
@@ -30,6 +31,15 @@ func (s *Service) List(projectID uint) ([]Session, error) {
 // When limit <= 0, all sessions are returned.
 func (s *Service) ListPaged(projectID uint, limit, offset int) ([]Session, int, error) {
 	rows, total, err := s.store.ListPaged(projectID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	return s.reconcileList(projectID, rows), total, nil
+}
+
+// ListPagedFiltered returns a filtered and paged slice of a project's sessions.
+func (s *Service) ListPagedFiltered(projectID uint, limit, offset int, filter store.ListFilter) ([]Session, int, error) {
+	rows, total, err := s.store.ListPagedFiltered(projectID, limit, offset, filter)
 	if err != nil {
 		return nil, 0, err
 	}

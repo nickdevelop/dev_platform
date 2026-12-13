@@ -54,6 +54,9 @@ export interface ListSessionsOptions {
   limit?: number
   offset?: number
   turn?: string
+  q?: string
+  kind?: SessionKind
+  excludeSource?: string
 }
 
 // Mirrors #/components/schemas/CreateAgentSessionRequest. The backend selects
@@ -247,6 +250,15 @@ export function listProjectSessions(
   }
   if (options?.turn !== undefined && options.turn !== '') {
     params.set('turn', options.turn)
+  }
+  if (options?.q !== undefined && options.q !== '') {
+    params.set('q', options.q)
+  }
+  if (options?.kind) {
+    params.set('kind', options.kind)
+  }
+  if (options?.excludeSource !== undefined && options.excludeSource !== '') {
+    params.set('excludeSource', options.excludeSource)
   }
   const qs = params.toString()
   const query = qs ? `?${qs}` : ''

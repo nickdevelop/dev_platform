@@ -354,36 +354,64 @@ async function copyMessage(entry: ChatEntry) {
                       </summary>
                       <pre class="prompt-block-body" data-test="prompt-block-body">{{ pBlock!.body }}</pre>
                     </details>
-                    <details
+                    <template
                       v-for="sBlock in parsedUserMessageFor(block.entry)!.sessions"
                       :key="sBlock.id"
-                      class="prompt-block session-ref-block"
-                      data-test="session-ref-block"
                     >
-                      <summary
-                        class="prompt-block-head"
-                        data-test="session-ref-head"
-                        title="点击展开或收起引用会话"
+                      <details
+                        v-if="sBlock.body || sBlock.unavailable"
+                        class="prompt-block session-ref-block"
+                        data-test="session-ref-block"
                       >
-                        <span class="prompt-block-icon" aria-hidden="true">
-                          <svg
-                            class="glyph-svg"
-                            viewBox="0 0 16 16"
-                            width="13"
-                            height="13"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="1.8"
-                          >
-                            <path d="M2 4h12v7H5l-3 3V4z" />
-                          </svg>
-                        </span>
-                        <span class="prompt-block-label" data-test="session-ref-label">
-                          会话 | {{ sBlock.title }}
-                        </span>
-                      </summary>
-                      <pre class="prompt-block-body" data-test="session-ref-body">{{ sBlock.body || '暂无会话摘要内容' }}</pre>
-                    </details>
+                        <summary
+                          class="prompt-block-head"
+                          data-test="session-ref-head"
+                          title="点击展开或收起引用会话"
+                        >
+                          <span class="prompt-block-icon" aria-hidden="true">
+                            <svg
+                              class="glyph-svg"
+                              viewBox="0 0 16 16"
+                              width="13"
+                              height="13"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.8"
+                            >
+                              <path d="M2 4h12v7H5l-3 3V4z" />
+                            </svg>
+                          </span>
+                          <span class="prompt-block-label" data-test="session-ref-label">
+                            会话 | {{ sBlock.title }}
+                          </span>
+                        </summary>
+                        <pre class="prompt-block-body" data-test="session-ref-body">{{ sBlock.body || '引用会话不可用' }}</pre>
+                      </details>
+                      <div
+                        v-else
+                        class="prompt-block session-ref-block"
+                        data-test="session-ref-block"
+                      >
+                        <div class="prompt-block-head" data-test="session-ref-head">
+                          <span class="prompt-block-icon" aria-hidden="true">
+                            <svg
+                              class="glyph-svg"
+                              viewBox="0 0 16 16"
+                              width="13"
+                              height="13"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.8"
+                            >
+                              <path d="M2 4h12v7H5l-3 3V4z" />
+                            </svg>
+                          </span>
+                          <span class="prompt-block-label" data-test="session-ref-label">
+                            会话 | {{ sBlock.title }}
+                          </span>
+                        </div>
+                      </div>
+                    </template>
                   </div>
                   <FoldableUserText
                     v-if="parsedUserMessageFor(block.entry)!.rest"

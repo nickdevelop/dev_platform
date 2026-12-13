@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"devplatform/internal/app/instances"
+	"devplatform/internal/app/sessions/store"
 	"devplatform/internal/core/agents"
 	"devplatform/internal/transport/httpx"
 )
@@ -218,10 +219,17 @@ func (s *Service) handleList(c *gin.Context) {
 	}
 	limitStr := c.Query("limit")
 	offsetStr := c.Query("offset")
-	if limitStr != "" {
+	q := strings.TrimSpace(c.Query("q"))
+	kind := strings.TrimSpace(c.Query("kind"))
+	excludeSource := strings.TrimSpace(c.Query("excludeSource"))
+	if limitStr != "" || q != "" || kind != "" || excludeSource != "" {
 		limit, _ := strconv.Atoi(limitStr)
 		offset, _ := strconv.Atoi(offsetStr)
-		list, total, err := s.ListPaged(id, limit, offset)
+		list, total, err := s.ListPagedFiltered(id, limit, offset, store.ListFilter{
+			Query:         q,
+			Kind:          kind,
+			ExcludeSource: excludeSource,
+		})
 		if err != nil {
 			respondServiceError(c, err)
 			return
