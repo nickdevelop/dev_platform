@@ -33,14 +33,14 @@ var forbiddenCommands = []string{
 	"init 6",
 }
 
-func handleExecuteCommand(ctx context.Context, workDir string, argsJSON string) (string, error) {
+func handleBash(ctx context.Context, workDir string, argsJSON string) (string, error) {
 	var args execCommandArgs
 	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
-		return "", fmt.Errorf("invalid execute_command arguments: %w", err)
+		return "", fmt.Errorf("invalid bash arguments: %w", err)
 	}
 	cmdStr := strings.TrimSpace(args.Command)
 	if cmdStr == "" {
-		return "", errors.New("execute_command: command is required")
+		return "", errors.New("bash: command is required")
 	}
 
 	// Security check for catastrophic commands
@@ -148,7 +148,7 @@ func handleExecuteCommand(ctx context.Context, workDir string, argsJSON string) 
 		trunc.OutputLines, trunc.TotalLines, FormatSize(trunc.OutputBytes), FormatSize(trunc.TotalBytes)))
 	if sc := SessionContextFrom(ctx); sc != nil {
 		if path, err := sc.WriteTempOutput("cmd", full); err == nil {
-			out.WriteString(fmt.Sprintf(". Full output saved to %s; use read_file with offset/limit to inspect earlier lines", path))
+			out.WriteString(fmt.Sprintf(". Full output saved to %s; use read with offset/limit to inspect earlier lines", path))
 		}
 	}
 	out.WriteString(" ...]\n")

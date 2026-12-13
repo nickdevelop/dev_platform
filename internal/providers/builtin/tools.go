@@ -13,7 +13,7 @@ func requiresApproval(toolName string, externalMeta *ExternalToolDef) bool {
 		return externalMeta.RequireApproval
 	}
 	switch toolName {
-	case tools.ToolWriteFile, tools.ToolEditFile, tools.ToolExecuteCommand:
+	case tools.ToolWrite, tools.ToolEdit, tools.ToolBash:
 		return true
 	default:
 		return false

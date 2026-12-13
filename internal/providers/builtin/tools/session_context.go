@@ -85,14 +85,14 @@ func (sc *SessionContext) CheckEditable(absPath string, displayPath string, info
 	sc.mu.Unlock()
 
 	if !seen {
-		return fmt.Errorf("file %s has not been read yet; call read_file before editing or overwriting it", displayPath)
+		return fmt.Errorf("file %s has not been read yet; call read before editing or overwriting it", displayPath)
 	}
 	currentHash := sha256.Sum256(currentContent)
 	if currentHash != snap.hash {
-		return fmt.Errorf("file %s has been modified externally since it was last read; call read_file again before editing", displayPath)
+		return fmt.Errorf("file %s has been modified externally since it was last read; call read again before editing", displayPath)
 	}
 	if info != nil && snap.size != info.Size() {
-		return fmt.Errorf("file %s size changed externally since it was last read; call read_file again before editing", displayPath)
+		return fmt.Errorf("file %s size changed externally since it was last read; call read again before editing", displayPath)
 	}
 	return nil
 }

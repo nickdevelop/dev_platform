@@ -22,8 +22,8 @@ func sseTwoReads() map[string]any {
 		"choices": []any{map[string]any{
 			"delta": map[string]any{
 				"tool_calls": []any{
-					map[string]any{"index": 0, "id": "call-1", "function": map[string]any{"name": "read_file", "arguments": `{"path":"a.txt"}`}},
-					map[string]any{"index": 1, "id": "call-2", "function": map[string]any{"name": "read_file", "arguments": `{"path":"b.txt"}`}},
+					map[string]any{"index": 0, "id": "call-1", "function": map[string]any{"name": "read", "arguments": `{"path":"a.txt"}`}},
+					map[string]any{"index": 1, "id": "call-2", "function": map[string]any{"name": "read", "arguments": `{"path":"b.txt"}`}},
 				},
 			},
 		}},
@@ -38,7 +38,7 @@ func sseOneReadWithoutID() map[string]any {
 		"choices": []any{map[string]any{
 			"delta": map[string]any{
 				"tool_calls": []any{
-					map[string]any{"index": 0, "function": map[string]any{"name": "read_file", "arguments": `{"path":"a.txt"}`}},
+					map[string]any{"index": 0, "function": map[string]any{"name": "read", "arguments": `{"path":"a.txt"}`}},
 				},
 			},
 		}},

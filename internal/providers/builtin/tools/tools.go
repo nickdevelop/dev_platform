@@ -33,17 +33,30 @@ type ToolDefinition struct {
 // ToolHandler is the execution signature for a registered workspace tool.
 type ToolHandler func(ctx context.Context, workDir string, argsJSON string) (string, error)
 
+// RegistryOptions configures a Registry instance.
+type RegistryOptions struct {
+	DataDir             string
+	DisableAutoDownload bool
+}
+
 // Registry manages the set of available builtin coding tools.
 type Registry struct {
 	definitions []ToolDefinition
 	handlers    map[string]ToolHandler
+	binMgr      *toolBinManager
 }
 
 // NewRegistry creates a registry populated with the standard builtin coding toolset.
 func NewRegistry() *Registry {
+	return NewRegistryWithOptions(RegistryOptions{})
+}
+
+// NewRegistryWithOptions creates a registry configured with platform paths and binary options.
+func NewRegistryWithOptions(opts RegistryOptions) *Registry {
 	r := &Registry{
 		definitions: make([]ToolDefinition, 0),
 		handlers:    make(map[string]ToolHandler),
+		binMgr:      newToolBinManager(opts.DataDir, opts.DisableAutoDownload),
 	}
 	r.registerAll()
 	return r
@@ -61,6 +74,9 @@ func (r *Registry) Execute(ctx context.Context, workDir string, name string, arg
 	handler, ok := r.handlers[name]
 	if !ok {
 		return "", fmt.Errorf("%w: %q", ErrToolNotFound, name)
+	}
+	if r.binMgr != nil {
+		ctx = withToolBinManager(ctx, r.binMgr)
 	}
 	return handler(ctx, workDir, argsJSON)
 }
@@ -235,7 +251,7 @@ func SafeResolveWritePath(workDir, relOrAbsPath string, extraAllowedDirs ...stri
 	return targetPath, nil
 }
 
-// ResolveReadPath resolves a relative or absolute path for read-only tools (e.g. read_file, list_directory).
+// ResolveReadPath resolves a relative or absolute path for read-only tools (e.g. read, ls).
 // Unlike SafeResolvePath which enforces workspace sandboxing for write/edit operations, ResolveReadPath
 // allows reading files across the host filesystem (e.g., user-level ~/.agents/skills or platform data skills)
 // and expands user home directory references (~).

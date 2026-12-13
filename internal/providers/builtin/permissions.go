@@ -70,13 +70,48 @@ func (a *Adapter) pendingOf(state *sessionState) []agents.PermissionRequest {
 	return out
 }
 
-// ListForms returns no pending question forms: the embedded agent has no
-// question tool yet, its whole interaction rides standard turns.
+// ListForms returns the session's pending ask_user questionnaires.
 func (a *Adapter) ListForms(ctx context.Context, ref agents.SessionRef) ([]agents.FormInfo, error) {
-	return []agents.FormInfo{}, nil
+	if err := ref.Validate(); err != nil {
+		return nil, err
+	}
+	state := a.getSession(ref.InstanceID, ref.SessionID)
+	if state == nil {
+		return []agents.FormInfo{}, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]agents.FormInfo, 0, len(state.forms))
+	for _, entry := range state.forms {
+		out = append(out, entry.info)
+	}
+	return out, nil
 }
 
-// ReplyForm rejects form answers: there are no forms to answer.
+// ReplyForm delivers a user or automation answer to a pending ask_user form.
+// An unknown or already-completed form ID wraps agents.ErrReplyExpired.
 func (a *Adapter) ReplyForm(ctx context.Context, ref agents.SessionRef, formID string, answer map[string]any) error {
-	return fmt.Errorf("%w: builtin: form %s", agents.ErrReplyExpired, formID)
+	if err := ref.Validate(); err != nil {
+		return err
+	}
+	if formID == "" {
+		return fmt.Errorf("builtin: form id is required")
+	}
+	a.mu.Lock()
+	pending, ok := a.pendingForms[formID]
+	if !ok {
+		a.mu.Unlock()
+		return fmt.Errorf("%w: builtin: form %q is not pending", agents.ErrReplyExpired, formID)
+	}
+	delete(a.pendingForms, formID)
+	a.mu.Unlock()
+
+	if answer == nil {
+		answer = map[string]any{}
+	}
+	select {
+	case pending.answer <- answer:
+	default:
+	}
+	return nil
 }

@@ -22,13 +22,13 @@ type readFileArgs struct {
 	Limit  int    `json:"limit,omitempty"`  // max lines, default 2000
 }
 
-func handleReadFile(ctx context.Context, workDir string, argsJSON string) (string, error) {
+func handleRead(ctx context.Context, workDir string, argsJSON string) (string, error) {
 	var args readFileArgs
 	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
-		return "", fmt.Errorf("invalid read_file arguments: %w", err)
+		return "", fmt.Errorf("invalid read arguments: %w", err)
 	}
 	if strings.TrimSpace(args.Path) == "" {
-		return "", errors.New("read_file: path is required")
+		return "", errors.New("read: path is required")
 	}
 
 	targetPath, err := ResolveReadPath(workDir, args.Path)
@@ -45,7 +45,7 @@ func handleReadFile(ctx context.Context, workDir string, argsJSON string) (strin
 	}
 
 	if info.IsDir() {
-		return "", fmt.Errorf("%s is a directory, use list_directory instead", args.Path)
+		return "", fmt.Errorf("%s is a directory, use ls instead", args.Path)
 	}
 
 	file, err := os.Open(targetPath)
@@ -106,7 +106,7 @@ func handleReadFile(ctx context.Context, workDir string, argsJSON string) (strin
 		return fmt.Sprintf("[File %s has only %d lines; requested offset was %d]", args.Path, lineNum, offset), nil
 	}
 
-	// Record file snapshot in session context when active so edit_file can verify
+	// Record file snapshot in session context when active so edit can verify
 	// read-before-edit and detect external modifications.
 	if sc := SessionContextFrom(ctx); sc != nil {
 		if fullBytes, rerr := os.ReadFile(targetPath); rerr == nil {
@@ -137,13 +137,13 @@ type writeFileArgs struct {
 	Content string `json:"content"`
 }
 
-func handleWriteFile(ctx context.Context, workDir string, argsJSON string) (string, error) {
+func handleWrite(ctx context.Context, workDir string, argsJSON string) (string, error) {
 	var args writeFileArgs
 	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
-		return "", fmt.Errorf("invalid write_file arguments: %w", err)
+		return "", fmt.Errorf("invalid write arguments: %w", err)
 	}
 	if strings.TrimSpace(args.Path) == "" {
-		return "", errors.New("write_file: path is required")
+		return "", errors.New("write: path is required")
 	}
 
 	targetPath, err := SafeResolveWritePath(workDir, args.Path)
@@ -190,19 +190,19 @@ type editFileArgs struct {
 	ReplaceAll bool   `json:"replace_all,omitempty"`
 }
 
-func handleEditFile(ctx context.Context, workDir string, argsJSON string) (string, error) {
+func handleEdit(ctx context.Context, workDir string, argsJSON string) (string, error) {
 	var args editFileArgs
 	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
-		return "", fmt.Errorf("invalid edit_file arguments: %w", err)
+		return "", fmt.Errorf("invalid edit arguments: %w", err)
 	}
 	if strings.TrimSpace(args.Path) == "" {
-		return "", errors.New("edit_file: path is required")
+		return "", errors.New("edit: path is required")
 	}
 	if args.OldString == "" {
-		return "", errors.New("edit_file: old_string is required")
+		return "", errors.New("edit: old_string is required")
 	}
 	if args.OldString == args.NewString {
-		return "", errors.New("edit_file: old_string and new_string must differ")
+		return "", errors.New("edit: old_string and new_string must differ")
 	}
 
 	targetPath, err := SafeResolveWritePath(workDir, args.Path)
@@ -249,8 +249,9 @@ func handleEditFile(ctx context.Context, workDir string, argsJSON string) (strin
 	return fmt.Sprintf("Successfully replaced %d occurrence(s) in %s", replacementsMade, args.Path), nil
 }
 
-type listDirArgs struct {
-	Path string `json:"path,omitempty"`
+type lsArgs struct {
+	Path  string `json:"path,omitempty"`
+	Limit int    `json:"limit,omitempty"`
 }
 
 type dirEntryItem struct {
@@ -259,18 +260,37 @@ type dirEntryItem struct {
 	Size  int64  `json:"size,omitempty"`
 }
 
-func handleListDirectory(ctx context.Context, workDir string, argsJSON string) (string, error) {
-	var args listDirArgs
+const (
+	defaultLSLimit = 500
+	maxLSLimit     = 2000
+)
+
+func handleLS(ctx context.Context, workDir string, argsJSON string) (string, error) {
+	var args lsArgs
 	if strings.TrimSpace(argsJSON) != "" {
 		_ = json.Unmarshal([]byte(argsJSON), &args)
 	}
 	if args.Path == "" {
 		args.Path = "."
 	}
+	limit := args.Limit
+	if limit <= 0 {
+		limit = defaultLSLimit
+	} else if limit > maxLSLimit {
+		limit = maxLSLimit
+	}
 
 	targetPath, err := ResolveReadPath(workDir, args.Path)
 	if err != nil {
 		return "", err
+	}
+
+	info, err := os.Stat(targetPath)
+	if err != nil {
+		return "", fmt.Errorf("ls: %w", err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("ls: %s is not a directory", args.Path)
 	}
 
 	entries, err := os.ReadDir(targetPath)
@@ -288,7 +308,7 @@ func handleListDirectory(ctx context.Context, workDir string, argsJSON string) (
 			continue
 		}
 
-		info, err := entry.Info()
+		entryInfo, err := entry.Info()
 		if err != nil {
 			continue
 		}
@@ -302,7 +322,7 @@ func handleListDirectory(ctx context.Context, workDir string, argsJSON string) (
 			files = append(files, dirEntryItem{
 				Name:  name,
 				IsDir: false,
-				Size:  info.Size(),
+				Size:  entryInfo.Size(),
 			})
 		}
 	}
@@ -310,16 +330,40 @@ func handleListDirectory(ctx context.Context, workDir string, argsJSON string) (
 	sort.Slice(dirs, func(i, j int) bool { return dirs[i].Name < dirs[j].Name })
 	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
 
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Directory %s (%d entries):\n", args.Path, len(dirs)+len(files)))
-	for _, d := range dirs {
-		sb.WriteString(fmt.Sprintf("  [DIR]  %s\n", d.Name))
-	}
-	for _, f := range files {
-		sb.WriteString(fmt.Sprintf("  [FILE] %-30s (%d bytes)\n", f.Name, f.Size))
+	totalEntries := len(dirs) + len(files)
+	if totalEntries == 0 {
+		return fmt.Sprintf("Directory %s is empty.", args.Path), nil
 	}
 
-	return sb.String(), nil
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Directory %s (%d entries):\n", args.Path, totalEntries))
+	shown := 0
+	for _, d := range dirs {
+		if shown >= limit {
+			break
+		}
+		sb.WriteString(fmt.Sprintf("  [DIR]  %s\n", d.Name))
+		shown++
+	}
+	for _, f := range files {
+		if shown >= limit {
+			break
+		}
+		sb.WriteString(fmt.Sprintf("  [FILE] %-30s (%d bytes)\n", f.Name, f.Size))
+		shown++
+	}
+
+	raw := sb.String()
+	trunc := TruncateHead(raw, DefaultMaxOutputLines, DefaultMaxOutputBytes)
+	out := trunc.Content
+	if trunc.Truncated {
+		out += fmt.Sprintf("\n[... output truncated at %s; showing %d of %d entries ...]\n",
+			FormatSize(trunc.OutputBytes), shown, totalEntries)
+	} else if totalEntries > shown {
+		out += fmt.Sprintf("\n[... %d entries limit reached (%d total entries). Increase limit or narrow path ...]\n",
+			limit, totalEntries)
+	}
+	return out, nil
 }
 
 func isBinaryMime(mime string, sample []byte) bool {

@@ -456,6 +456,9 @@ func (a *Adapter) executeToolCall(
 				if state != nil && state.toolCtx != nil {
 					execCtx = tools.WithSessionContext(ctx, state.toolCtx)
 				}
+				execCtx = tools.WithUserAsker(execCtx, func(askCtx context.Context, args tools.AskUserArgs) (string, error) {
+					return a.askUserForm(askCtx, inst, ref, state, args)
+				})
 				executed, execErr = a.registry.Execute(execCtx, inst.directory, toolName, beforeArgs.InputJSON)
 			}
 			if execErr != nil && ctx.Err() != nil {

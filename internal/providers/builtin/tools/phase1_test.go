@@ -49,9 +49,9 @@ func TestExecuteCommandSpillsTempOutputAndAutoCleans(t *testing.T) {
 	args, _ := json.Marshal(map[string]any{
 		"command": "python3 -c 'print(\"x\" * 70 + \"\\n\" )*900; print(\"TAIL_MARKER\")' 2>/dev/null || awk 'BEGIN{for(i=0;i<1000;i++) printf \"%070d\\n\", i; print \"TAIL_MARKER\"}'",
 	})
-	out, err := reg.Execute(ctx, dir, ToolExecuteCommand, string(args))
+	out, err := reg.Execute(ctx, dir, ToolBash, string(args))
 	if err != nil {
-		t.Fatalf("execute_command failed: %v", err)
+		t.Fatalf("bash failed: %v", err)
 	}
 	if !strings.Contains(out, "TAIL_MARKER") {
 		t.Fatalf("expected TAIL_MARKER in truncated tail output, got:\n%s", out)
@@ -96,29 +96,29 @@ func TestReadBeforeEditAndExternalChangeDetection(t *testing.T) {
 	})
 
 	// 1. Editing before reading must fail
-	if _, err := reg.Execute(ctx, dir, ToolEditFile, string(editArgs)); err == nil || !strings.Contains(err.Error(), "not been read yet") {
+	if _, err := reg.Execute(ctx, dir, ToolEdit, string(editArgs)); err == nil || !strings.Contains(err.Error(), "not been read yet") {
 		t.Fatalf("expected read-before-edit error, got: %v", err)
 	}
 
 	// 2. Read the file
 	readArgs, _ := json.Marshal(map[string]any{"path": "sample.txt"})
-	if _, err := reg.Execute(ctx, dir, ToolReadFile, string(readArgs)); err != nil {
-		t.Fatalf("read_file failed: %v", err)
+	if _, err := reg.Execute(ctx, dir, ToolRead, string(readArgs)); err != nil {
+		t.Fatalf("read failed: %v", err)
 	}
 
 	// 3. Simulate external modification
 	if err := os.WriteFile(filePath, []byte("hello world\nmodified externally\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reg.Execute(ctx, dir, ToolEditFile, string(editArgs)); err == nil || !strings.Contains(err.Error(), "modified externally") {
+	if _, err := reg.Execute(ctx, dir, ToolEdit, string(editArgs)); err == nil || !strings.Contains(err.Error(), "modified externally") {
 		t.Fatalf("expected external modification error, got: %v", err)
 	}
 
 	// 4. Re-read and edit succeeds
-	if _, err := reg.Execute(ctx, dir, ToolReadFile, string(readArgs)); err != nil {
+	if _, err := reg.Execute(ctx, dir, ToolRead, string(readArgs)); err != nil {
 		t.Fatalf("re-read failed: %v", err)
 	}
-	if _, err := reg.Execute(ctx, dir, ToolEditFile, string(editArgs)); err != nil {
+	if _, err := reg.Execute(ctx, dir, ToolEdit, string(editArgs)); err != nil {
 		t.Fatalf("edit after re-read failed: %v", err)
 	}
 }
@@ -138,7 +138,7 @@ func TestEditFuzzyMatchUniqueAndAmbiguous(t *testing.T) {
 	reg := NewRegistry()
 
 	readArgs, _ := json.Marshal(map[string]any{"path": "fuzzy.go"})
-	if _, err := reg.Execute(ctx, dir, ToolReadFile, string(readArgs)); err != nil {
+	if _, err := reg.Execute(ctx, dir, ToolRead, string(readArgs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -148,7 +148,7 @@ func TestEditFuzzyMatchUniqueAndAmbiguous(t *testing.T) {
 		"old_string": "\tmsg := \u201chi\u201d\n\treturn",
 		"new_string": "\tmsg := \"hello\"\n\treturn",
 	})
-	if _, err := reg.Execute(ctx, dir, ToolEditFile, string(editArgs)); err != nil {
+	if _, err := reg.Execute(ctx, dir, ToolEdit, string(editArgs)); err != nil {
 		t.Fatalf("expected fuzzy match to succeed, got: %v", err)
 	}
 
@@ -170,9 +170,9 @@ func TestReadFileByteLimit(t *testing.T) {
 
 	reg := NewRegistry()
 	readArgs, _ := json.Marshal(map[string]any{"path": "huge_line.txt"})
-	out, err := reg.Execute(context.Background(), dir, ToolReadFile, string(readArgs))
+	out, err := reg.Execute(context.Background(), dir, ToolRead, string(readArgs))
 	if err != nil {
-		t.Fatalf("read_file failed: %v", err)
+		t.Fatalf("read failed: %v", err)
 	}
 	if !strings.Contains(out, "exceeds 50.0KB byte limit") {
 		t.Fatalf("expected byte limit message, got: %s", out)

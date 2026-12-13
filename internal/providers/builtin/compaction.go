@@ -170,9 +170,9 @@ func extractTrackedFiles(prior *compactionRecord, records []TranscriptRecord) (r
 			continue
 		}
 		switch call.Name {
-		case tools.ToolReadFile:
+		case tools.ToolRead, "read_file":
 			readSet[p] = struct{}{}
-		case tools.ToolWriteFile, tools.ToolEditFile:
+		case tools.ToolWrite, tools.ToolEdit, "write_file", "edit_file":
 			modSet[p] = struct{}{}
 		}
 	}

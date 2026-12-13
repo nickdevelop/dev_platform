@@ -17,7 +17,7 @@ func applyEditMatch(content, oldStr, newStr string, replaceAll bool, displayPath
 	// 1. Exact match
 	if count := strings.Count(content, oldStr); count > 0 {
 		if count > 1 && !replaceAll {
-			return "", 0, fmt.Errorf("edit_file failed: old_string matches %d occurrences in %s. Please provide more surrounding context to uniquely identify the location, or set replace_all: true", count, displayPath)
+			return "", 0, fmt.Errorf("edit failed: old_string matches %d occurrences in %s. Please provide more surrounding context to uniquely identify the location, or set replace_all: true", count, displayPath)
 		}
 		if replaceAll {
 			return strings.ReplaceAll(content, oldStr, newStr), count, nil
@@ -33,7 +33,7 @@ func applyEditMatch(content, oldStr, newStr string, replaceAll bool, displayPath
 
 	if count := strings.Count(normContent, normOld); count > 0 {
 		if count > 1 && !replaceAll {
-			return "", 0, fmt.Errorf("edit_file failed: old_string matches %d occurrences in %s. Please provide more surrounding context to uniquely identify the location, or set replace_all: true", count, displayPath)
+			return "", 0, fmt.Errorf("edit failed: old_string matches %d occurrences in %s. Please provide more surrounding context to uniquely identify the location, or set replace_all: true", count, displayPath)
 		}
 		var updatedNorm string
 		var replaced int
@@ -56,7 +56,7 @@ func applyEditMatch(content, oldStr, newStr string, replaceAll bool, displayPath
 		}
 	}
 
-	return "", 0, fmt.Errorf("edit_file failed: old_string not found in %s. Please verify the exact text including whitespace and line breaks", displayPath)
+	return "", 0, fmt.Errorf("edit failed: old_string not found in %s. Please verify the exact text including whitespace and line breaks", displayPath)
 }
 
 func normalizeLF(s string) string {
@@ -128,7 +128,7 @@ func tryFuzzyUniqueLineMatch(normContent, normOld, normNew string) (string, bool
 			matchStart = i
 			matchCount++
 			if matchCount > 1 {
-				return "", false, fmt.Errorf("edit_file failed: fuzzy match found multiple occurrences. Please provide more surrounding context")
+				return "", false, fmt.Errorf("edit failed: fuzzy match found multiple occurrences. Please provide more surrounding context")
 			}
 		}
 	}

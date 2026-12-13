@@ -277,7 +277,7 @@ func TestSchemaValidationAndDoomLoopGuidance(t *testing.T) {
 			sseToolCallResponse(w, []wireToolCall{{
 				ID:       fmt.Sprintf("call-%d", step),
 				Type:     "function",
-				Function: wireFunctionCall{Name: "read_file", Arguments: `{}`},
+				Function: wireFunctionCall{Name: "read", Arguments: `{}`},
 			}})
 			return
 		}
@@ -345,8 +345,8 @@ func TestSteeringInterruptsToolBatchAndContinues(t *testing.T) {
 
 		if step == 1 {
 			sseToolCallResponse(w, []wireToolCall{
-				{ID: "c1", Type: "function", Function: wireFunctionCall{Name: "read_file", Arguments: `{"path":"a.txt"}`}},
-				{ID: "c2", Type: "function", Function: wireFunctionCall{Name: "read_file", Arguments: `{"path":"b.txt"}`}},
+				{ID: "c1", Type: "function", Function: wireFunctionCall{Name: "read", Arguments: `{"path":"a.txt"}`}},
+				{ID: "c2", Type: "function", Function: wireFunctionCall{Name: "read", Arguments: `{"path":"b.txt"}`}},
 			})
 			return
 		}
@@ -456,7 +456,7 @@ func TestCoderPluginLifecycleInjectionAndSingleShotTurnEnd(t *testing.T) {
 			sseToolCallResponse(w, []wireToolCall{{
 				ID:       "c1",
 				Type:     "function",
-				Function: wireFunctionCall{Name: "read_file", Arguments: `{"path":"note.txt"}`},
+				Function: wireFunctionCall{Name: "read", Arguments: `{"path":"note.txt"}`},
 			}})
 		case 2:
 			// First attempt to finish -> intercepted once by BeforeTurnEnd
@@ -480,7 +480,7 @@ func TestCoderPluginLifecycleInjectionAndSingleShotTurnEnd(t *testing.T) {
 				Name:              "CheckPlugin",
 				Enabled:           true,
 				BeforeUserMessage: &PluginHookAction{Mode: "prompt", Prompt: "USER_HOOK_NOTE"},
-				AfterToolCall:     &PluginHookAction{Mode: "prompt", Prompt: "AFTER_TOOL_NOTE", ToolNames: []string{"read_file"}},
+				AfterToolCall:     &PluginHookAction{Mode: "prompt", Prompt: "AFTER_TOOL_NOTE", ToolNames: []string{"read"}},
 				BeforeTurnEnd:     &PluginHookAction{Mode: "prompt", Prompt: "END_CHECK_NOTE"},
 			},
 		}},

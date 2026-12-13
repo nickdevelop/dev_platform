@@ -42,12 +42,14 @@ const stepPresets: StepPreset[] = [
 ]
 
 const workspaceTools = [
-  { name: 'read_file', label: '读文件' },
-  { name: 'write_file', label: '写文件' },
-  { name: 'edit_file', label: '精准替换' },
+  { name: 'read', label: '读文件' },
+  { name: 'write', label: '写文件' },
+  { name: 'edit', label: '精准替换' },
+  { name: 'ls', label: '目录列表' },
+  { name: 'find', label: '文件查找' },
+  { name: 'grep', label: '内容检索' },
   { name: 'bash', label: '终端执行' },
-  { name: 'git_status', label: '改动检视' },
-  { name: 'git_diff', label: '增量差异' },
+  { name: 'ask_user', label: '人机提问' },
 ]
 
 const ruleLayers = [
@@ -260,7 +262,7 @@ async function handleDeletePlugin(plugin: CoderPlugin) {
       <section class="surface-card" aria-labelledby="coder-tools-title">
         <header class="surface-card-head">
           <h2 id="coder-tools-title" class="surface-card-title">工作空间内置标准工具集</h2>
-          <p class="surface-card-desc">会话编码引擎在工作树隔离环境中开箱即用以下 6 项标准工具。</p>
+          <p class="surface-card-desc">会话编码引擎在工作树隔离环境中开箱即用以下 8 项标准工具。</p>
         </header>
         <div class="form-measure">
           <div class="option-card-grid">

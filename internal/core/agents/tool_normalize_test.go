@@ -29,6 +29,8 @@ func TestClassifyTool(t *testing.T) {
 		{"ask_user", ActionQuestion},
 		{"skill", ActionSkill},
 		{"load_skill", ActionSkill},
+		{"ls", ActionRead},
+		{"list_directory", ActionRead},
 		{"custom_tool", ActionOther},
 	}
 

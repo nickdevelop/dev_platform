@@ -126,7 +126,7 @@ async function handleSave() {
           <el-input
             v-model="form.beforeToolCallTools"
             class="mt-1.5"
-            placeholder="可选工具名过滤（逗号分隔，如 edit_file, write_file；留空对全部工具生效）"
+            placeholder="可选工具名过滤（逗号分隔，如 edit, write；留空对全部工具生效）"
           />
         </el-form-item>
 
@@ -140,7 +140,7 @@ async function handleSave() {
           <el-input
             v-model="form.afterToolCallTools"
             class="mt-1.5"
-            placeholder="可选工具名过滤（逗号分隔，如 edit_file, write_file；留空对全部工具生效）"
+            placeholder="可选工具名过滤（逗号分隔，如 edit, write；留空对全部工具生效）"
           />
         </el-form-item>
 

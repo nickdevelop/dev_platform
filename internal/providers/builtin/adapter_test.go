@@ -181,7 +181,7 @@ func TestFullTurnRunsToolsPersistsAndPublishes(t *testing.T) {
 			if err := json.Unmarshal(record.Payload, &payload); err != nil {
 				t.Fatalf("tool call payload: %v", err)
 			}
-			if payload.Name != "write_file" || strings.Contains(string(payload.Input), "_truncated") {
+			if payload.Name != "write" || strings.Contains(string(payload.Input), "_truncated") {
 				t.Fatalf("tool call payload = %s/%s", payload.Name, payload.Input)
 			}
 		}
@@ -260,7 +260,7 @@ func TestConfirmModeBlocksUntilPermissionReply(t *testing.T) {
 			t.Fatal("turn ended without an interaction")
 		}
 	}
-	if interaction.Permission == nil || interaction.Permission.Action != "write_file" {
+	if interaction.Permission == nil || interaction.Permission.Action != "write" {
 		t.Fatalf("interaction = %+v", interaction)
 	}
 	pending, err := adapter.ListPermissions(context.Background(), *ref)
@@ -364,7 +364,7 @@ func sseToolCall() map[string]any {
 			"delta": map[string]any{
 				"tool_calls": []any{map[string]any{
 					"index": 0, "id": "call-1",
-					"function": map[string]any{"name": "write_file", "arguments": `{"path":"notes.txt","content":"hello"}`},
+					"function": map[string]any{"name": "write", "arguments": `{"path":"notes.txt","content":"hello"}`},
 				}},
 			},
 		}},

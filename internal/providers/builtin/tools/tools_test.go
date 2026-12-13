@@ -42,77 +42,77 @@ func TestFileOperations(t *testing.T) {
 	registry := NewRegistry()
 	ctx := context.Background()
 
-	// 1. write_file
+	// 1. write
 	writeArgs := `{"path": "hello.txt", "content": "line 1\nline 2\nline 3\n"}`
-	res, err := registry.Execute(ctx, tempDir, ToolWriteFile, writeArgs)
+	res, err := registry.Execute(ctx, tempDir, ToolWrite, writeArgs)
 	if err != nil {
-		t.Fatalf("write_file error: %v", err)
+		t.Fatalf("write error: %v", err)
 	}
 	if !strings.Contains(res, "Successfully wrote") {
-		t.Errorf("write_file response unexpected: %s", res)
+		t.Errorf("write response unexpected: %s", res)
 	}
 
-	// 2. read_file
+	// 2. read
 	readArgs := `{"path": "hello.txt", "offset": 2, "limit": 2}`
-	readRes, err := registry.Execute(ctx, tempDir, ToolReadFile, readArgs)
+	readRes, err := registry.Execute(ctx, tempDir, ToolRead, readArgs)
 	if err != nil {
-		t.Fatalf("read_file error: %v", err)
+		t.Fatalf("read error: %v", err)
 	}
 	if !strings.Contains(readRes, "2: line 2") || !strings.Contains(readRes, "3: line 3") {
-		t.Errorf("read_file content unexpected: %s", readRes)
+		t.Errorf("read content unexpected: %s", readRes)
 	}
 
-	// 3. edit_file unique replacement
+	// 3. edit unique replacement
 	editArgs := `{"path": "hello.txt", "old_string": "line 2", "new_string": "line two modified"}`
-	editRes, err := registry.Execute(ctx, tempDir, ToolEditFile, editArgs)
+	editRes, err := registry.Execute(ctx, tempDir, ToolEdit, editArgs)
 	if err != nil {
-		t.Fatalf("edit_file error: %v", err)
+		t.Fatalf("edit error: %v", err)
 	}
 	if !strings.Contains(editRes, "Successfully replaced 1 occurrence") {
-		t.Errorf("edit_file response unexpected: %s", editRes)
+		t.Errorf("edit response unexpected: %s", editRes)
 	}
 
 	// Verify content after edit
-	verifyRes, _ := registry.Execute(ctx, tempDir, ToolReadFile, `{"path": "hello.txt"}`)
+	verifyRes, _ := registry.Execute(ctx, tempDir, ToolRead, `{"path": "hello.txt"}`)
 	if !strings.Contains(verifyRes, "line two modified") {
 		t.Errorf("file did not contain edited string: %s", verifyRes)
 	}
 
-	// 4. list_directory
-	listRes, err := registry.Execute(ctx, tempDir, ToolListDirectory, `{}`)
+	// 4. ls
+	listRes, err := registry.Execute(ctx, tempDir, ToolLS, `{}`)
 	if err != nil {
-		t.Fatalf("list_directory error: %v", err)
+		t.Fatalf("ls error: %v", err)
 	}
 	if !strings.Contains(listRes, "hello.txt") {
-		t.Errorf("list_directory missing hello.txt: %s", listRes)
+		t.Errorf("ls missing hello.txt: %s", listRes)
 	}
 }
 
 func TestSearchOperations(t *testing.T) {
 	tempDir := t.TempDir()
-	registry := NewRegistry()
+	registry := NewRegistryWithOptions(RegistryOptions{DisableAutoDownload: true})
 	ctx := context.Background()
 
 	_ = os.MkdirAll(filepath.Join(tempDir, "pkg/api"), 0o755)
 	_ = os.WriteFile(filepath.Join(tempDir, "pkg/api/client.go"), []byte("package api\nfunc Connect() {}\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(tempDir, "main.go"), []byte("package main\nimport \"fmt\"\nfunc main() {}\n"), 0o644)
 
-	// glob_search
-	globRes, err := registry.Execute(ctx, tempDir, ToolGlobSearch, `{"pattern": "**/*.go"}`)
+	// find
+	globRes, err := registry.Execute(ctx, tempDir, ToolFind, `{"pattern": "**/*.go"}`)
 	if err != nil {
-		t.Fatalf("glob_search error: %v", err)
+		t.Fatalf("find error: %v", err)
 	}
 	if !strings.Contains(globRes, "client.go") || !strings.Contains(globRes, "main.go") {
-		t.Errorf("glob_search output unexpected: %s", globRes)
+		t.Errorf("find output unexpected: %s", globRes)
 	}
 
-	// grep_search
-	grepRes, err := registry.Execute(ctx, tempDir, ToolGrepSearch, `{"pattern": "func Connect"}`)
+	// grep
+	grepRes, err := registry.Execute(ctx, tempDir, ToolGrep, `{"pattern": "func Connect"}`)
 	if err != nil {
-		t.Fatalf("grep_search error: %v", err)
+		t.Fatalf("grep error: %v", err)
 	}
 	if !strings.Contains(grepRes, "client.go:2: func Connect() {}") {
-		t.Errorf("grep_search output unexpected: %s", grepRes)
+		t.Errorf("grep output unexpected: %s", grepRes)
 	}
 }
 
@@ -122,16 +122,16 @@ func TestExecuteCommand(t *testing.T) {
 	ctx := context.Background()
 
 	// Normal command
-	res, err := registry.Execute(ctx, tempDir, ToolExecuteCommand, `{"command": "echo test_output_123"}`)
+	res, err := registry.Execute(ctx, tempDir, ToolBash, `{"command": "echo test_output_123"}`)
 	if err != nil {
-		t.Fatalf("execute_command error: %v", err)
+		t.Fatalf("bash error: %v", err)
 	}
 	if !strings.Contains(res, "test_output_123") {
-		t.Errorf("execute_command unexpected output: %s", res)
+		t.Errorf("bash unexpected output: %s", res)
 	}
 
 	// Forbidden command
-	_, err = registry.Execute(ctx, tempDir, ToolExecuteCommand, `{"command": "rm -rf /"}`)
+	_, err = registry.Execute(ctx, tempDir, ToolBash, `{"command": "rm -rf /"}`)
 	if err == nil || !strings.Contains(err.Error(), "forbidden") {
 		t.Errorf("expected forbidden command error, got: %v", err)
 	}
@@ -151,14 +151,14 @@ func TestExecuteCommandCancelKillsProcessTree(t *testing.T) {
 	defer timer.Stop()
 
 	start := time.Now()
-	_, err := registry.Execute(ctx, tempDir, ToolExecuteCommand, `{"command": "`+cmdStr+`", "timeout_ms": 30000}`)
+	_, err := registry.Execute(ctx, tempDir, ToolBash, `{"command": "`+cmdStr+`", "timeout_ms": 30000}`)
 	elapsed := time.Since(start)
 
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got: %v", err)
 	}
 	if elapsed >= 5*time.Second {
-		t.Fatalf("execute_command took %v after cancel; process tree or pipe may still be open", elapsed)
+		t.Fatalf("bash took %v after cancel; process tree or pipe may still be open", elapsed)
 	}
 }
 
@@ -171,27 +171,12 @@ func TestExecuteCommandTimeoutReported(t *testing.T) {
 		cmdStr = "ping -n 6 127.0.0.1 >nul"
 	}
 
-	res, err := registry.Execute(context.Background(), tempDir, ToolExecuteCommand, `{"command": "`+cmdStr+`", "timeout_ms": 200}`)
+	res, err := registry.Execute(context.Background(), tempDir, ToolBash, `{"command": "`+cmdStr+`", "timeout_ms": 200}`)
 	if err != nil {
 		t.Fatalf("expected timeout message rather than error, got: %v", err)
 	}
 	if !strings.Contains(res, "Command timed out after 200 ms") {
 		t.Fatalf("expected timeout message, got: %s", res)
-	}
-}
-
-func TestGitToolsNonRepo(t *testing.T) {
-	tempDir := t.TempDir()
-	registry := NewRegistry()
-	ctx := context.Background()
-
-	// Should not crash when not inside a git repo
-	statusRes, err := registry.Execute(ctx, tempDir, ToolGitStatus, `{}`)
-	if err != nil {
-		t.Fatalf("git_status error: %v", err)
-	}
-	if !strings.Contains(statusRes, "not a Git repository") {
-		t.Errorf("git_status unexpected response: %s", statusRes)
 	}
 }
 
@@ -265,40 +250,40 @@ func TestReadAndListOutsideWorkspaceAllowed(t *testing.T) {
 		t.Fatalf("write skill file: %v", err)
 	}
 
-	// 1. read_file on external skill file MUST SUCCEED
+	// 1. read on external skill file MUST SUCCEED
 	readArgs := `{"path": "` + filepath.ToSlash(skillFilePath) + `"}`
-	readRes, err := registry.Execute(ctx, workDir, ToolReadFile, readArgs)
+	readRes, err := registry.Execute(ctx, workDir, ToolRead, readArgs)
 	if err != nil {
-		t.Fatalf("expected read_file to succeed for external skill, got: %v", err)
+		t.Fatalf("expected read to succeed for external skill, got: %v", err)
 	}
 	if !strings.Contains(readRes, "PlantUML Skill Instructions") {
-		t.Errorf("read_file output did not match expected skill content: %s", readRes)
+		t.Errorf("read output did not match expected skill content: %s", readRes)
 	}
 
-	// 2. list_directory on external skill directory MUST SUCCEED
+	// 2. ls on external skill directory MUST SUCCEED
 	listArgs := `{"path": "` + filepath.ToSlash(externalSkillDir) + `"}`
-	listRes, err := registry.Execute(ctx, workDir, ToolListDirectory, listArgs)
+	listRes, err := registry.Execute(ctx, workDir, ToolLS, listArgs)
 	if err != nil {
-		t.Fatalf("expected list_directory to succeed for external skill dir, got: %v", err)
+		t.Fatalf("expected ls to succeed for external skill dir, got: %v", err)
 	}
 	if !strings.Contains(listRes, "SKILL.md") {
-		t.Errorf("list_directory output did not contain SKILL.md: %s", listRes)
+		t.Errorf("ls output did not contain SKILL.md: %s", listRes)
 	}
 
-	// 3. write_file on non-temp external path MUST STILL BE BLOCKED by write boundary
+	// 3. write on non-temp external path MUST STILL BE BLOCKED by write boundary
 	home, _ := os.UserHomeDir()
 	nonTempExternal := filepath.Join(home, ".devplatform_non_temp_test", "forbidden.txt")
 	writeArgs := `{"path": "` + filepath.ToSlash(nonTempExternal) + `", "content": "leak"}`
-	_, err = registry.Execute(ctx, workDir, ToolWriteFile, writeArgs)
+	_, err = registry.Execute(ctx, workDir, ToolWrite, writeArgs)
 	if err == nil || !strings.Contains(err.Error(), "escapes") {
-		t.Errorf("expected write_file outside workspace and temp to be rejected, got: %v", err)
+		t.Errorf("expected write outside workspace and temp to be rejected, got: %v", err)
 	}
 
-	// 4. edit_file on non-temp external path MUST STILL BE BLOCKED by write boundary
+	// 4. edit on non-temp external path MUST STILL BE BLOCKED by write boundary
 	editArgs := `{"path": "` + filepath.ToSlash(nonTempExternal) + `", "old_string": "a", "new_string": "b"}`
-	_, err = registry.Execute(ctx, workDir, ToolEditFile, editArgs)
+	_, err = registry.Execute(ctx, workDir, ToolEdit, editArgs)
 	if err == nil || !strings.Contains(err.Error(), "escapes") {
-		t.Errorf("expected edit_file outside workspace and temp to be rejected, got: %v", err)
+		t.Errorf("expected edit outside workspace and temp to be rejected, got: %v", err)
 	}
 }
 
@@ -313,28 +298,28 @@ func TestWriteAndEditInTempDirectoryAllowed(t *testing.T) {
 
 	tempFile := filepath.Join(tempSubDir, "output.json")
 	writeArgs := `{"path": "` + filepath.ToSlash(tempFile) + `", "content": "{\"status\": \"initial\"}\n"}`
-	writeRes, err := registry.Execute(ctx, workDir, ToolWriteFile, writeArgs)
+	writeRes, err := registry.Execute(ctx, workDir, ToolWrite, writeArgs)
 	if err != nil {
-		t.Fatalf("expected write_file in temp dir to succeed, got: %v", err)
+		t.Fatalf("expected write in temp dir to succeed, got: %v", err)
 	}
 	if !strings.Contains(writeRes, "Successfully wrote") {
-		t.Errorf("write_file response unexpected: %s", writeRes)
+		t.Errorf("write response unexpected: %s", writeRes)
 	}
 
-	// 2. edit_file on the temp file
+	// 2. edit on the temp file
 	editArgs := `{"path": "` + filepath.ToSlash(tempFile) + `", "old_string": "initial", "new_string": "updated"}`
-	editRes, err := registry.Execute(ctx, workDir, ToolEditFile, editArgs)
+	editRes, err := registry.Execute(ctx, workDir, ToolEdit, editArgs)
 	if err != nil {
-		t.Fatalf("expected edit_file in temp dir to succeed, got: %v", err)
+		t.Fatalf("expected edit in temp dir to succeed, got: %v", err)
 	}
 	if !strings.Contains(editRes, "Successfully replaced") {
-		t.Errorf("edit_file response unexpected: %s", editRes)
+		t.Errorf("edit response unexpected: %s", editRes)
 	}
 
 	// 3. Verify content
-	readRes, err := registry.Execute(ctx, workDir, ToolReadFile, `{"path": "`+filepath.ToSlash(tempFile)+`"}`)
+	readRes, err := registry.Execute(ctx, workDir, ToolRead, `{"path": "`+filepath.ToSlash(tempFile)+`"}`)
 	if err != nil {
-		t.Fatalf("read_file failed: %v", err)
+		t.Fatalf("read failed: %v", err)
 	}
 	if !strings.Contains(readRes, "updated") {
 		t.Errorf("expected updated content in temp file: %s", readRes)

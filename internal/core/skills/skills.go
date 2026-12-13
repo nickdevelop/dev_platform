@@ -136,7 +136,7 @@ func FormatSkillsForPrompt(skills []Skill) string {
 
 	var sb strings.Builder
 	sb.WriteString("The following skills provide specialized instructions for specific tasks.\n")
-	sb.WriteString("Use the read_file tool to load a skill's file when the task matches its description.\n")
+	sb.WriteString("Use the read tool to load a skill's file when the task matches its description.\n")
 	sb.WriteString("Resolve relative paths against the skill's directory (parent of SKILL.md). Use absolute paths in tool calls.\n\n")
 	sb.WriteString("<available_skills>\n")
 

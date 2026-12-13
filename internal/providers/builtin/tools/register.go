@@ -4,17 +4,16 @@ import (
 	"encoding/json"
 )
 
-// Tool Names constants.
+// Tool Names constants (aligned with pi core tools + ask_user).
 const (
-	ToolReadFile       = "read_file"
-	ToolWriteFile      = "write_file"
-	ToolEditFile       = "edit_file"
-	ToolListDirectory  = "list_directory"
-	ToolGlobSearch     = "glob_search"
-	ToolGrepSearch     = "grep_search"
-	ToolExecuteCommand = "execute_command"
-	ToolGitStatus      = "git_status"
-	ToolGitDiff        = "git_diff"
+	ToolRead    = "read"
+	ToolWrite   = "write"
+	ToolEdit    = "edit"
+	ToolLS      = "ls"
+	ToolFind    = "find"
+	ToolGrep    = "grep"
+	ToolBash    = "bash"
+	ToolAskUser = "ask_user"
 )
 
 // registerAll registers the complete suite of builtin coding tools into the registry.
@@ -23,14 +22,14 @@ func (r *Registry) registerAll() {
 		ToolDefinition{
 			Type: "function",
 			Function: FunctionSchema{
-				Name:        ToolReadFile,
-				Description: "Read text or view content of a file in the workspace. Supports pagination using offset and limit lines.",
+				Name:        ToolRead,
+				Description: "Read the contents of a text file in the workspace or skills directory. Supports pagination via offset and limit lines (output capped at 2000 lines / 50KB).",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
 						"path": {
 							"type": "string",
-							"description": "Path to the file relative to the project workspace root or absolute path within workspace."
+							"description": "Path to the file (relative to workspace root, absolute, or ~/...)."
 						},
 						"offset": {
 							"type": "integer",
@@ -38,22 +37,22 @@ func (r *Registry) registerAll() {
 						},
 						"limit": {
 							"type": "integer",
-							"description": "The maximum number of lines to read (optional, default 2000, max 5000)."
+							"description": "Maximum number of lines to read (optional, default 2000, max 5000)."
 						}
 					},
 					"required": ["path"]
 				}`),
 			},
 		},
-		handleReadFile,
+		handleRead,
 	)
 
 	r.Register(
 		ToolDefinition{
 			Type: "function",
 			Function: FunctionSchema{
-				Name:        ToolWriteFile,
-				Description: "Create a new file or completely overwrite an existing file with new content. Automatically creates parent directories.",
+				Name:        ToolWrite,
+				Description: "Create a new file or completely overwrite an existing file. Automatically creates parent directories. Existing files must be read first.",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
@@ -63,22 +62,22 @@ func (r *Registry) registerAll() {
 						},
 						"content": {
 							"type": "string",
-							"description": "The full text content to write into the file."
+							"description": "Full text content to write into the file."
 						}
 					},
 					"required": ["path", "content"]
 				}`),
 			},
 		},
-		handleWriteFile,
+		handleWrite,
 	)
 
 	r.Register(
 		ToolDefinition{
 			Type: "function",
 			Function: FunctionSchema{
-				Name:        ToolEditFile,
-				Description: "Perform targeted precise search-and-replace edits inside an existing file. old_string must match uniquely in the file unless replace_all is true.",
+				Name:        ToolEdit,
+				Description: "Edit an existing file by replacing exact text. Target file must be read first; old_string must match uniquely unless replace_all is true.",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
@@ -88,50 +87,54 @@ func (r *Registry) registerAll() {
 						},
 						"old_string": {
 							"type": "string",
-							"description": "Exact text to find and replace. Include surrounding lines for uniqueness if necessary."
+							"description": "Exact text to find and replace. Include surrounding lines for uniqueness when needed."
 						},
 						"new_string": {
 							"type": "string",
-							"description": "Text to replace old_string with (must differ from old_string)."
+							"description": "Replacement text (must differ from old_string)."
 						},
 						"replace_all": {
 							"type": "boolean",
-							"description": "Whether to replace every occurrence of old_string. Defaults to false (exact single occurrence)."
+							"description": "Replace every occurrence of old_string (default false)."
 						}
 					},
 					"required": ["path", "old_string", "new_string"]
 				}`),
 			},
 		},
-		handleEditFile,
+		handleEdit,
 	)
 
 	r.Register(
 		ToolDefinition{
 			Type: "function",
 			Function: FunctionSchema{
-				Name:        ToolListDirectory,
-				Description: "List files and subdirectories inside a directory in the workspace.",
+				Name:        ToolLS,
+				Description: "List directory contents (directories first, then files with sizes). Output is capped by entry limit and 50KB.",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
 						"path": {
 							"type": "string",
-							"description": "Directory path to list (optional, defaults to workspace root '.')."
+							"description": "Directory path to list (optional, defaults to '.')."
+						},
+						"limit": {
+							"type": "integer",
+							"description": "Maximum number of entries to return (optional, default 500, max 2000)."
 						}
 					}
 				}`),
 			},
 		},
-		handleListDirectory,
+		handleLS,
 	)
 
 	r.Register(
 		ToolDefinition{
 			Type: "function",
 			Function: FunctionSchema{
-				Name:        ToolGlobSearch,
-				Description: "Search file paths matching a glob pattern (e.g. '**/*.go', 'src/**/*.vue', '*.json') within the workspace.",
+				Name:        ToolFind,
+				Description: "Find files matching a glob pattern (e.g. '**/*.go', 'src/**/*.vue', '*.json') within the workspace. Respects .gitignore.",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
@@ -141,59 +144,71 @@ func (r *Registry) registerAll() {
 						},
 						"path": {
 							"type": "string",
-							"description": "Directory to search from (optional, defaults to '.')."
+							"description": "Directory to search in (optional, defaults to '.')."
 						},
 						"limit": {
 							"type": "integer",
-							"description": "Maximum number of files to return (optional, default 100)."
+							"description": "Maximum number of matching files to return (optional, default 1000)."
 						}
 					},
 					"required": ["pattern"]
 				}`),
 			},
 		},
-		handleGlobSearch,
+		handleFind,
 	)
 
 	r.Register(
 		ToolDefinition{
 			Type: "function",
 			Function: FunctionSchema{
-				Name:        ToolGrepSearch,
-				Description: "Search text contents across workspace files using regular expressions or keywords, returning line previews.",
+				Name:        ToolGrep,
+				Description: "Search file contents for a pattern (regex or literal). Returns matching lines with file paths and line numbers. Respects .gitignore.",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
 						"pattern": {
 							"type": "string",
-							"description": "Regular expression or literal text to search in file contents."
+							"description": "Search pattern (regex by default, or literal string if literal=true)."
 						},
 						"path": {
 							"type": "string",
-							"description": "Directory to search within (optional, defaults to '.')."
+							"description": "File or directory to search within (optional, defaults to '.')."
 						},
-						"include": {
+						"glob": {
 							"type": "string",
-							"description": "Glob pattern to filter filenames (e.g. '*.go', '*.ts')."
+							"description": "Filter files by glob pattern, e.g. '*.go' or 'src/**/*.ts'."
+						},
+						"ignore_case": {
+							"type": "boolean",
+							"description": "Case-insensitive search (default false)."
+						},
+						"literal": {
+							"type": "boolean",
+							"description": "Treat pattern as literal string instead of regex (default false)."
+						},
+						"context": {
+							"type": "integer",
+							"description": "Number of context lines to show before and after each match (default 0)."
 						},
 						"limit": {
 							"type": "integer",
-							"description": "Maximum matching lines to return (optional, default 100)."
+							"description": "Maximum number of matches to return (optional, default 100)."
 						}
 					},
 					"required": ["pattern"]
 				}`),
 			},
 		},
-		handleGrepSearch,
+		handleGrep,
 	)
 
 	r.Register(
 		ToolDefinition{
 			Type: "function",
 			Function: FunctionSchema{
-				Name:        ToolExecuteCommand,
-				Description: "Execute a non-interactive shell command within the project workspace directory and return the exit code, stdout, and stderr. Commands run without stdin; interactive commands requiring input are not supported.",
+				Name:        ToolBash,
+				Description: "Execute a non-interactive shell command in the project workspace (also used for git status/diff, moving/deleting files, and running tests). Runs without stdin.",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
@@ -203,57 +218,74 @@ func (r *Registry) registerAll() {
 						},
 						"timeout_ms": {
 							"type": "integer",
-							"description": "Execution timeout in milliseconds (optional, default 30000ms, max 120000ms)."
+							"description": "Optional timeout in milliseconds."
 						}
 					},
 					"required": ["command"]
 				}`),
 			},
 		},
-		handleExecuteCommand,
+		handleBash,
 	)
 
 	r.Register(
 		ToolDefinition{
 			Type: "function",
 			Function: FunctionSchema{
-				Name:        ToolGitStatus,
-				Description: "Get the current git status of the project workspace, showing modified, staged and untracked files.",
+				Name:        ToolAskUser,
+				Description: "Ask the user one or more structured questions with optional choices when clarification or a decision is needed. Blocks until the user responds.",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
-						"path": {
-							"type": "string",
-							"description": "Optional subdirectory or file to limit git status to."
+						"questions": {
+							"type": "array",
+							"description": "List of questions to present to the user.",
+							"items": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"description": "Optional unique identifier for the question."
+									},
+									"header": {
+										"type": "string",
+										"description": "Short section header or label for the question."
+									},
+									"question": {
+										"type": "string",
+										"description": "Full question prompt shown to the user."
+									},
+									"options": {
+										"type": "array",
+										"description": "Optional selectable choices. Omit for free-text input.",
+										"items": {
+											"type": "object",
+											"properties": {
+												"label": {
+													"type": "string",
+													"description": "Option label."
+												},
+												"description": {
+													"type": "string",
+													"description": "Optional explanation of this choice."
+												}
+											},
+											"required": ["label"]
+										}
+									},
+									"multiple": {
+										"type": "boolean",
+										"description": "Allow selecting multiple options (default false)."
+									}
+								},
+								"required": ["question"]
+							}
 						}
-					}
+					},
+					"required": ["questions"]
 				}`),
 			},
 		},
-		handleGitStatus,
-	)
-
-	r.Register(
-		ToolDefinition{
-			Type: "function",
-			Function: FunctionSchema{
-				Name:        ToolGitDiff,
-				Description: "Inspect git diff of unstaged or staged code changes in the workspace.",
-				Parameters: json.RawMessage(`{
-					"type": "object",
-					"properties": {
-						"path": {
-							"type": "string",
-							"description": "Optional file path to view diff for."
-						},
-						"staged": {
-							"type": "boolean",
-							"description": "Whether to view staged changes (--cached). Defaults to false."
-						}
-					}
-				}`),
-			},
-		},
-		handleGitDiff,
+		handleAskUser,
 	)
 }

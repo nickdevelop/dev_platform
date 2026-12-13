@@ -28,7 +28,7 @@ func ClassifyTool(name string) ToolAction {
 		return ActionSkill
 	case "task", "subagent", "delegate", "spawn":
 		return ActionSubagent
-	case "read", "read_file", "readfile", "view_file", "view", "cat", "fetch_file", "open_file":
+	case "read", "read_file", "readfile", "view_file", "view", "cat", "fetch_file", "open_file", "ls", "list_directory":
 		return ActionRead
 	case "edit", "write", "write_file", "writefile", "edit_file", "editfile", "patch", "apply_patch", "append_file", "str_replace_editor":
 		return ActionEdit

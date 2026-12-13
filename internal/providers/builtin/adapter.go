@@ -101,6 +101,8 @@ type sessionState struct {
 	approvals map[string]bool
 	// pending holds tool approvals the adapter is waiting on.
 	pending map[string]*permissionPending
+	// forms holds ask_user questionnaires the adapter is waiting on.
+	forms map[string]*formPending
 	// running publishes the in-flight turn, detectable turn state.
 	running *turn
 	// cancelled marks the running turn interrupted via Interrupt.
@@ -120,6 +122,7 @@ func newSessionState(title, model, permissionMode string) *sessionState {
 		permissionMode: strings.TrimSpace(permissionMode),
 		approvals:      make(map[string]bool),
 		pending:        make(map[string]*permissionPending),
+		forms:          make(map[string]*formPending),
 		toolCtx:        tools.NewSessionContext(),
 	}
 }
@@ -161,10 +164,11 @@ type Adapter struct {
 	now          func() time.Time
 	newID        func() (string, error)
 
-	mu        sync.Mutex
-	instances map[string]*instance
-	sessions  map[sessionKey]*sessionState
-	pending   map[string]*permissionPending
+	mu           sync.Mutex
+	instances    map[string]*instance
+	sessions     map[sessionKey]*sessionState
+	pending      map[string]*permissionPending
+	pendingForms map[string]*formPending
 }
 
 // Register installs a default embedded agent. The composition root builds the
@@ -189,7 +193,7 @@ func New(options Options) *Adapter {
 		permMode:     options.PermissionMode,
 		maxSteps:      options.MaxTurnSteps,
 		resolveSteps:  options.ResolveMaxTurnSteps,
-		registry:      tools.NewRegistry(),
+		registry:      tools.NewRegistryWithOptions(tools.RegistryOptions{DataDir: options.DataDir}),
 		externalTools: options.ExternalTools,
 		memoryHook:     options.TurnMemoryHook,
 		plugins:        options.PluginProvider,
@@ -200,6 +204,7 @@ func New(options Options) *Adapter {
 		instances:    make(map[string]*instance),
 		sessions:     make(map[sessionKey]*sessionState),
 		pending:      make(map[string]*permissionPending),
+		pendingForms: make(map[string]*formPending),
 	}
 	if adapter.completions.client == nil {
 		adapter.completions.client = &http.Client{}
