@@ -337,7 +337,7 @@ func TestLegacyTranscriptDuplicatesReplayCleanly(t *testing.T) {
 // assertToolCallsPaired verifies the OpenAI loop invariant: every assistant
 // message carrying tool_calls is followed by exactly one tool message per call,
 // each answering the same call id.
-func assertToolCallsPaired(t *testing.T, messages []chatMessage) {
+func assertToolCallsPaired(t *testing.T, messages []contextMessage) {
 	t.Helper()
 	for i := 0; i < len(messages); i++ {
 		call := messages[i]

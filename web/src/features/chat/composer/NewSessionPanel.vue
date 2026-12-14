@@ -29,12 +29,14 @@ import {
   getSessionHistory,
   prewarmSession,
   type BackendId,
+  type ExecutionMode,
   type ImageAttachment,
   type PlatformCommand,
 } from '../../../api/sessions'
 import type { SelectOption } from '../../../shared/composables/useSearchableOptions'
 import SearchableSelect from '../../../shared/components/SearchableSelect.vue'
 import ModelSelect from './ModelSelect.vue'
+import ExecutionModeSwitch from './ExecutionModeSwitch.vue'
 import AgentSwitch from './AgentSwitch.vue'
 import ComposerDropdown from './dropdown/ComposerDropdown.vue'
 import { useComposerDropdown } from './dropdown/useComposerDropdown'
@@ -103,6 +105,7 @@ const initialDraft = draftsStore.getNewSessionDraft(initialProjectId)
 let isRestoringDraft = false
 
 const sessionMode = ref<'agent' | 'collab'>('agent')
+const selectedExecutionMode = ref<ExecutionMode>('build')
 const selectedGroupId = ref<number | null>(null)
 
 const groupOptions = computed<SelectOption<number>[]>(() => {
@@ -793,6 +796,7 @@ function resetComposer() {
   attachedRolePrompt.value = null
   attachedFlowPrompt.value = null
   attachedSessions.value = []
+  selectedExecutionMode.value = 'build'
   void nextTick(() => {
     isRestoringDraft = false
   })
@@ -890,6 +894,8 @@ async function createSession() {
     selectedCapabilities.value?.modelSelection === true &&
     modelOk.value &&
     selectedModel.value !== ''
+  const withPlanMode =
+    selectedCapabilities.value?.planMode === true && selectedExecutionMode.value === 'plan'
   const draftToPromote = prewarmDraftId.value
   const promotedCommands = prewarmCommands.value ? [...prewarmCommands.value] : undefined
   const created = await sessions.createSession(
@@ -901,6 +907,7 @@ async function createSession() {
         : {}),
       ...(finalMessage !== '' ? { message: finalMessage } : {}),
       ...(withModel ? { model: selectedModel.value } : {}),
+      ...(withPlanMode ? { executionMode: selectedExecutionMode.value } : {}),
       ...(attachedImages.value.length > 0 ? { images: attachedImages.value } : {}),
       ...(draftToPromote ? { draftId: draftToPromote } : {}),
     },
@@ -1141,6 +1148,10 @@ async function createSession() {
               @status="modelOk = $event"
               @failed="modelFailed = $event"
               @intersection-empty="modelIntersectionEmpty = $event"
+            />
+            <ExecutionModeSwitch
+              v-if="sessionMode === 'agent' && selectedCapabilities?.planMode"
+              v-model="selectedExecutionMode"
             />
           </template>
 

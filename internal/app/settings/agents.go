@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"devplatform/internal/core/agents"
@@ -36,6 +37,9 @@ type AgentSetting struct {
 	// HistoryMode selects how a backend reads native history during one-time
 	// DB initialization or explicit reload (from the choices declared on its descriptor).
 	HistoryMode string `json:"historyMode,omitempty"`
+	// SubagentModels stores optional per-subagent-role model overrides. Empty
+	// entries fall back to the main agent's active model.
+	SubagentModels map[string]string `json:"subagentModels,omitempty"`
 }
 
 // defaultAgentSettings returns every catalog backend at its descriptor's
@@ -304,6 +308,68 @@ func (s *Service) SetAgentHistoryMode(backend agents.BackendID, mode string) (Ag
 		return AgentSetting{}, fmt.Errorf("settings: unknown backend %q", backend)
 	}
 	current.HistoryMode = mode
+	settings[backend] = current
+	if err := s.saveAgents(settings); err != nil {
+		return AgentSetting{}, err
+	}
+	return current, nil
+}
+
+// AgentSubagentModel returns the configured model override for a subagent
+// role on backend (empty means inherit the main agent's model).
+func (s *Service) AgentSubagentModel(backend agents.BackendID, role string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	settings, err := s.loadAgents()
+	if err != nil {
+		return ""
+	}
+	models := settings[backend].SubagentModels
+	if len(models) == 0 {
+		return ""
+	}
+	return models[role]
+}
+
+// SetAgentSubagentModels updates the per-role subagent model overrides of a
+// backend. Every role must be declared on the backend's descriptor; empty
+// values clear the override so the role inherits the main agent's model.
+func (s *Service) SetAgentSubagentModels(backend agents.BackendID, models map[string]string) (AgentSetting, error) {
+	s.mu.Lock()
+	descriptor, known := s.catalog.Get(backend)
+	s.mu.Unlock()
+	if !known {
+		return AgentSetting{}, fmt.Errorf("settings: unknown backend %q", backend)
+	}
+	allowedRoles := make(map[string]bool, len(descriptor.SubagentRoles))
+	for _, r := range descriptor.SubagentRoles {
+		allowedRoles[r.ID] = true
+	}
+	cleaned := make(map[string]string)
+	for role, model := range models {
+		if !allowedRoles[role] {
+			return AgentSetting{}, fmt.Errorf("settings: backend %q does not support subagent role %q", backend, role)
+		}
+		if trimmed := strings.TrimSpace(model); trimmed != "" {
+			cleaned[role] = trimmed
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	settings, err := s.loadAgents()
+	if err != nil {
+		return AgentSetting{}, err
+	}
+	current, ok := settings[backend]
+	if !ok {
+		return AgentSetting{}, fmt.Errorf("settings: unknown backend %q", backend)
+	}
+	if len(cleaned) == 0 {
+		current.SubagentModels = nil
+	} else {
+		current.SubagentModels = cleaned
+	}
 	settings[backend] = current
 	if err := s.saveAgents(settings); err != nil {
 		return AgentSetting{}, err

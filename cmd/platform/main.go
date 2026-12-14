@@ -435,6 +435,15 @@ func runServer(args []string) error {
 			}
 			return builtin.Descriptor.DefaultMaxTurnSteps
 		},
+		ResolveSubagentModel: func(role string) string {
+			return settingsService.AgentSubagentModel(agents.BackendBuiltin, role)
+		},
+		ResolveSubagentMaxSteps: func() int {
+			if engines, err := settingsService.Engines(); err == nil && engines.Coder.SubagentMaxSteps != 0 {
+				return engines.Coder.SubagentMaxSteps
+			}
+			return builtin.DefaultSubagentMaxSteps
+		},
 		ExternalTools:  &builtinMCPTools{mcp: mcpService, projects: projPathResolver},
 		TurnMemoryHook: &builtinMemoryHook{memory: memoryService},
 		PluginProvider: &builtinPluginProvider{settings: settingsService},

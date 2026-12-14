@@ -12,6 +12,15 @@ import (
 // id, a duplicate id, or a missing executable name.
 var ErrCatalogEntry = errors.New("agents: invalid backend descriptor")
 
+// SubagentRoleDescriptor describes a configurable subagent role exposed by
+// an agent backend so operators can assign dedicated models per role without
+// hard-coding role metadata in the generic settings or UI layers.
+type SubagentRoleDescriptor struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
 // BackendDescriptor is the static, presentation-level description of one
 // backend: what it is called, which executable it runs, whether it is on by
 // default, and the version range it was tested against. Adapter packages export
@@ -77,6 +86,10 @@ type BackendDescriptor struct {
 	// (for example agy's "agy" local transcript vs "acp" protocol session/load).
 	// Empty means the backend has a single history strategy.
 	HistoryModes []string
+	// SubagentRoles lists the internal subagent roles whose models can be
+	// overridden independently per backend. Empty means no subagent model
+	// overrides are exposed.
+	SubagentRoles []SubagentRoleDescriptor
 	// Tone is an optional visual tone preference for backend tags in the UI
 	// (such as "info", "warning", "primary", or "neutral"). It is the fallback
 	// when Color is empty.

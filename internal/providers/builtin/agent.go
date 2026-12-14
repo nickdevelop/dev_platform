@@ -100,15 +100,15 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 	// Keep systemPrompt static for prompt cache stability; per-turn volatile
 	// context (clock, recalled memory) rides on the current user message.
 	staticPrompt := a.systemPrompt(ctx, inst.directory)
-	rebuildMessages := func(currentUserMsg chatMessage) ([]chatMessage, error) {
+	rebuildMessages := func(currentUserMsg contextMessage) ([]contextMessage, error) {
 		latestRecords, lerr := a.loadTranscriptRecords(ctx, ref.SessionID)
 		if lerr != nil {
 			return nil, lerr
 		}
 		history := renderHistoryMessages(latestRecords, endpoint)
-		out := make([]chatMessage, 0, len(history)+2)
+		out := make([]contextMessage, 0, len(history)+2)
 		if staticPrompt != "" {
-			out = append(out, textMessage("system", staticPrompt))
+			out = append(out, textContextMessage("system", staticPrompt))
 		}
 		out = append(out, history...)
 		// Only append currentUserMsg if not already persisted in latestRecords;
@@ -123,12 +123,19 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		return out, nil
 	}
 
+	if restoredPlan := loadLatestPlanState(records); restoredPlan != nil {
+		a.mu.Lock()
+		if state.plan == nil {
+			state.plan = restoredPlan
+		}
+		a.mu.Unlock()
+	}
+
 	enabledPlugins := a.loadEnabledPlugins(ctx)
-	_ = records
 	currentUserMsg := a.buildTurnUserMessage(ctx, ref.SessionID, inst.directory, message, endpoint, enabledPlugins)
-	messages := make([]chatMessage, 0, len(records)+2)
+	messages := make([]contextMessage, 0, len(records)+2)
 	if staticPrompt != "" {
-		messages = append(messages, textMessage("system", staticPrompt))
+		messages = append(messages, textContextMessage("system", staticPrompt))
 	}
 	messages = append(messages, renderHistoryMessages(records, endpoint)...)
 	messages = append(messages, currentUserMsg)
@@ -139,15 +146,18 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 			extTools = list
 		}
 	}
-	schemas, extMap := buildSchemas(a.registry, extTools)
+	schemas, extMap := buildSchemas(a.registry, a.kernelToolSchemas(), extTools)
 	schemaByName := indexToolSchemas(schemas)
 	mode := a.permMode()
 	if state.permissionMode != "" {
 		mode = state.permissionMode
 	}
+	execMode := a.sessionExecutionMode(state)
 	limit := a.stepLimit()
 	doom := &doomLoopTracker{}
+	verifyState := &turnVerifyState{editedFiles: make(map[string]bool)}
 	overflowRetries := 0
+	planNudges := 0
 	firedEndPlugins := make(map[string]bool)
 	endHookFired := false
 	for steps := 1; ctx.Err() == nil; steps++ {
@@ -157,25 +167,12 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 			return
 		}
 
-		if err := a.hooks.runPrepareContext(ctx, &PrepareContextArgs{
-			SessionID: ref.SessionID,
-			Directory: inst.directory,
-			Endpoint:  endpoint,
-			Messages:  &messages,
-		}); err != nil {
-			a.failTurn(inst, ref, current, "hook_error", err.Error())
+		reqMessages, updatedMessages, prepErr := a.prepareStepMessages(ctx, ref, state, execMode, inst.directory, endpoint, messages, currentUserMsg, rebuildMessages, enabledPlugins)
+		if prepErr != nil {
+			a.failTurn(inst, ref, current, "hook_error", prepErr.Error())
 			return
 		}
-
-		// Proactive context compaction when approaching the model context window.
-		if shouldCompactProactively(messages, endpoint) {
-			keepTokens := contextWindowFor(endpoint) / compactionKeepFraction
-			if compacted, cerr := a.tryCompact(ctx, ref, state, inst.directory, endpoint, keepTokens, false, enabledPlugins); cerr == nil && compacted {
-				if rebuilt, rerr := rebuildMessages(currentUserMsg); rerr == nil {
-					messages = rebuilt
-				}
-			}
-		}
+		messages = updatedMessages
 
 		stepStartTime := time.Now()
 
@@ -213,7 +210,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		// preceded, so a client saw the card before the sentence explaining it.
 		// Reasoning closes as soon as the model transitions into text or tool
 		// calls so settled thinking precedes assistant speech in live order.
-		result, streamErr := a.streamWithRetry(ctx, endpoint, messages, schemas, func(delta streamDelta) {
+		result, streamErr := a.streamWithRetry(ctx, endpoint, reqMessages, schemas, func(delta streamDelta) {
 			if delta.Reasoning != "" {
 				if reasoningStartedAt.IsZero() {
 					reasoningStartedAt = time.Now()
@@ -260,14 +257,14 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 				a.applySteeringMessages(ctx, inst, ref, state, endpoint, &messages, steerMsgs, enabledPlugins)
 				continue
 			}
-			if endPrompt := a.collectBeforeTurnEndPrompt(ctx, ref.SessionID, inst.directory, current.id, result.Text, enabledPlugins, firedEndPlugins, &endHookFired); endPrompt != "" {
+			if endPrompt := a.collectBeforeTurnEndPrompt(ctx, ref.SessionID, inst.directory, current.id, state, execMode, verifyState, result.Text, enabledPlugins, firedEndPlugins, &endHookFired, &planNudges); endPrompt != "" {
 				// Record the assistant's interim reply into context so the next
 				// completion sees what it was about to finish with, then inject
 				// the internal self-check prompt without emitting a user bubble.
 				if strings.TrimSpace(result.Text) != "" {
-					messages = append(messages, textMessage("assistant", result.Text))
+					messages = append(messages, textContextMessage("assistant", result.Text))
 				}
-				messages = append(messages, textMessage("user", endPrompt))
+				messages = append(messages, textContextMessage("user", endPrompt))
 				continue
 			}
 			a.finalizeTurn(inst, ref, state, current, endpoint, message.Text, result)
@@ -278,29 +275,14 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		// each tool result answers against its call id. The handoff records only
 		// the assistant's note: executeToolCall is the single write point of the
 		// call records, so replay never sees a duplicated invocation.
-		messages = append(messages, chatMessage{Role: "assistant", ToolCalls: result.ToolCalls})
+		messages = append(messages, contextMessage{Role: "assistant", Text: result.Text, ToolCalls: wireCallsToContext(result.ToolCalls)})
 		a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
 			return buildAssistantNoteRecords(seq, result, a.now()), nil
 		})
 
-		for idx, call := range result.ToolCalls {
-			exit, toolFailed := a.executeToolCall(ctx, inst, ref, state, mode, current, &messages, call, extMap, schemaByName, enabledPlugins)
-			if exit == toolLoopExitCancelled {
-				a.cancelTurn(inst, ref, current)
-				return
-			}
-			if doom.observe(call.Function.Name, call.Function.Arguments, toolFailed) {
-				messages = append(messages, textMessage("user",
-					fmt.Sprintf("系统提示：你已连续 %d 次使用相同参数调用 %s 且均失败。请停止重复尝试，换一种思路、检查前置条件或直接向用户说明情况并求助。",
-						doomLoopFailureThreshold, call.Function.Name)))
-			}
-			if steerMsgs := a.popSteering(state); len(steerMsgs) > 0 {
-				for _, skipped := range result.ToolCalls[idx+1:] {
-					a.skipToolCallForSteering(inst, ref, state, &messages, skipped)
-				}
-				a.applySteeringMessages(ctx, inst, ref, state, endpoint, &messages, steerMsgs, enabledPlugins)
-				break
-			}
+		if exit := a.executeToolBatch(ctx, inst, ref, state, mode, execMode, endpoint, current, &messages, result.ToolCalls, extMap, schemaByName, enabledPlugins, doom, verifyState); exit == toolLoopExitCancelled {
+			a.cancelTurn(inst, ref, current)
+			return
 		}
 	}
 	// ctx.Err() guarded the loop: the only way out here is an interrupt.
@@ -381,12 +363,15 @@ func (a *Adapter) executeToolCall(
 	ref agents.SessionRef,
 	state *sessionState,
 	mode string,
+	execMode string,
+	endpoint ModelEndpoint,
 	current *turn,
-	messages *[]chatMessage,
+	messages *[]contextMessage,
 	call wireToolCall,
 	extMap map[string]ExternalToolDef,
 	schemaByName map[string]*toolSchema,
 	enabledPlugins []CoderPlugin,
+	verifyState *turnVerifyState,
 ) (toolLoopExit, bool) {
 	callID := call.ID
 	if callID == "" {
@@ -400,98 +385,60 @@ func (a *Adapter) executeToolCall(
 		extCopy := ext
 		extMeta = &extCopy
 	}
-	needsApproval := requiresApproval(toolName, extMeta)
+	planBlocked := execMode == "plan" && isBlockedInPlanMode(toolName, extMeta)
+	needsApproval := !planBlocked && requiresApprovalForCall(toolName, inputJSON, extMeta)
 
 	// Announce the invocation with its raw arguments; the stored transcript
 	// keeps the full arguments too, so both sides stay honest.
-	inst.publish(agents.NormalizedEvent{
-		Type:      agents.EventToolCall,
-		SessionID: ref.SessionID,
-		Timestamp: a.now(),
-		ToolCall: &agents.ToolCallPayload{
-			CallID: callID,
-			Name:   toolName,
-			Input:  json.RawMessage(normalizeToolArguments(inputJSON)),
-		},
-	})
-	a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
-		// The record must use the same id the call event and its result carry,
-		// including the generated fallback: recording the raw model id left the
-		// replay unable to pair a result with its call.
-		return []TranscriptRecord{buildToolCallRecordWithApproval(seq, toolName, callID, json.RawMessage(inputJSON), needsApproval, a.now())}, nil
-	})
+	a.announceToolCall(inst, ref, state, callID, toolName, inputJSON, needsApproval)
+
+	if planBlocked {
+		output := "当前处于 Plan（只读规划）模式，禁止修改文件或执行写命令。请继续使用只读工具或 `subagent` 调研，使用 `todo_write` 整理方案与步骤，并向用户汇报方案等待切换至 Build 模式后再执行。"
+		a.publishToolResult(inst, ref, state, callID, output, true)
+		*messages = append(*messages, contextMessage{
+			Role:       "tool",
+			Text:       output,
+			ToolCallID: callID,
+			ToolName:   toolName,
+			ToolArgs:   inputJSON,
+		})
+		return toolLoopExitContinue, true
+	}
 
 	approved, cancelled := true, false
 	if needsApproval && mode == PermissionModeConfirm {
 		approved, cancelled = a.gateToolCall(ctx, inst, ref, state, toolName, inputJSON)
 	}
-	output, isErr := "", false
-	switch {
-	case cancelled:
+	if cancelled {
 		// The call was announced before the interrupt landed. Answer it anyway,
 		// so the card settles instead of showing "running" forever.
 		a.publishToolResult(inst, ref, state, callID, "工具调用已中断，未产生结果。", true)
 		return toolLoopExitCancelled, true
-	case !approved:
+	}
+	var output string
+	var isErr bool
+	if !approved {
 		output = "用户拒绝本次执行。如果需要继续，请先解释方案并重新请求授权。"
 		isErr = true
-	default:
-		beforeArgs := &BeforeToolCallArgs{
-			SessionID: ref.SessionID,
-			Directory: inst.directory,
-			ToolName:  toolName,
-			InputJSON: inputJSON,
-			Schema:    schemaByName[toolName],
+	} else {
+		var runCancelled bool
+		output, isErr, runCancelled = a.invokeToolWithHooks(ctx, inst, ref, state, endpoint, toolName, inputJSON, extMeta, schemaByName, enabledPlugins)
+		if runCancelled {
+			a.publishToolResult(inst, ref, state, callID, "工具调用已中断，未产生结果。", true)
+			return toolLoopExitCancelled, true
 		}
-		if hookErr := a.hooks.runBeforeToolCall(ctx, beforeArgs); hookErr != nil {
-			output = fmt.Sprintf("工具参数或前置检查失败：%v", hookErr)
-			isErr = true
-		} else {
-			var executed string
-			var execErr error
-			if extMeta != nil && a.externalTools != nil {
-				executed, execErr = a.externalTools.CallTool(ctx, inst.directory, ref.SessionID, toolName, beforeArgs.InputJSON)
-			} else {
-				execCtx := ctx
-				if state != nil && state.toolCtx != nil {
-					execCtx = tools.WithSessionContext(ctx, state.toolCtx)
-				}
-				execCtx = tools.WithUserAsker(execCtx, func(askCtx context.Context, args tools.AskUserArgs) (string, error) {
-					return a.askUserForm(askCtx, inst, ref, state, args)
-				})
-				executed, execErr = a.registry.Execute(execCtx, inst.directory, toolName, beforeArgs.InputJSON)
-			}
-			if execErr != nil && ctx.Err() != nil {
-				a.publishToolResult(inst, ref, state, callID, "工具调用已中断，未产生结果。", true)
-				return toolLoopExitCancelled, true
-			}
-			if execErr != nil {
-				output = fmt.Sprintf("工具执行失败：%v", execErr)
-				isErr = true
-			} else {
-				output = executed
-			}
-		}
-	}
-	a.hooks.runAfterToolCall(ctx, &AfterToolCallArgs{
-		SessionID: ref.SessionID,
-		Directory: inst.directory,
-		ToolName:  toolName,
-		InputJSON: inputJSON,
-		Output:    &output,
-		IsError:   &isErr,
-	})
-	if pluginNotes := collectPluginToolNotes(toolName, enabledPlugins); pluginNotes != "" {
-		output += "\n\n" + pluginNotes
+		verifyState.observe(toolName, inputJSON, isErr)
 	}
 	// Publish the raw tool output; the stored transcript keeps the same
 	// model-facing output so later turns rebuild an honest context.
 	a.publishToolResult(inst, ref, state, callID, output, isErr)
 
-	*messages = append(*messages, chatMessage{
+	*messages = append(*messages, contextMessage{
 		Role:       "tool",
-		Content:    jsonOrString(output),
+		Text:       output,
 		ToolCallID: callID,
+		ToolName:   toolName,
+		ToolArgs:   inputJSON,
 	})
 	return toolLoopExitContinue, isErr
 }
@@ -538,12 +485,16 @@ func (a *Adapter) gateToolCall(ctx context.Context, inst *instance, ref agents.S
 	} else {
 		resources = []string{inst.directory}
 	}
+	permMessage := "内置 Agent 请求执行 " + toolName + " 操作"
+	if toolName == tools.ToolBash && tools.IsHighRiskBashCommand(tools.ExtractBashCommand(inputJSON)) {
+		permMessage = "⚠️ 高风险命令请求执行 bash 操作，请仔细核对后再放行"
+	}
 	request := agents.PermissionRequest{
 		ID:        requestID,
 		SessionID: ref.SessionID,
 		Action:    toolName,
 		Resources: resources,
-		Message:   "内置 Agent 请求执行 " + toolName + " 操作",
+		Message:   permMessage,
 	}
 	pending := &permissionPending{request: request, decision: make(chan string, 1)}
 
@@ -704,7 +655,7 @@ func (a *Adapter) loadEnabledPlugins(ctx context.Context) []CoderPlugin {
 	return list
 }
 
-func (a *Adapter) buildTurnUserMessage(ctx context.Context, sessionID, directory string, message agents.SendMessageRequest, endpoint ModelEndpoint, plugins []CoderPlugin) chatMessage {
+func (a *Adapter) buildTurnUserMessage(ctx context.Context, sessionID, directory string, message agents.SendMessageRequest, endpoint ModelEndpoint, plugins []CoderPlugin) contextMessage {
 	enriched := message
 	if err := a.hooks.runBeforeUserMessage(ctx, &BeforeUserMessageArgs{
 		SessionID: sessionID,
@@ -735,7 +686,7 @@ func (a *Adapter) buildTurnUserMessage(ctx context.Context, sessionID, directory
 		prefixes = append(prefixes, "[Plugin 提示词注入]\n"+strings.Join(pluginPrompts, "\n\n"))
 	}
 	if len(prefixes) == 0 {
-		return userChatMessage(enriched, endpoint)
+		return userContextMessage(enriched, endpoint)
 	}
 	prefixBlock := "[当前轮次上下文]\n" + strings.Join(prefixes, "\n\n")
 	if strings.TrimSpace(enriched.Text) != "" {
@@ -743,7 +694,7 @@ func (a *Adapter) buildTurnUserMessage(ctx context.Context, sessionID, directory
 	} else {
 		enriched.Text = prefixBlock
 	}
-	return userChatMessage(enriched, endpoint)
+	return userContextMessage(enriched, endpoint)
 }
 
 func indexToolSchemas(schemas []toolSchema) map[string]*toolSchema {
@@ -753,6 +704,455 @@ func indexToolSchemas(schemas []toolSchema) map[string]*toolSchema {
 		out[s.Function.Name] = &s
 	}
 	return out
+}
+
+func (a *Adapter) kernelToolSchemas() []toolSchema {
+	return []toolSchema{todoWriteSchema(), subagentSchema()}
+}
+
+type turnVerifyState struct {
+	editedFiles           map[string]bool
+	verifiedAfterLastEdit bool
+	verifyNudged          bool
+}
+
+func (v *turnVerifyState) observe(toolName, inputJSON string, isErr bool) {
+	if v == nil || isErr {
+		return
+	}
+	if isCodeMutationTool(toolName) {
+		path := extractEditedFilePath(inputJSON)
+		if shouldRequirePostEditVerify(path) {
+			if v.editedFiles == nil {
+				v.editedFiles = make(map[string]bool)
+			}
+			v.editedFiles[path] = true
+			v.verifiedAfterLastEdit = false
+		}
+		return
+	}
+	if toolName == tools.ToolBash {
+		cmd := tools.ExtractBashCommand(inputJSON)
+		if cmd != "" && !tools.IsSafeReadOnlyBashCommand(cmd) {
+			v.verifiedAfterLastEdit = true
+		}
+	}
+}
+
+func (v *turnVerifyState) pendingVerifyFiles() []string {
+	if v == nil || v.verifyNudged || v.verifiedAfterLastEdit || len(v.editedFiles) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(v.editedFiles))
+	for p := range v.editedFiles {
+		out = append(out, p)
+	}
+	return out
+}
+
+func (a *Adapter) sessionExecutionMode(state *sessionState) string {
+	if state == nil {
+		return "build"
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return normalizeExecutionMode(state.executionMode)
+}
+
+func (a *Adapter) prepareStepMessages(
+	ctx context.Context,
+	ref agents.SessionRef,
+	state *sessionState,
+	execMode string,
+	directory string,
+	endpoint ModelEndpoint,
+	messages []contextMessage,
+	currentUserMsg contextMessage,
+	rebuildMessages func(contextMessage) ([]contextMessage, error),
+	enabledPlugins []CoderPlugin,
+) ([]contextMessage, []contextMessage, error) {
+	reqMessages := microCompactMessages(messages, defaultMicroCompactConfig())
+
+	// Proactive context compaction when still approaching the model context window
+	// after lightweight micro-compaction of stale tool outputs.
+	if shouldCompactProactively(reqMessages, endpoint) {
+		keepTokens := contextWindowFor(endpoint) / compactionKeepFraction
+		if compacted, cerr := a.tryCompact(ctx, ref, state, directory, endpoint, keepTokens, false, enabledPlugins); cerr == nil && compacted {
+			if rebuilt, rerr := rebuildMessages(currentUserMsg); rerr == nil {
+				messages = rebuilt
+				reqMessages = microCompactMessages(messages, defaultMicroCompactConfig())
+			}
+		}
+	}
+
+	var tailNotes []string
+	if execMode == "plan" {
+		tailNotes = append(tailNotes, "[当前执行模式：Plan（只读规划模式）]\n当前回合处于只读规划阶段，系统已禁用写文件（write/edit）与终端命令（bash）。请使用只读工具或 `subagent` 深入调研，用 `todo_write` 锁定约束条件与实施步骤清单，并输出清晰的实施方案（涉及文件、关键取舍与验证计划），等待用户确认并切至 Build 模式后再执行改动。")
+	}
+	if anchor := a.currentPlanAnchor(state); anchor != "" {
+		tailNotes = append(tailNotes, anchor)
+	}
+	if len(tailNotes) > 0 {
+		reqMessages = append(reqMessages, textContextMessage("user", strings.Join(tailNotes, "\n\n")))
+	}
+
+	if err := a.hooks.runPrepareContext(ctx, &PrepareContextArgs{
+		SessionID: ref.SessionID,
+		Directory: directory,
+		Endpoint:  endpoint,
+		Messages:  &reqMessages,
+	}); err != nil {
+		return nil, messages, err
+	}
+	return reqMessages, messages, nil
+}
+
+func (a *Adapter) currentPlanAnchor(state *sessionState) string {
+	if state == nil {
+		return ""
+	}
+	a.mu.Lock()
+	plan := state.plan.clone()
+	a.mu.Unlock()
+	return formatPlanAnchor(plan)
+}
+
+func (a *Adapter) announceToolCall(inst *instance, ref agents.SessionRef, state *sessionState, callID, toolName, inputJSON string, needsApproval bool) {
+	inst.publish(agents.NormalizedEvent{
+		Type:      agents.EventToolCall,
+		SessionID: ref.SessionID,
+		Timestamp: a.now(),
+		ToolCall: &agents.ToolCallPayload{
+			CallID: callID,
+			Name:   toolName,
+			Input:  json.RawMessage(normalizeToolArguments(inputJSON)),
+		},
+	})
+	a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
+		// The record must use the same id the call event and its result carry,
+		// including the generated fallback: recording the raw model id left the
+		// replay unable to pair a result with its call.
+		return []TranscriptRecord{buildToolCallRecordWithApproval(seq, toolName, callID, json.RawMessage(inputJSON), needsApproval, a.now())}, nil
+	})
+}
+
+func (a *Adapter) invokeToolWithHooks(
+	ctx context.Context,
+	inst *instance,
+	ref agents.SessionRef,
+	state *sessionState,
+	endpoint ModelEndpoint,
+	toolName string,
+	inputJSON string,
+	extMeta *ExternalToolDef,
+	schemaByName map[string]*toolSchema,
+	enabledPlugins []CoderPlugin,
+) (string, bool, bool) {
+	output, isErr := "", false
+	beforeArgs := &BeforeToolCallArgs{
+		SessionID: ref.SessionID,
+		Directory: inst.directory,
+		ToolName:  toolName,
+		InputJSON: inputJSON,
+		Schema:    schemaByName[toolName],
+	}
+	if hookErr := a.hooks.runBeforeToolCall(ctx, beforeArgs); hookErr != nil {
+		output = fmt.Sprintf("工具参数或前置检查失败：%v", hookErr)
+		isErr = true
+	} else {
+		var executed string
+		var execErr error
+		if handled, kOut, kErr := a.executeKernelTool(ctx, inst, ref, state, endpoint, toolName, beforeArgs.InputJSON); handled {
+			executed, execErr = kOut, kErr
+		} else if extMeta != nil && a.externalTools != nil {
+			executed, execErr = a.externalTools.CallTool(ctx, inst.directory, ref.SessionID, toolName, beforeArgs.InputJSON)
+		} else {
+			execCtx := ctx
+			if state != nil && state.toolCtx != nil {
+				execCtx = tools.WithSessionContext(ctx, state.toolCtx)
+			}
+			execCtx = tools.WithUserAsker(execCtx, func(askCtx context.Context, args tools.AskUserArgs) (string, error) {
+				return a.askUserForm(askCtx, inst, ref, state, args)
+			})
+			executed, execErr = a.registry.Execute(execCtx, inst.directory, toolName, beforeArgs.InputJSON)
+		}
+		if execErr != nil && ctx.Err() != nil {
+			return "", true, true
+		}
+		if execErr != nil {
+			output = fmt.Sprintf("工具执行失败：%v", execErr)
+			isErr = true
+		} else {
+			output = executed
+			if isCodeMutationTool(toolName) {
+				if warning := runPostEditCheck(ctx, inst.directory, extractEditedFilePath(beforeArgs.InputJSON)); warning != "" {
+					output += warning
+				}
+			}
+		}
+	}
+	a.hooks.runAfterToolCall(ctx, &AfterToolCallArgs{
+		SessionID: ref.SessionID,
+		Directory: inst.directory,
+		ToolName:  toolName,
+		InputJSON: inputJSON,
+		Output:    &output,
+		IsError:   &isErr,
+	})
+	if pluginNotes := collectPluginToolNotes(toolName, enabledPlugins); pluginNotes != "" {
+		output += "\n\n" + pluginNotes
+	}
+	return output, isErr, false
+}
+
+func (a *Adapter) executeKernelTool(
+	ctx context.Context,
+	inst *instance,
+	ref agents.SessionRef,
+	state *sessionState,
+	endpoint ModelEndpoint,
+	toolName string,
+	inputJSON string,
+) (bool, string, error) {
+	switch toolName {
+	case toolTodoWrite:
+		a.mu.Lock()
+		var current *planState
+		if state != nil && state.plan != nil {
+			current = state.plan.clone()
+		}
+		a.mu.Unlock()
+
+		next, summary, err := applyTodoWrite(current, inputJSON, a.now())
+		if err != nil {
+			return true, "", err
+		}
+		a.mu.Lock()
+		if state != nil {
+			state.plan = &next
+		}
+		a.mu.Unlock()
+		a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
+			return []TranscriptRecord{buildPlanStateRecord(seq, next, a.now())}, nil
+		})
+		return true, summary, nil
+	case toolSubagent:
+		out, err := a.runSubagent(ctx, inst.directory, endpoint, inputJSON)
+		return true, out, err
+	default:
+		return false, "", nil
+	}
+}
+
+const maxParallelTools = 6
+
+func isParallelSafeTool(toolName string, extMeta *ExternalToolDef) bool {
+	if extMeta != nil {
+		return false
+	}
+	switch toolName {
+	case tools.ToolRead, tools.ToolLS, tools.ToolFind, tools.ToolGrep, toolSubagent:
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *Adapter) executeToolBatch(
+	ctx context.Context,
+	inst *instance,
+	ref agents.SessionRef,
+	state *sessionState,
+	mode string,
+	execMode string,
+	endpoint ModelEndpoint,
+	current *turn,
+	messages *[]contextMessage,
+	calls []wireToolCall,
+	extMap map[string]ExternalToolDef,
+	schemaByName map[string]*toolSchema,
+	enabledPlugins []CoderPlugin,
+	doom *doomLoopTracker,
+	verifyState *turnVerifyState,
+) toolLoopExit {
+	for idx := 0; idx < len(calls); {
+		call := calls[idx]
+		var extMeta *ExternalToolDef
+		if ext, ok := extMap[call.Function.Name]; ok {
+			extCopy := ext
+			extMeta = &extCopy
+		}
+
+		// Collect contiguous pure read-only, non-interactive calls to run concurrently
+		// when no custom BeforeToolCall hooks are attached (preserving sequential hook
+		// and mid-batch steering semantics when hooks intercept individual calls).
+		end := idx + 1
+		if len(a.hooks.BeforeToolCall) <= 1 && isParallelSafeTool(call.Function.Name, extMeta) {
+			for end < len(calls) && end-idx < maxParallelTools {
+				nextName := calls[end].Function.Name
+				var nextExt *ExternalToolDef
+				if ext, ok := extMap[nextName]; ok {
+					extCopy := ext
+					nextExt = &extCopy
+				}
+				if !isParallelSafeTool(nextName, nextExt) {
+					break
+				}
+				end++
+			}
+		}
+
+		if end-idx == 1 {
+			exit, toolFailed := a.executeToolCall(ctx, inst, ref, state, mode, execMode, endpoint, current, messages, call, extMap, schemaByName, enabledPlugins, verifyState)
+			if exit == toolLoopExitCancelled {
+				return toolLoopExitCancelled
+			}
+			if doom.observe(call.Function.Name, call.Function.Arguments, toolFailed) {
+				*messages = append(*messages, textContextMessage("user",
+					fmt.Sprintf("系统提示：你已连续 %d 次使用相同参数调用 %s 且均失败。请停止重复尝试，换一种思路、检查前置条件或直接向用户说明情况并求助。",
+						doomLoopFailureThreshold, call.Function.Name)))
+			}
+			idx++
+		} else {
+			batch := calls[idx:end]
+			if exit := a.executeParallelToolRun(ctx, inst, ref, state, endpoint, messages, batch, schemaByName, enabledPlugins, doom); exit == toolLoopExitCancelled {
+				return toolLoopExitCancelled
+			}
+			idx = end
+		}
+
+		if steerMsgs := a.popSteering(state); len(steerMsgs) > 0 {
+			for _, skipped := range calls[idx:] {
+				a.skipToolCallForSteering(inst, ref, state, messages, skipped)
+			}
+			a.applySteeringMessages(ctx, inst, ref, state, endpoint, messages, steerMsgs, enabledPlugins)
+			break
+		}
+	}
+	return toolLoopExitContinue
+}
+
+func (a *Adapter) executeParallelToolRun(
+	ctx context.Context,
+	inst *instance,
+	ref agents.SessionRef,
+	state *sessionState,
+	endpoint ModelEndpoint,
+	messages *[]contextMessage,
+	batch []wireToolCall,
+	schemaByName map[string]*toolSchema,
+	enabledPlugins []CoderPlugin,
+	doom *doomLoopTracker,
+) toolLoopExit {
+	type outcome struct {
+		callID    string
+		output    string
+		isErr     bool
+		cancelled bool
+	}
+	type indexedOutcome struct {
+		index int
+		res   outcome
+	}
+	callIDs := make([]string, len(batch))
+	for i, call := range batch {
+		callID := call.ID
+		if callID == "" {
+			callID = fmt.Sprintf("call-%d-%d", time.Now().UnixNano(), i)
+		}
+		callIDs[i] = callID
+		// Publish live tool_call events immediately so the UI shows concurrent
+		// progress; transcript records are persisted in adjacent call/result pairs
+		// below once the batch settles.
+		inst.publish(agents.NormalizedEvent{
+			Type:      agents.EventToolCall,
+			SessionID: ref.SessionID,
+			Timestamp: a.now(),
+			ToolCall: &agents.ToolCallPayload{
+				CallID: callID,
+				Name:   call.Function.Name,
+				Input:  json.RawMessage(normalizeToolArguments(call.Function.Arguments)),
+			},
+		})
+	}
+
+	results := make([]outcome, len(batch))
+	ch := make(chan indexedOutcome, len(batch))
+	for i, call := range batch {
+		i, call := i, call
+		go func() {
+			out, isErr, cancelled := a.invokeToolWithHooks(ctx, inst, ref, state, endpoint, call.Function.Name, call.Function.Arguments, nil, schemaByName, enabledPlugins)
+			ch <- indexedOutcome{
+				index: i,
+				res: outcome{
+					callID:    callIDs[i],
+					output:    out,
+					isErr:     isErr,
+					cancelled: cancelled,
+				},
+			}
+		}()
+	}
+	for range batch {
+		item := <-ch
+		results[item.index] = item.res
+	}
+
+	for i, res := range results {
+		call := batch[i]
+		if res.cancelled || ctx.Err() != nil {
+			for j := i; j < len(results); j++ {
+				jCall := batch[j]
+				jID := callIDs[j]
+				a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
+					return []TranscriptRecord{
+						buildToolCallRecordWithApproval(seq, jCall.Function.Name, jID, json.RawMessage(jCall.Function.Arguments), false, a.now()),
+						buildToolResultRecord(seq+1, jID, "工具调用已中断，未产生结果。", true, a.now()),
+					}, nil
+				})
+				inst.publish(agents.NormalizedEvent{
+					Type:      agents.EventToolResult,
+					SessionID: ref.SessionID,
+					Timestamp: a.now(),
+					ToolResult: &agents.ToolResultPayload{
+						CallID:  jID,
+						Output:  "工具调用已中断，未产生结果。",
+						IsError: true,
+					},
+				})
+			}
+			return toolLoopExitCancelled
+		}
+		a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
+			return []TranscriptRecord{
+				buildToolCallRecordWithApproval(seq, call.Function.Name, res.callID, json.RawMessage(call.Function.Arguments), false, a.now()),
+				buildToolResultRecord(seq+1, res.callID, res.output, res.isErr, a.now()),
+			}, nil
+		})
+		inst.publish(agents.NormalizedEvent{
+			Type:      agents.EventToolResult,
+			SessionID: ref.SessionID,
+			Timestamp: a.now(),
+			ToolResult: &agents.ToolResultPayload{
+				CallID:  res.callID,
+				Output:  res.output,
+				IsError: res.isErr,
+			},
+		})
+		*messages = append(*messages, contextMessage{
+			Role:       "tool",
+			Text:       res.output,
+			ToolCallID: res.callID,
+			ToolName:   call.Function.Name,
+			ToolArgs:   call.Function.Arguments,
+		})
+		if doom.observe(call.Function.Name, call.Function.Arguments, res.isErr) {
+			*messages = append(*messages, textContextMessage("user",
+				fmt.Sprintf("系统提示：你已连续 %d 次使用相同参数调用 %s 且均失败。请停止重复尝试，换一种思路、检查前置条件或直接向用户说明情况并求助。",
+					doomLoopFailureThreshold, call.Function.Name)))
+		}
+	}
+	return toolLoopExitContinue
 }
 
 func (a *Adapter) tryCompact(
@@ -795,7 +1195,7 @@ func (a *Adapter) tryCompact(
 func (a *Adapter) streamWithRetry(
 	ctx context.Context,
 	endpoint ModelEndpoint,
-	messages []chatMessage,
+	messages []contextMessage,
 	schemas []toolSchema,
 	onDelta func(streamDelta),
 ) (*assistantResult, error) {
@@ -843,32 +1243,22 @@ func (a *Adapter) skipToolCallForSteering(
 	inst *instance,
 	ref agents.SessionRef,
 	state *sessionState,
-	messages *[]chatMessage,
+	messages *[]contextMessage,
 	call wireToolCall,
 ) {
 	callID := call.ID
 	if callID == "" {
 		callID = fmt.Sprintf("call-%d", time.Now().UnixNano())
 	}
-	inst.publish(agents.NormalizedEvent{
-		Type:      agents.EventToolCall,
-		SessionID: ref.SessionID,
-		Timestamp: a.now(),
-		ToolCall: &agents.ToolCallPayload{
-			CallID: callID,
-			Name:   call.Function.Name,
-			Input:  json.RawMessage(normalizeToolArguments(call.Function.Arguments)),
-		},
-	})
-	a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
-		return []TranscriptRecord{buildToolCallRecordWithApproval(seq, call.Function.Name, callID, json.RawMessage(call.Function.Arguments), false, a.now())}, nil
-	})
+	a.announceToolCall(inst, ref, state, callID, call.Function.Name, call.Function.Arguments, false)
 	const skippedMsg = "因用户发送了新的插队纠偏指令，已跳过本次工具执行。"
 	a.publishToolResult(inst, ref, state, callID, skippedMsg, true)
-	*messages = append(*messages, chatMessage{
+	*messages = append(*messages, contextMessage{
 		Role:       "tool",
-		Content:    jsonOrString(skippedMsg),
+		Text:       skippedMsg,
 		ToolCallID: callID,
+		ToolName:   call.Function.Name,
+		ToolArgs:   call.Function.Arguments,
 	})
 }
 
@@ -878,7 +1268,7 @@ func (a *Adapter) applySteeringMessages(
 	ref agents.SessionRef,
 	state *sessionState,
 	endpoint ModelEndpoint,
-	messages *[]chatMessage,
+	messages *[]contextMessage,
 	steerings []agents.SendMessageRequest,
 	plugins []CoderPlugin,
 ) {
@@ -919,12 +1309,35 @@ func (a *Adapter) collectBeforeTurnEndPrompt(
 	sessionID string,
 	directory string,
 	turnID string,
+	state *sessionState,
+	execMode string,
+	verifyState *turnVerifyState,
 	assistantText string,
 	plugins []CoderPlugin,
 	firedEndPlugins map[string]bool,
 	endHookFired *bool,
+	planNudges *int,
 ) string {
 	var prompts []string
+	if execMode != "plan" {
+		if state != nil && planNudges != nil && *planNudges < maxPlanNudges {
+			a.mu.Lock()
+			open := openTodoItems(state.plan)
+			a.mu.Unlock()
+			if len(open) > 0 {
+				*planNudges++
+				var items []string
+				for _, item := range open {
+					items = append(items, fmt.Sprintf("- (%s) [%s] %s", item.ID, item.Status, item.Content))
+				}
+				prompts = append(prompts, "系统提示：当前任务清单中仍有未完成的步骤，请继续完成，或若某步骤已完成/无需继续，请先调用 `todo_write` 更新状态后再向用户汇报：\n"+strings.Join(items, "\n"))
+			}
+		}
+		if pendingFiles := verifyState.pendingVerifyFiles(); len(pendingFiles) > 0 {
+			verifyState.verifyNudged = true
+			prompts = append(prompts, fmt.Sprintf("系统提示：你在本回合修改了代码文件（%s），但之后尚未运行编译、类型检查或测试命令进行验证。请先通过 `bash` 运行最小范围的关联验证命令（若受环境限制无法验证则如实说明），再输出最终结案汇报。", strings.Join(pendingFiles, "、")))
+		}
+	}
 	if endHookFired != nil && !*endHookFired {
 		var hookPrompt string
 		if err := a.hooks.runBeforeTurnEnd(ctx, &BeforeTurnEndArgs{

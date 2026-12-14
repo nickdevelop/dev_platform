@@ -768,6 +768,12 @@ var migrationSteps = []migrationStep{
 		}
 		return nil
 	}},
+	{version: 49, name: "add_execution_mode_to_agent_sessions", run: func(tx *gorm.DB) error {
+		if tx.Migrator().HasTable(&AgentSession{}) && !tx.Migrator().HasColumn(&AgentSession{}, "execution_mode") {
+			return tx.Migrator().AddColumn(&AgentSession{}, "execution_mode")
+		}
+		return nil
+	}},
 }
 
 // Migrate brings the schema to the latest version: it creates the

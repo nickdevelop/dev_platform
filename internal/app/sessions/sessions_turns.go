@@ -345,11 +345,45 @@ func (s *Service) TouchInteraction(backend agents.BackendID, nativeSessionID str
 	_ = s.store.TouchUpdatedAt(row.ID, at)
 }
 
+// SendOptions carries per-turn options when sending a message to a session.
+type SendOptions struct {
+	Text          string
+	Model         string
+	ExecutionMode string
+	Images        []agents.ImageAttachment
+}
+
+func (s *Service) validateExecutionMode(backend agents.BackendID, raw string) (string, error) {
+	mode := strings.ToLower(strings.TrimSpace(raw))
+	if mode == "" {
+		return "", nil
+	}
+	if mode != "build" && mode != "plan" {
+		return "", fmt.Errorf("%w: invalid executionMode %q", ErrInvalidRequest, raw)
+	}
+	if !s.capabilities(backend).PlanMode {
+		return "", fmt.Errorf("%w: plan mode", ErrUnsupportedCapability)
+	}
+	return mode, nil
+}
+
 func (s *Service) Send(ctx context.Context, projectID uint, sessionID, text, model string, images ...[]agents.ImageAttachment) (Session, error) {
 	var attachedImages []agents.ImageAttachment
 	if len(images) > 0 {
 		attachedImages = images[0]
 	}
+	return s.SendWithOptions(ctx, projectID, sessionID, SendOptions{
+		Text:   text,
+		Model:  model,
+		Images: attachedImages,
+	})
+}
+
+// SendWithOptions delivers one user turn to a session with optional model and executionMode overrides.
+func (s *Service) SendWithOptions(ctx context.Context, projectID uint, sessionID string, opts SendOptions) (Session, error) {
+	text := opts.Text
+	model := opts.Model
+	attachedImages := opts.Images
 	row, err := s.loadScoped(projectID, sessionID)
 	if err != nil {
 		return Session{}, err
@@ -373,6 +407,13 @@ func (s *Service) Send(ctx context.Context, projectID uint, sessionID, text, mod
 	}
 	if model != "" && !s.capabilities(inst.Backend).ModelSelection {
 		return Session{}, fmt.Errorf("%w: model selection", ErrUnsupportedCapability)
+	}
+	execMode, err := s.validateExecutionMode(inst.Backend, opts.ExecutionMode)
+	if err != nil {
+		return Session{}, err
+	}
+	if execMode == "" {
+		execMode = row.ExecutionMode
 	}
 	adapter, err := s.adapter(inst.Backend)
 	if err != nil {
@@ -411,13 +452,23 @@ func (s *Service) Send(ctx context.Context, projectID uint, sessionID, text, mod
 	s.projection.Ensure(inst.ID)
 
 	sendToken := s.historyRecorder.BeginUserSend(row, text, attachedImages, s.now())
-	if err := adapter.SendMessage(ctx, ref, agents.SendMessageRequest{Text: text, Model: model, PermissionMode: row.PermissionMode, Images: attachedImages, OnNativeSessionBound: onBound}); err != nil {
+	if err := adapter.SendMessage(ctx, ref, agents.SendMessageRequest{
+		Text:                 text,
+		Model:                model,
+		PermissionMode:       row.PermissionMode,
+		ExecutionMode:        execMode,
+		Images:               attachedImages,
+		OnNativeSessionBound: onBound,
+	}); err != nil {
 		s.historyRecorder.EndUserSend(row.ID, sendToken, false, row.NativeSessionID)
 		return Session{}, fmt.Errorf("%w: send message: %w", ErrBackendFailed, err)
 	}
 	s.historyRecorder.EndUserSend(row.ID, sendToken, true, row.NativeSessionID)
 	if model != "" {
 		row.Model = model
+	}
+	if execMode != "" {
+		row.ExecutionMode = execMode
 	}
 	row.Status = string(SessionActive)
 	row.UpdatedAt = s.now()

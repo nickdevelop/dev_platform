@@ -121,12 +121,14 @@ The deepseek adapter operates in shared host mode (`dsh --profile web --port 0 -
 - **Tool confirmation**: `$events` waterfall frames (`approval/request`, `user-questions/request`) become normalized `interaction` events; answers and decisions are returned through `$events/result`. Pending interactions are also exposed through `ListPermissions` / `ListForms`, so a stream that opens after the request still shows the card.
 - **Session addressing**: because one dsh host serves every project directory, `session/list` is host-wide and cannot assign a session to one platform instance. Question and approval events are therefore session-addressed: the adapter resolves the native agent id to the root conversation through the parent links the roster reports, and fans the event out to every subscribed instance. The session layer keeps only the copy whose native session id a client actually subscribed, so a session opened in one project is never stolen by another project's instance.
 
-## The builtin backend (embedded agent)
+## The builtin backend (embedded flagship agent)
 
-`builtin` is the platform's own fallback coding agent: it runs inside the
+`builtin` is the platform's embedded coding agent: it runs inside the
 platform process, drives the platform's shared OpenAI-compatible model
-services (`modelconfig`), and executes a local workspace toolset directly
-(`internal/providers/builtin/tools`).
+services (`modelconfig`), executes a local workspace toolset directly
+(`internal/providers/builtin/tools`), and adds kernel orchestration tools
+(`todo_write` for pinned constraints/todos and `subagent` for context-isolated
+read-only `explore` subagents).
 
 - **No external binary.** `Probe` always succeeds; the settings card hides the
   path and detection controls (`Agent.pathSource` reports `embedded`). There
@@ -143,10 +145,21 @@ services (`modelconfig`), and executes a local workspace toolset directly
   `agentmodels` snapshots work like any other backend (operator-triggered
   refresh).
 - **Permissions** are configurable per backend (`AgentSetting.permissionMode`):
-  `confirm` raises the platform approval cards for `write_file`, `edit_file`
-  and `execute_command`; `auto` approves everything. Read/search/glob tools
-  always run without confirmation. "always" decisions remember the invocation
-  class for the runtime session.
+  `confirm` raises the platform approval cards for `write`, `edit`, mutating
+  `bash` commands (side-effect-free read-only inspection commands like `git status`,
+  `git diff`, `pwd` pass without cards, while high-risk commands show explicit
+  warnings), and external MCP tools marked `RequireApproval`; `auto` approves
+  everything. Read/search/glob tools and kernel `todo_write` / `subagent` run
+  without confirmation. "always" decisions remember the invocation class for the
+  runtime session.
+- **Subagent models** (`AgentSetting.subagentModels`): backends declaring
+  `Descriptor.SubagentRoles` (such as `builtin`'s `explore`) expose per-role
+  model overrides via `PUT /api/agents/{backend}/subagent-models`; unset roles
+  inherit the main agent's active model.
+- **Execution modes (`Plan / Build`).** `Capabilities.PlanMode` gates
+  session/turn `executionMode` (`"build"` or `"plan"`). In `"plan"` mode,
+  `write`, `edit`, `bash`, and approval-gated external MCP tools are blocked at
+  the kernel gate while read-only exploration and `todo_write` remain available.
 - **Max turn steps.** The loop bounds tool-call steps per turn (`AgentSetting.maxTurnSteps` / `DefaultMaxTurnSteps: 30`).
   Operators can configure it (e.g. 10, 30, 50, 100) or disable bounds entirely (`-1` = unlimited).
   When bounded and exceeded, the turn fails with `step_limit`.
@@ -165,9 +178,9 @@ services (`modelconfig`), and executes a local workspace toolset directly
   `Invalid input: expected string, received object`) reject the object form,
   so the encoding lives in one place (`wireFunctionCall.MarshalJSON`).
 - **Capabilities as declared**: streaming, sessionContinue, stop,
-  modelSelection, toolCallEvents, toolConfirmation, interrupt, sessionHistory;
-  NOT sessionDiscovery (the platform's session index is the list), not
-  rawEvents.
+  modelSelection, toolCallEvents, toolConfirmation, interrupt, sessionHistory,
+  sessionReference, planMode; NOT sessionDiscovery (the platform's session
+  index is the list), not rawEvents.
 
 ## Turns, stop and interaction events
 

@@ -21,6 +21,7 @@ import {
   setAgentPath,
   setAgentPermissionMode,
   setAgentHistoryMode,
+  setAgentSubagentModels,
   type AgentDetection,
   type AgentDto,
   type AgentGeneralSettings,
@@ -230,6 +231,21 @@ export const useSettingsStore = defineStore('settings', {
     async setAgentHistoryMode(backend: string, mode: string): Promise<boolean> {
       try {
         await setAgentHistoryMode(backend, mode)
+        await this.loadAgents()
+        return true
+      } catch (error) {
+        if (error instanceof UnauthorizedError) return false
+        this.agentsError = describeApiError(error)
+        return false
+      }
+    },
+
+    async setAgentSubagentModels(
+      backend: string,
+      subagentModels: Record<string, string>,
+    ): Promise<boolean> {
+      try {
+        await setAgentSubagentModels(backend, subagentModels)
         await this.loadAgents()
         return true
       } catch (error) {

@@ -18,9 +18,13 @@ func TestEnginesSettingPersistence(t *testing.T) {
 	if initial.Steward.MaxSteps != 5 {
 		t.Errorf("got Steward.MaxSteps = %d, want 5", initial.Steward.MaxSteps)
 	}
+	if initial.Coder.SubagentMaxSteps != 30 {
+		t.Errorf("got Coder.SubagentMaxSteps = %d, want 30", initial.Coder.SubagentMaxSteps)
+	}
 
 	initial.Steward.MaxSteps = 12
 	initial.Coder.PermissionMode = "trust"
+	initial.Coder.SubagentMaxSteps = 50
 	initial.Orchestrator.MaxSteps = 30
 
 	saved, err := svc.SetEngines(initial)

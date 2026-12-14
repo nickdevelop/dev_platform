@@ -22,8 +22,15 @@ var Descriptor = agents.BackendDescriptor{
 	OwnsSessionData: true,
 	SupportsMCP:     true,
 	PermissionModes: []string{PermissionModeConfirm, PermissionModeAuto},
-	Tone:            "primary",
-	Color:           "#4a8ad6",
+	SubagentRoles: []agents.SubagentRoleDescriptor{
+		{
+			ID:          SubagentRoleExplore,
+			Label:       "探索子代理 (Explore)",
+			Description: "隔离上下文的只读代码检索与链路分析；留空时默认与主 Agent 使用相同模型",
+		},
+	},
+	Tone:  "primary",
+	Color: "#4a8ad6",
 }
 
 // Permission modes. The platform setting binds one at configure time; the

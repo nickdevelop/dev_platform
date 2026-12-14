@@ -127,6 +127,9 @@ type Capabilities struct {
 	// SessionReference reports whether the backend can resolve referenced
 	// session context via the platform MCP tool (session_read).
 	SessionReference bool `json:"sessionReference"`
+	// PlanMode reports whether the backend supports explicit "plan" (read-only
+	// planning) vs "build" (execution) mode switching per session/turn.
+	PlanMode bool `json:"planMode,omitempty"`
 }
 
 // ModelInfo is one model an agent can run, as the backend reports it. ID is
@@ -336,6 +339,9 @@ type CreateSessionOptions struct {
 	// DraftID optionally promotes a prewarmed draft session returned by
 	// SessionPrewarmer.PrewarmSession instead of opening a fresh session.
 	DraftID string `json:"draftId,omitempty"`
+	// ExecutionMode selects the session's initial execution mode ("build" or
+	// "plan") when the backend declares Capabilities.PlanMode.
+	ExecutionMode string `json:"executionMode,omitempty"`
 }
 
 // SendMessageRequest is one user turn sent to an agent session. The adapter
@@ -350,6 +356,9 @@ type SendMessageRequest struct {
 	// PermissionMode optionally overrides the permission mode for this session/turn
 	// (e.g. "confirm" or "auto"). Empty preserves the session or backend default.
 	PermissionMode string `json:"permissionMode,omitempty"`
+	// ExecutionMode optionally switches the execution mode for this session/turn
+	// ("build" or "plan") when the backend declares Capabilities.PlanMode.
+	ExecutionMode string `json:"executionMode,omitempty"`
 	// Images carries optional image attachments sent with this turn.
 	Images []ImageAttachment `json:"images,omitempty"`
 	// OnNativeSessionBound is set when the session's native id may only be

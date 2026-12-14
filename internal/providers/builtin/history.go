@@ -28,15 +28,13 @@ func (a *Adapter) loadTranscriptRecords(ctx context.Context, sessionID string) (
 	return records, nil
 }
 
-// renderHistoryMessages renders stored records as the chat messages the turn
-// sends back to the model, so a session keeps its memory across platform
-// restarts. The mapping is the OpenAI loop format: user -> user, assistant ->
-// assistant, tool_call -> assistant tool_calls, tool_result -> tool, thinking
-// -> dropped, error -> inline note.
-func renderHistoryMessages(records []TranscriptRecord, endpoint ModelEndpoint) []chatMessage {
+// renderHistoryMessages renders stored records as provider-neutral context
+// messages, so a session keeps its memory across platform restarts and remains
+// decoupled from specific LLM wire formats.
+func renderHistoryMessages(records []TranscriptRecord, endpoint ModelEndpoint) []contextMessage {
 	// If a compaction checkpoint exists, start from the latest checkpoint summary
 	// and keep only records at or after KeepFromSeq.
-	var prefixMessages []chatMessage
+	var prefixMessages []contextMessage
 	lastCompactIdx := -1
 	var latestCompact compactionRecord
 	for i := len(records) - 1; i >= 0; i-- {
@@ -48,7 +46,7 @@ func renderHistoryMessages(records []TranscriptRecord, endpoint ModelEndpoint) [
 		}
 	}
 	if lastCompactIdx >= 0 {
-		prefixMessages = append(prefixMessages, textMessage("user", formatCompactionSummaryMessage(latestCompact)))
+		prefixMessages = append(prefixMessages, textContextMessage("user", formatCompactionSummaryMessage(latestCompact)))
 		trimmed := make([]TranscriptRecord, 0, len(records)-lastCompactIdx)
 		for _, r := range records[lastCompactIdx+1:] {
 			if r.Seq >= latestCompact.KeepFromSeq {
@@ -58,13 +56,13 @@ func renderHistoryMessages(records []TranscriptRecord, endpoint ModelEndpoint) [
 		records = trimmed
 	}
 
-	messages := make([]chatMessage, 0, len(prefixMessages)+len(records))
+	messages := make([]contextMessage, 0, len(prefixMessages)+len(records))
 	messages = append(messages, prefixMessages...)
 	// A call is only replayable when it carries a usable id: a model that omits
 	// one leaves the record unanswerable, and an assistant tool_calls message
 	// without its matching tool replies is rejected by OpenAI-compatible
 	// services.
-	callIDs := make(map[string]bool)
+	callMeta := make(map[string]toolCallRecord)
 	for _, record := range records {
 		if record.Kind != TranscriptToolCall {
 			continue
@@ -74,19 +72,19 @@ func renderHistoryMessages(records []TranscriptRecord, endpoint ModelEndpoint) [
 			continue
 		}
 		if payload.Name != "" && payload.CallID != "" {
-			callIDs[payload.CallID] = true
+			callMeta[payload.CallID] = payload
 		}
 	}
-	emitted := make(map[string]bool, len(callIDs))
+	emitted := make(map[string]bool, len(callMeta))
 	// Tools of one step arrive as consecutive call records; they are gathered
 	// into one assistant message and flushed when their replies start, so the
 	// rebuilt context always pairs calls and replies.
-	pending := make([]wireToolCall, 0, 2)
+	pending := make([]contextToolCall, 0, 2)
 	flushCalls := func() {
 		if len(pending) == 0 {
 			return
 		}
-		messages = append(messages, chatMessage{Role: "assistant", ToolCalls: pending})
+		messages = append(messages, contextMessage{Role: "assistant", ToolCalls: pending})
 		pending = nil
 	}
 	dropCalls := func() {
@@ -104,43 +102,39 @@ func renderHistoryMessages(records []TranscriptRecord, endpoint ModelEndpoint) [
 		case TranscriptUser:
 			var payload userRecord
 			_ = json.Unmarshal(record.Payload, &payload)
-			message := textMessage("user", record.Content)
+			message := textContextMessage("user", record.Content)
 			if len(payload.Images) > 0 && endpoint.SupportsImage {
-				parts := make([]contentPart, 0, len(payload.Images)+1)
-				if record.Content != "" {
-					parts = append(parts, contentPart{Type: "text", Text: record.Content})
-				}
 				for _, image := range payload.Images {
 					if image.Data == "" {
-						// An oversized attachment was stored by identity
-						// only; the rebuilt message keeps its text.
 						continue
 					}
-					parts = append(parts, contentPart{Type: "image_url", ImageURL: &imageURLRef{URL: "data:" + image.MediaType + ";base64," + image.Data}})
+					message.Images = append(message.Images, agents.ImageAttachment{
+						ID:        image.ID,
+						Name:      image.Name,
+						MediaType: image.MediaType,
+						Data:      image.Data,
+					})
 				}
-				encoded, _ := json.Marshal(parts)
-				message = chatMessage{Role: "user", Content: encoded}
 			}
 			messages = append(messages, message)
-		case TranscriptThinking:
-			// Reasoning is not replayed into the model context: only the
-			// visible conversation and tool activity are.
+		case TranscriptThinking, TranscriptCompaction, TranscriptPlanState:
+			// Internal control/reasoning records are not replayed directly as raw turns.
 		case TranscriptAssistant:
-			messages = append(messages, textMessage("assistant", record.Content))
+			messages = append(messages, textContextMessage("assistant", record.Content))
 		case TranscriptToolCall:
 			var payload toolCallRecord
 			if err := json.Unmarshal(record.Payload, &payload); err != nil || payload.Name == "" || payload.CallID == "" {
 				continue
 			}
-			if !callIDs[payload.CallID] || emitted[payload.CallID] {
+			if _, ok := callMeta[payload.CallID]; !ok || emitted[payload.CallID] {
 				// A legacy duplicate write of a call already announced.
 				continue
 			}
 			emitted[payload.CallID] = true
-			pending = append(pending, wireToolCall{
-				ID:       payload.CallID,
-				Type:     "function",
-				Function: wireFunctionCall{Name: payload.Name, Arguments: string(payload.Input)},
+			pending = append(pending, contextToolCall{
+				ID:        payload.CallID,
+				Name:      payload.Name,
+				Arguments: string(payload.Input),
 			})
 		case TranscriptToolResult:
 			var payload toolResultRecord
@@ -148,15 +142,18 @@ func renderHistoryMessages(records []TranscriptRecord, endpoint ModelEndpoint) [
 				payload.Output = compactJSONString(record.Payload)
 			}
 			flushCalls()
-			if !callIDs[payload.CallID] {
+			meta, ok := callMeta[payload.CallID]
+			if !ok {
 				// No call on record answers this output: sending an orphan tool
 				// message would break the same protocol invariant.
 				continue
 			}
-			messages = append(messages, chatMessage{
+			messages = append(messages, contextMessage{
 				Role:       "tool",
-				Content:    jsonOrString(payload.Output),
+				Text:       payload.Output,
 				ToolCallID: payload.CallID,
+				ToolName:   meta.Name,
+				ToolArgs:   string(meta.Input),
 			})
 		case TranscriptError:
 			// A failed turn is told back so the next round knows why the
@@ -165,7 +162,7 @@ func renderHistoryMessages(records []TranscriptRecord, endpoint ModelEndpoint) [
 			if record.Content != "" {
 				note += "：" + strings.TrimSpace(firstLine(record.Content))
 			}
-			messages = append(messages, textMessage("user", note))
+			messages = append(messages, textContextMessage("user", note))
 		}
 	}
 	flushCalls()
@@ -283,6 +280,8 @@ func transcriptToEvents(records []TranscriptRecord) []agents.NormalizedEvent {
 		case TranscriptError:
 			event.Type = agents.EventError
 			event.Error = &agents.ErrorPayload{Code: "turn_failed", Message: record.Content}
+		case TranscriptCompaction, TranscriptPlanState:
+			continue
 		default:
 			continue
 		}

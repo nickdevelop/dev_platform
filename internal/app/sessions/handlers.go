@@ -112,13 +112,14 @@ type backendDiagnosticsResponse struct {
 // Message and model are optional: when present, the session is created on the
 // model and the message is admitted as its first turn in the same request.
 type createSessionRequest struct {
-	Backend    agents.BackendID         `json:"backend"`
-	WorktreeID uint                     `json:"worktreeId,omitempty"`
-	Title      string                   `json:"title,omitempty"`
-	Message    string                   `json:"message,omitempty"`
-	Model      string                   `json:"model,omitempty"`
-	Images     []agents.ImageAttachment `json:"images,omitempty"`
-	DraftID    string                   `json:"draftId,omitempty"`
+	Backend       agents.BackendID         `json:"backend"`
+	WorktreeID    uint                     `json:"worktreeId,omitempty"`
+	Title         string                   `json:"title,omitempty"`
+	Message       string                   `json:"message,omitempty"`
+	Model         string                   `json:"model,omitempty"`
+	ExecutionMode string                   `json:"executionMode,omitempty"`
+	Images        []agents.ImageAttachment `json:"images,omitempty"`
+	DraftID       string                   `json:"draftId,omitempty"`
 }
 
 type prewarmSessionRequest struct {
@@ -137,9 +138,10 @@ type createSessionResponse struct {
 
 // sendMessageRequest is the JSON body of a session message.
 type sendMessageRequest struct {
-	Text   string                   `json:"text"`
-	Model  string                   `json:"model"`
-	Images []agents.ImageAttachment `json:"images,omitempty"`
+	Text          string                   `json:"text"`
+	Model         string                   `json:"model"`
+	ExecutionMode string                   `json:"executionMode,omitempty"`
+	Images        []agents.ImageAttachment `json:"images,omitempty"`
 }
 
 const (
@@ -264,14 +266,15 @@ func (s *Service) handleCreate(c *gin.Context) {
 		return
 	}
 	outcome, err := s.CreateWithOptions(c.Request.Context(), CreateOptions{
-		ProjectID:  id,
-		WorktreeID: req.WorktreeID,
-		Backend:    req.Backend,
-		Title:      req.Title,
-		Message:    req.Message,
-		Model:      req.Model,
-		Images:     req.Images,
-		DraftID:    req.DraftID,
+		ProjectID:     id,
+		WorktreeID:    req.WorktreeID,
+		Backend:       req.Backend,
+		Title:         req.Title,
+		Message:       req.Message,
+		Model:         req.Model,
+		ExecutionMode: req.ExecutionMode,
+		Images:        req.Images,
+		DraftID:       req.DraftID,
 	})
 	if err != nil {
 		respondServiceError(c, err)
@@ -502,7 +505,12 @@ func (s *Service) handleSend(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid_image")
 		return
 	}
-	session, err := s.Send(c.Request.Context(), id, sessionID, req.Text, req.Model, req.Images)
+	session, err := s.SendWithOptions(c.Request.Context(), id, sessionID, SendOptions{
+		Text:          req.Text,
+		Model:         req.Model,
+		ExecutionMode: req.ExecutionMode,
+		Images:        req.Images,
+	})
 	if err != nil {
 		respondServiceError(c, err)
 		return

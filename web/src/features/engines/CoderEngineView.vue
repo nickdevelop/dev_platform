@@ -21,13 +21,17 @@ import EngineStepControl, { type StepPreset } from './EngineStepControl.vue'
 
 const enginesStore = useEnginesStore()
 
-const localConfig = ref(enginesStore.settings?.coder ? { ...enginesStore.settings.coder } : null)
+const localConfig = ref(
+  enginesStore.settings?.coder
+    ? { subagentMaxSteps: 30, ...enginesStore.settings.coder }
+    : null,
+)
 
 watch(
   () => enginesStore.settings?.coder,
   (val) => {
     if (val && !localConfig.value) {
-      localConfig.value = { ...val }
+      localConfig.value = { subagentMaxSteps: 30, ...val }
     }
   },
   { immediate: true },
@@ -41,6 +45,14 @@ const stepPresets: StepPreset[] = [
   { value: -1, label: '不限制' },
 ]
 
+const subagentStepPresets: StepPreset[] = [
+  { value: 15, label: '15 步' },
+  { value: 30, label: '30 步' },
+  { value: 50, label: '50 步' },
+  { value: 100, label: '100 步' },
+  { value: -1, label: '不限制' },
+]
+
 const workspaceTools = [
   { name: 'read', label: '读文件' },
   { name: 'write', label: '写文件' },
@@ -50,6 +62,8 @@ const workspaceTools = [
   { name: 'grep', label: '内容检索' },
   { name: 'bash', label: '终端执行' },
   { name: 'ask_user', label: '人机提问' },
+  { name: 'todo_write', label: '任务锚点' },
+  { name: 'subagent', label: '探索子代理' },
 ]
 
 const ruleLayers = [
@@ -223,13 +237,21 @@ async function handleDeletePlugin(plugin: CoderPlugin) {
         <header class="surface-card-head">
           <h2 id="coder-budget-title" class="surface-card-title">执行控制与步数预算</h2>
         </header>
-        <div class="form-measure">
+        <div class="form-measure space-y-6">
           <EngineStepControl
             v-model="localConfig.maxSteps"
             label="单回合最大执行步数"
             hint="单次会话轮次中允许编码 Agent 连续执行工具调用的最大步数上限。设为 -1 表示不作硬性循环限制。"
             input-id="coder-max-steps-input"
             :presets="stepPresets"
+          />
+          <EngineStepControl
+            :model-value="localConfig.subagentMaxSteps ?? 30"
+            label="探索子代理最大执行步数"
+            hint="单次派生只读探索子代理（Explore Subagent）允许检索的最大步数；达到上限后将自动禁用工具并强制汇总已发现线索。设为 -1 表示不限制。"
+            input-id="coder-subagent-max-steps-input"
+            :presets="subagentStepPresets"
+            @update:model-value="(val: number) => { if (localConfig) localConfig.subagentMaxSteps = val }"
           />
         </div>
       </section>
@@ -261,8 +283,8 @@ async function handleDeletePlugin(plugin: CoderPlugin) {
       <!-- Section 3: Workspace Tools Summary -->
       <section class="surface-card" aria-labelledby="coder-tools-title">
         <header class="surface-card-head">
-          <h2 id="coder-tools-title" class="surface-card-title">工作空间内置标准工具集</h2>
-          <p class="surface-card-desc">会话编码引擎在工作树隔离环境中开箱即用以下 8 项标准工具。</p>
+          <h2 id="coder-tools-title" class="surface-card-title">工作空间与内核编排工具集</h2>
+          <p class="surface-card-desc">会话编码引擎在工作树隔离环境中开箱即用 8 项工作区基础工具及 2 项内核编排工具（任务锚点 / 探索子代理）。</p>
         </header>
         <div class="form-measure">
           <div class="option-card-grid">

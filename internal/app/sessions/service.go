@@ -99,6 +99,7 @@ type Session struct {
 	Source          string              `json:"source,omitempty"`
 	BotChannelID    uint                `json:"botChannelId,omitempty"`
 	PermissionMode  string              `json:"permissionMode,omitempty"`
+	ExecutionMode   string              `json:"executionMode,omitempty"`
 	Status          SessionStatus       `json:"status"`
 	Turn            TurnState           `json:"turn"`
 	Capabilities    agents.Capabilities `json:"capabilities"`
@@ -455,6 +456,7 @@ func (s *Service) sessionFromModel(row database.AgentSession) Session {
 		Source:          row.Source,
 		BotChannelID:    row.BotChannelID,
 		PermissionMode:  row.PermissionMode,
+		ExecutionMode:   row.ExecutionMode,
 		Status:          SessionStatus(row.Status),
 		Turn:            turn,
 		Capabilities:    caps,

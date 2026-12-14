@@ -34,6 +34,7 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	r.PUT("/agents/:backend/mode", s.handleSetAgentMode)
 	r.PUT("/agents/:backend/permission-mode", s.handleSetAgentPermissionMode)
 	r.PUT("/agents/:backend/history-mode", s.handleSetAgentHistoryMode)
+	r.PUT("/agents/:backend/subagent-models", s.handleSetAgentSubagentModels)
 	r.PUT("/agents/:backend/idle-timeout", s.handleSetAgentIdleTimeout)
 	r.POST("/agents/:backend/detect", s.handleDetectAgent)
 }

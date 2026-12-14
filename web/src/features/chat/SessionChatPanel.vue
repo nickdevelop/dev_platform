@@ -42,6 +42,7 @@ import MessageView from './rendering/MessageView.vue'
 import TurnActivityDrawer from './rendering/TurnActivityDrawer.vue'
 import CapabilityControls from './CapabilityControls.vue'
 import ModelSelect from './composer/ModelSelect.vue'
+import ExecutionModeSwitch from './composer/ExecutionModeSwitch.vue'
 import ContextUsageMeter from './composer/ContextUsageMeter.vue'
 import ComposerImageTray from './composer/ComposerImageTray.vue'
 import ChatComposerFrame from './composer/ChatComposerFrame.vue'
@@ -62,7 +63,7 @@ import { WorkspaceFileSource } from './composer/dropdown/sources/WorkspaceFileSo
 import { PromptMentionSource } from './composer/dropdown/sources/PromptMentionSource'
 import { SessionMentionSource } from './composer/dropdown/sources/SessionMentionSource'
 import { buildReferencedSessionTags, resolveSessionMentions } from './composer/sessionMentionResolver'
-import { getSessionHistory } from '../../api/sessions'
+import { getSessionHistory, type ExecutionMode } from '../../api/sessions'
 import type { ImageAttachment } from '../../api/messageTypes'
 import {
   type SendShortcut,
@@ -424,6 +425,15 @@ const FOLLOW_THRESHOLD_PX = 24
 const activeSession = computed(() => sessions.sessionById(props.sessionId))
 const isCollabSession = computed(() => activeSession.value?.kind === 'collab')
 const activeWorktreeId = computed(() => activeSession.value?.worktreeId ?? 0)
+const selectedExecutionMode = ref<ExecutionMode>('build')
+
+watch(
+  () => [activeSession.value?.id, activeSession.value?.executionMode] as const,
+  ([, mode]) => {
+    selectedExecutionMode.value = mode === 'plan' ? 'plan' : 'build'
+  },
+  { immediate: true },
+)
 
 watch(
   [() => props.projectId, activeWorktreeId, () => props.sessionId],
@@ -859,7 +869,16 @@ async function send() {
       sessionContexts,
     })
   }
-  const updated = await sessions.sendMessage(props.projectId, session.id, textToSend, model, attachedImages.value)
+  const execMode =
+    activeSession.value?.capabilities?.planMode === true ? selectedExecutionMode.value : undefined
+  const updated = await sessions.sendMessage(
+    props.projectId,
+    session.id,
+    textToSend,
+    model,
+    attachedImages.value,
+    execMode,
+  )
   // The text is kept on failure so the user can retry without retyping it.
   if (updated) {
     messageText.value = ''
@@ -1149,6 +1168,11 @@ async function removeSession() {
                   :model-selection="activeSession.capabilities?.modelSelection"
                   @status="onModelStatus"
                   @picked="onModelPicked"
+                />
+                <ExecutionModeSwitch
+                  v-if="activeSession.capabilities?.planMode"
+                  v-model="selectedExecutionMode"
+                  :disabled="isRunning"
                 />
                 <ContextUsageMeter
                   :usage="contextUsage"

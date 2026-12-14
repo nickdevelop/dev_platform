@@ -157,3 +157,41 @@ func TestRecordDetectionStoresVersion(t *testing.T) {
 	}
 }
 
+func TestSetAgentSubagentModelsRoundTripsAndValidatesRoles(t *testing.T) {
+	db := openTestDB(t)
+	catalog, err := agents.NewCatalog(
+		agents.BackendDescriptor{
+			ID:       agents.BackendBuiltin,
+			Label:    "内置Agent",
+			Embedded: true,
+			SubagentRoles: []agents.SubagentRoleDescriptor{
+				{ID: "explore", Label: "探索子代理"},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatalf("NewCatalog: %v", err)
+	}
+	svc := NewService(db, catalog)
+
+	if got := svc.AgentSubagentModel(agents.BackendBuiltin, "explore"); got != "" {
+		t.Fatalf("default subagent model = %q, want empty", got)
+	}
+	if _, err := svc.SetAgentSubagentModels(agents.BackendBuiltin, map[string]string{"unknown": "m1"}); err == nil {
+		t.Fatalf("expected error for unsupported subagent role")
+	}
+	if _, err := svc.SetAgentSubagentModels(agents.BackendBuiltin, map[string]string{"explore": " fast-model "}); err != nil {
+		t.Fatalf("SetAgentSubagentModels: %v", err)
+	}
+	if got := NewService(db, catalog).AgentSubagentModel(agents.BackendBuiltin, "explore"); got != "fast-model" {
+		t.Fatalf("persisted subagent model = %q, want fast-model", got)
+	}
+	// Empty override clears back to inheriting the main model.
+	if _, err := svc.SetAgentSubagentModels(agents.BackendBuiltin, map[string]string{"explore": ""}); err != nil {
+		t.Fatalf("clear subagent model: %v", err)
+	}
+	if got := svc.AgentSubagentModel(agents.BackendBuiltin, "explore"); got != "" {
+		t.Fatalf("cleared subagent model = %q, want empty", got)
+	}
+}
+

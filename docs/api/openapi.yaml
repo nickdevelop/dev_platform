@@ -3958,6 +3958,43 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/CSRFRejected'
+  /agents/{backend}/subagent-models:
+    put:
+      summary: Set per-role subagent model overrides for an agent
+      description: >-
+        Updates the optional model override map for subagent roles declared on
+        the backend descriptor. Empty values inherit the main agent's active
+        model. Unknown roles are rejected with 400.
+      operationId: setAgentSubagentModels
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AgentBackend'
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subagentModels:
+                  type: object
+                  additionalProperties:
+                    type: string
+      responses:
+        '200':
+          description: The updated backend.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Agent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
   /settings/agent-data/sessions:
     get:
       summary: List the persisted transcript sessions
@@ -7487,6 +7524,11 @@ components:
           description: >-
             The backend supports pre-opening a lightweight draft session before
             the first turn to return live models and native slash commands.
+        planMode:
+          type: boolean
+          description: >-
+            The backend supports switching between read-only planning ("plan")
+            and workspace execution ("build") modes.
       additionalProperties: false
     AgentBackend:
       type: object
@@ -7986,6 +8028,14 @@ components:
           description: >-
             Optional draft session identifier returned by prewarmProjectSession
             to promote into the new session without re-initializing.
+        executionMode:
+          type: string
+          enum:
+            - build
+            - plan
+          description: >-
+            Optional initial execution mode ("build" or "plan") when the backend
+            declares planMode.
       additionalProperties: false
     CreateAgentSessionResult:
       type: object
@@ -8014,6 +8064,14 @@ components:
           description: >-
             Per-message model override; only honored when the backend declares
             modelSelection.
+        executionMode:
+          type: string
+          enum:
+            - build
+            - plan
+          description: >-
+            Optional per-turn execution mode override ("build" or "plan") when
+            the backend declares planMode.
       additionalProperties: false
     PermissionRequest:
       type: object
@@ -8189,6 +8247,24 @@ components:
           items:
             type: string
           description: Supported history reading strategy choices declared by the backend.
+        subagentRoles:
+          type: array
+          items:
+            type: object
+            required: [id, label]
+            properties:
+              id:
+                type: string
+              label:
+                type: string
+              description:
+                type: string
+          description: Configurable subagent roles declared by the backend.
+        subagentModels:
+          type: object
+          additionalProperties:
+            type: string
+          description: Per-subagent-role model overrides (empty inherits main model).
       additionalProperties: false
     AgentList:
       type: object

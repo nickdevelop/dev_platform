@@ -125,25 +125,12 @@ func buildErrorRecord(seq int, code, message string, now time.Time) TranscriptRe
 	}
 }
 
-// userChatMessage renders the stored user message for the completer:
-// a plain string message, or a multimodal parts array when images ride along.
-func userChatMessage(message agents.SendMessageRequest, endpoint ModelEndpoint) chatMessage {
-	if len(message.Images) == 0 {
-		return textMessage("user", message.Text)
+// userContextMessage renders the stored user message into a provider-neutral
+// contextMessage (plain text, or carrying image attachments when supported).
+func userContextMessage(message agents.SendMessageRequest, endpoint ModelEndpoint) contextMessage {
+	msg := contextMessage{Role: "user", Text: message.Text}
+	if len(message.Images) > 0 && endpoint.SupportsImage {
+		msg.Images = append([]agents.ImageAttachment(nil), message.Images...)
 	}
-	parts := make([]contentPart, 0, len(message.Images)+1)
-	if message.Text != "" {
-		parts = append(parts, contentPart{Type: "text", Text: message.Text})
-	}
-	for _, image := range message.Images {
-		if !endpoint.SupportsImage {
-			continue
-		}
-		parts = append(parts, contentPart{Type: "image_url", ImageURL: &imageURLRef{URL: image.Data}})
-	}
-	if len(parts) == 0 {
-		return textMessage("user", message.Text)
-	}
-	encoded, _ := json.Marshal(parts)
-	return chatMessage{Role: "user", Content: encoded}
+	return msg
 }

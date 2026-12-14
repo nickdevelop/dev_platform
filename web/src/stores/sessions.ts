@@ -22,6 +22,7 @@ import {
   type AgentSession,
   type BackendId,
   type CreateSessionBody,
+  type ExecutionMode,
   type ImageAttachment,
   type InteractionPayload,
   type InteractionSnapshot,
@@ -1134,6 +1135,7 @@ export const useSessionsStore = defineStore('sessions', {
       text: string,
       model?: string,
       images?: ImageAttachment[],
+      executionMode?: ExecutionMode,
     ) {
       const trimmed = text.trim()
       if (trimmed === '' && (!images || images.length === 0)) return null
@@ -1154,6 +1156,7 @@ export const useSessionsStore = defineStore('sessions', {
       try {
         const body: SendMessageBody = { text: trimmed }
         if (model) body.model = model
+        if (executionMode) body.executionMode = executionMode
         if (images && images.length > 0) body.images = images
         const updated = await sendProjectSessionMessage(projectId, sessionId, body)
         if (updated) {

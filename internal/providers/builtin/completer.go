@@ -127,8 +127,9 @@ type chatRequest struct {
 
 // streamChat performs one streaming completion. Deltas are passed to onDelta
 // as they arrive; the return value is the fully aggregated assistant message.
-func (c *completer) streamChat(ctx context.Context, endpoint ModelEndpoint, history []chatMessage, tools []toolSchema, onDelta func(streamDelta)) (*assistantResult, error) {
-	body, err := json.Marshal(chatRequest{Model: endpoint.ModelID, Messages: history, Stream: true, Tools: tools})
+func (c *completer) streamChat(ctx context.Context, endpoint ModelEndpoint, history []contextMessage, tools []toolSchema, onDelta func(streamDelta)) (*assistantResult, error) {
+	wireMessages := toWireMessages(history, endpoint)
+	body, err := json.Marshal(chatRequest{Model: endpoint.ModelID, Messages: wireMessages, Stream: true, Tools: tools})
 	if err != nil {
 		return nil, fmt.Errorf("builtin: encode completion request: %w", err)
 	}

@@ -23,6 +23,10 @@ export type SessionStatus = 'active' | 'stopped' | 'disconnected'
 // user turn. Derived from the instance lifecycle and never persisted.
 export type TurnState = 'idle' | 'running'
 
+// ExecutionMode switches between normal workspace execution ('build') and
+// read-only planning ('plan') when the backend declares Capabilities.planMode.
+export type ExecutionMode = 'build' | 'plan'
+
 // Mirrors #/components/schemas/AgentSession.
 export interface AgentSession {
   id: string
@@ -37,6 +41,7 @@ export interface AgentSession {
   source?: string
   botChannelId?: number
   permissionMode?: string
+  executionMode?: ExecutionMode
   status: SessionStatus
   turn: TurnState
   capabilities: Capabilities
@@ -70,6 +75,7 @@ export interface CreateSessionBody {
   title?: string
   message?: string
   model?: string
+  executionMode?: ExecutionMode
   images?: ImageAttachment[]
   draftId?: string
 }
@@ -99,6 +105,7 @@ export interface CreateSessionResult {
 export interface SendMessageBody {
   text: string
   model?: string
+  executionMode?: ExecutionMode
   images?: ImageAttachment[]
 }
 

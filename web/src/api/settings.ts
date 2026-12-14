@@ -58,6 +58,12 @@ export function putPromptPolishSettings(
 // Agent management DTOs and calls. enabled gates new session creation; pathSource
 // is auto when the executable was found on PATH, manual when the operator set a
 // path, none when neither applies.
+export interface SubagentRoleDescriptor {
+  id: string
+  label: string
+  description?: string
+}
+
 export interface AgentDto {
   backend: string
   enabled: boolean
@@ -84,6 +90,10 @@ export interface AgentDto {
   // for backends that support more than one strategy.
   historyMode?: string
   historyModes?: string[]
+  // subagentRoles lists configurable subagent roles declared by the backend,
+  // and subagentModels maps role IDs to configured override model IDs.
+  subagentRoles?: SubagentRoleDescriptor[]
+  subagentModels?: Record<string, string>
   // sessionDataOwner marks a backend whose transcript the platform persists,
   // so the settings center offers its session data management.
   sessionDataOwner?: boolean
@@ -129,6 +139,15 @@ export function setAgentPermissionMode(backend: string, mode: string): Promise<A
 
 export function setAgentHistoryMode(backend: string, mode: string): Promise<AgentDto> {
   return mutate<AgentDto>('PUT', `/agents/${encodeURIComponent(backend)}/history-mode`, { mode })
+}
+
+export function setAgentSubagentModels(
+  backend: string,
+  subagentModels: Record<string, string>,
+): Promise<AgentDto> {
+  return mutate<AgentDto>('PUT', `/agents/${encodeURIComponent(backend)}/subagent-models`, {
+    subagentModels,
+  })
 }
 
 // Transcript data management of the backend that persists its session data in

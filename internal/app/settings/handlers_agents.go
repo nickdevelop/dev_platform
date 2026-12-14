@@ -38,6 +38,10 @@ type agentDTO struct {
 	// offer more than one in descriptor.HistoryModes.
 	HistoryMode  string   `json:"historyMode,omitempty"`
 	HistoryModes []string `json:"historyModes,omitempty"`
+	// SubagentRoles lists configurable subagent roles declared by the backend,
+	// and SubagentModels stores the per-role model overrides.
+	SubagentRoles  []agents.SubagentRoleDescriptor `json:"subagentRoles,omitempty"`
+	SubagentModels map[string]string               `json:"subagentModels,omitempty"`
 	// DefaultMaxTurnSteps is the backend descriptor's default step limit.
 	DefaultMaxTurnSteps int `json:"defaultMaxTurnSteps,omitempty"`
 	// Embedded reports an in-process backend: no executable check applies.
@@ -211,6 +215,26 @@ func (s *Service) handleSetAgentHistoryMode(c *gin.Context) {
 	c.JSON(http.StatusOK, s.agentDTO(backend, setting))
 }
 
+func (s *Service) handleSetAgentSubagentModels(c *gin.Context) {
+	backend, ok := s.backendParam(c)
+	if !ok {
+		return
+	}
+	var request struct {
+		SubagentModels map[string]string `json:"subagentModels"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	setting, err := s.SetAgentSubagentModels(backend, request.SubagentModels)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid_subagent_models")
+		return
+	}
+	c.JSON(http.StatusOK, s.agentDTO(backend, setting))
+}
+
 func (s *Service) handleSetAgentIdleTimeout(c *gin.Context) {
 	backend, ok := s.backendParam(c)
 	if !ok {
@@ -288,6 +312,8 @@ func (s *Service) agentDTO(backend agents.BackendID, setting AgentSetting) agent
 		PermissionModes:     descriptor.PermissionModes,
 		HistoryMode:         setting.HistoryMode,
 		HistoryModes:        descriptor.HistoryModes,
+		SubagentRoles:       descriptor.SubagentRoles,
+		SubagentModels:      setting.SubagentModels,
 		DefaultMaxTurnSteps: descriptor.DefaultMaxTurnSteps,
 		Embedded:            descriptor.Embedded,
 		SessionDataOwner:    descriptor.OwnsSessionData,

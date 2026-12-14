@@ -252,7 +252,7 @@ func TestRenderHistoryMessagesEmitsStringArguments(t *testing.T) {
 		{Seq: 2, Kind: TranscriptToolCall, Payload: json.RawMessage(`{"callId":"call-9","name":"list_directory","input":{"path":"."}}`)},
 		{Seq: 3, Kind: TranscriptToolResult, Payload: json.RawMessage(`{"callId":"call-9","output":"ok"}`)},
 	}
-	messages := renderHistoryMessages(records, ModelEndpoint{})
+	messages := toWireMessages(renderHistoryMessages(records, ModelEndpoint{}), ModelEndpoint{})
 	encoded, err := json.Marshal(map[string]any{"messages": messages})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)

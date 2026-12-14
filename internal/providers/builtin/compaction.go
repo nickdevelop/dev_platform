@@ -36,22 +36,15 @@ func contextWindowFor(endpoint ModelEndpoint) int {
 	return defaultContextWindowTokens
 }
 
-func estimateMessagesTokens(messages []chatMessage) int {
-	totalChars := 0
-	for _, m := range messages {
-		totalChars += len(m.Content) + 24
-		for _, tc := range m.ToolCalls {
-			totalChars += len(tc.Function.Name) + len(tc.Function.Arguments) + 24
-		}
-	}
-	return totalChars/3 + 1
+func estimateMessagesTokens(messages []contextMessage) int {
+	return estimateContextTokens(messages)
 }
 
 func estimateRecordTokens(r TranscriptRecord) int {
 	return (len(r.Content)+len(r.Payload))/3 + 16
 }
 
-func shouldCompactProactively(messages []chatMessage, endpoint ModelEndpoint) bool {
+func shouldCompactProactively(messages []contextMessage, endpoint ModelEndpoint) bool {
 	window := contextWindowFor(endpoint)
 	threshold := window * compactionTriggerNumerator / compactionTriggerDenominator
 	return estimateMessagesTokens(messages) >= threshold
@@ -288,9 +281,9 @@ func (a *Adapter) compactTranscript(
 	if strings.TrimSpace(extraPrompt) != "" {
 		sysPrompt += "\n\n额外压缩要求：\n" + strings.TrimSpace(extraPrompt)
 	}
-	req := []chatMessage{
-		textMessage("system", sysPrompt),
-		textMessage("user", "请压缩以下历史对话：\n\n"+serialized),
+	req := []contextMessage{
+		textContextMessage("system", sysPrompt),
+		textContextMessage("user", "请压缩以下历史对话：\n\n"+serialized),
 	}
 	res, err := a.completions.streamChat(ctx, endpoint, req, nil, nil)
 	if err != nil {

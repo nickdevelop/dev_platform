@@ -13,7 +13,7 @@ type PrepareContextArgs struct {
 	SessionID string
 	Directory string
 	Endpoint  ModelEndpoint
-	Messages  *[]chatMessage
+	Messages  *[]contextMessage
 }
 
 // BeforeToolCallArgs is passed to BeforeToolCallHook handlers before a tool runs.

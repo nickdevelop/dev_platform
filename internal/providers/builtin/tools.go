@@ -6,6 +6,8 @@ import (
 	"devplatform/internal/providers/builtin/tools"
 )
 
+const toolSubagent = "subagent"
+
 // requiresApproval reports whether a tool mutates the workspace, executes
 // processes, or is an external MCP tool marked for confirmation.
 func requiresApproval(toolName string, externalMeta *ExternalToolDef) bool {
@@ -20,12 +22,41 @@ func requiresApproval(toolName string, externalMeta *ExternalToolDef) bool {
 	}
 }
 
-// buildSchemas renders the registry's tool definitions (and any dynamically
-// mounted external/MCP tools) for the wire format.
-func buildSchemas(registry *tools.Registry, external []ExternalToolDef) ([]toolSchema, map[string]ExternalToolDef) {
+// requiresApprovalForCall refines requiresApproval with argument-level policies
+// (e.g., side-effect-free read-only bash inspection commands bypass approval cards).
+func requiresApprovalForCall(toolName, inputJSON string, externalMeta *ExternalToolDef) bool {
+	if !requiresApproval(toolName, externalMeta) {
+		return false
+	}
+	if externalMeta == nil && toolName == tools.ToolBash {
+		cmd := tools.ExtractBashCommand(inputJSON)
+		if tools.IsSafeReadOnlyBashCommand(cmd) {
+			return false
+		}
+	}
+	return true
+}
+
+// isBlockedInPlanMode reports whether a tool is disallowed while the session
+// is in read-only Plan mode.
+func isBlockedInPlanMode(toolName string, externalMeta *ExternalToolDef) bool {
+	if externalMeta != nil {
+		return externalMeta.RequireApproval
+	}
+	switch toolName {
+	case tools.ToolWrite, tools.ToolEdit, tools.ToolBash:
+		return true
+	default:
+		return false
+	}
+}
+
+// buildSchemas renders the registry's tool definitions, kernel orchestration
+// tools, and any dynamically mounted external/MCP tools for the wire format.
+func buildSchemas(registry *tools.Registry, kernelTools []toolSchema, external []ExternalToolDef) ([]toolSchema, map[string]ExternalToolDef) {
 	definitions := registry.Definitions()
-	schemas := make([]toolSchema, 0, len(definitions)+len(external))
-	builtinNames := make(map[string]bool, len(definitions))
+	schemas := make([]toolSchema, 0, len(definitions)+len(kernelTools)+len(external))
+	builtinNames := make(map[string]bool, len(definitions)+len(kernelTools))
 	for _, definition := range definitions {
 		builtinNames[definition.Function.Name] = true
 		schemas = append(schemas, toolSchema{
@@ -37,6 +68,13 @@ func buildSchemas(registry *tools.Registry, external []ExternalToolDef) ([]toolS
 				Parameters: mustRawObject(definition.Function.Parameters),
 			},
 		})
+	}
+	for _, kt := range kernelTools {
+		if kt.Function.Name == "" || builtinNames[kt.Function.Name] {
+			continue
+		}
+		builtinNames[kt.Function.Name] = true
+		schemas = append(schemas, kt)
 	}
 	extMap := make(map[string]ExternalToolDef, len(external))
 	for _, ext := range external {

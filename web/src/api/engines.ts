@@ -15,6 +15,7 @@ export interface StewardConfig {
 export interface BuiltinCoderConfig {
   model: string
   maxSteps: number
+  subagentMaxSteps?: number
   permissionMode: string
   systemPrompt: string
   injectPlatformDoc: boolean

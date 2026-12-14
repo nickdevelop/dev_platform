@@ -598,7 +598,7 @@ func TestMigrateCreatesBotTables(t *testing.T) {
 			t.Errorf("chats missing column %s", col)
 		}
 	}
-	for _, col := range []string{"source", "bot_channel_id", "permission_mode"} {
+	for _, col := range []string{"source", "bot_channel_id", "permission_mode", "execution_mode"} {
 		if !db.Migrator().HasColumn(&AgentSession{}, col) {
 			t.Errorf("agent_sessions missing column %s", col)
 		}

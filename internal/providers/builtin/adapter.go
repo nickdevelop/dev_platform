@@ -49,6 +49,12 @@ type Options struct {
 	// ResolveMaxTurnSteps reports the configured per-turn tool-step budget dynamically
 	// for every turn. 0 means use default, < 0 means unlimited, > 0 specifies the limit.
 	ResolveMaxTurnSteps func() int
+	// ResolveSubagentModel returns the configured model override for a subagent
+	// role (e.g. "explore"); empty falls back to the main agent's active model.
+	ResolveSubagentModel func(role string) string
+	// ResolveSubagentMaxSteps reports the per-invocation tool-step budget for
+	// subagents. 0 uses DefaultSubagentMaxSteps (30); < 0 means unlimited.
+	ResolveSubagentMaxSteps func() int
 	// ExternalTools mounts platform-managed MCP tools (built-in memory + external MCPs).
 	ExternalTools ExternalToolProvider
 	// TurnMemoryHook provides automatic memory recall and post-turn extraction.
@@ -97,6 +103,7 @@ type sessionState struct {
 	title          string
 	model          string
 	permissionMode string
+	executionMode  string
 	// approvals holds "always" rules for the session.
 	approvals map[string]bool
 	// pending holds tool approvals the adapter is waiting on.
@@ -113,17 +120,29 @@ type sessionState struct {
 	toolCtx *tools.SessionContext
 	// steering queues mid-turn user messages to be injected between tool calls.
 	steering []agents.SendMessageRequest
+	// plan holds the session's active constraints and todo checklist anchor.
+	plan *planState
 }
 
-func newSessionState(title, model, permissionMode string) *sessionState {
+func newSessionState(title, model, permissionMode, executionMode string) *sessionState {
 	return &sessionState{
 		title:          title,
 		model:          model,
 		permissionMode: strings.TrimSpace(permissionMode),
+		executionMode:  normalizeExecutionMode(executionMode),
 		approvals:      make(map[string]bool),
 		pending:        make(map[string]*permissionPending),
 		forms:          make(map[string]*formPending),
 		toolCtx:        tools.NewSessionContext(),
+	}
+}
+
+func normalizeExecutionMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "plan":
+		return "plan"
+	default:
+		return "build"
 	}
 }
 
@@ -152,9 +171,11 @@ type Adapter struct {
 	prompts      *promptAssembler
 	prompt       func(ctx context.Context) (string, error)
 	permMode     func() string
-	maxSteps      int
-	resolveSteps  func() int
-	registry      *tools.Registry
+	maxSteps             int
+	resolveSteps         func() int
+	resolveSubagentModel func(role string) string
+	resolveSubagentSteps func() int
+	registry             *tools.Registry
 	externalTools ExternalToolProvider
 	memoryHook     TurnMemoryHook
 	plugins        PluginProvider
@@ -191,9 +212,11 @@ func New(options Options) *Adapter {
 		dataDir:      options.DataDir,
 		prompt:       options.AgentGlobalPrompt,
 		permMode:     options.PermissionMode,
-		maxSteps:      options.MaxTurnSteps,
-		resolveSteps:  options.ResolveMaxTurnSteps,
-		registry:      tools.NewRegistryWithOptions(tools.RegistryOptions{DataDir: options.DataDir}),
+		maxSteps:             options.MaxTurnSteps,
+		resolveSteps:         options.ResolveMaxTurnSteps,
+		resolveSubagentModel: options.ResolveSubagentModel,
+		resolveSubagentSteps: options.ResolveSubagentMaxSteps,
+		registry:             tools.NewRegistryWithOptions(tools.RegistryOptions{DataDir: options.DataDir}),
 		externalTools: options.ExternalTools,
 		memoryHook:     options.TurnMemoryHook,
 		plugins:        options.PluginProvider,
@@ -254,6 +277,7 @@ func (a *Adapter) Capabilities() agents.Capabilities {
 		Interrupt:        true,
 		SessionHistory:   true,
 		SessionReference: true,
+		PlanMode:         true,
 	}
 }
 
@@ -445,7 +469,7 @@ func (a *Adapter) CreateSession(ctx context.Context, instanceID string, options 
 		a.mu.Unlock()
 		return nil, fmt.Errorf("builtin: allocate session id: %w", err)
 	}
-	a.sessions[sessionKey{instanceID: instanceID, sessionID: id}] = newSessionState(options.Title, options.Model, options.PermissionMode)
+	a.sessions[sessionKey{instanceID: instanceID, sessionID: id}] = newSessionState(options.Title, options.Model, options.PermissionMode, options.ExecutionMode)
 	a.mu.Unlock()
 
 	if err := a.store.CreateSession(ctx, TranscriptSession{
@@ -484,7 +508,7 @@ func (a *Adapter) ContinueSession(ctx context.Context, ref agents.SessionRef) (*
 	a.mu.Lock()
 	state, ok := a.sessions[sessionKey{instanceID: ref.InstanceID, sessionID: ref.SessionID}]
 	if !ok {
-		state = newSessionState(ref.Title, "", "")
+		state = newSessionState(ref.Title, "", "", "")
 		a.sessions[sessionKey{instanceID: ref.InstanceID, sessionID: ref.SessionID}] = state
 	}
 	if ref.Title != "" && state.title == "" {
@@ -529,7 +553,7 @@ func (a *Adapter) SendMessage(ctx context.Context, ref agents.SessionRef, messag
 	a.mu.Lock()
 	state, ok := a.sessions[sessionKey{instanceID: ref.InstanceID, sessionID: ref.SessionID}]
 	if !ok {
-		state = newSessionState(ref.Title, message.Model, message.PermissionMode)
+		state = newSessionState(ref.Title, message.Model, message.PermissionMode, message.ExecutionMode)
 		a.sessions[sessionKey{instanceID: ref.InstanceID, sessionID: ref.SessionID}] = state
 	}
 	if state.running != nil {
@@ -543,6 +567,9 @@ func (a *Adapter) SendMessage(ctx context.Context, ref agents.SessionRef, messag
 	}
 	if mode := strings.TrimSpace(message.PermissionMode); mode != "" {
 		state.permissionMode = mode
+	}
+	if execMode := strings.TrimSpace(message.ExecutionMode); execMode != "" {
+		state.executionMode = normalizeExecutionMode(execMode)
 	}
 	if ref.Title != "" {
 		state.title = ref.Title

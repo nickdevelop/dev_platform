@@ -27,6 +27,9 @@ const (
 	// TranscriptCompaction is a context compaction checkpoint carrying a summary
 	// of earlier turns and deterministic file operation tracking.
 	TranscriptCompaction TranscriptKind = "compaction"
+	// TranscriptPlanState stores the latest working plan/constraints anchor so
+	// sessions resume with pinned goals and todo state across restarts.
+	TranscriptPlanState TranscriptKind = "plan_state"
 )
 
 // TranscriptSession describes the owning record of one stored conversation.

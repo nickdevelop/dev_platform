@@ -226,6 +226,25 @@ async function onHistoryModeChange(backend: string, mode: string) {
   }
 }
 
+function subagentModelOptions(backend: string): ModelInfo[] {
+  return (models[backend] ?? []).filter((model) => model.enabled !== false)
+}
+
+async function onSubagentModelChange(backend: string, roleId: string, modelId: string | undefined) {
+  const current = settings.agents.find((a) => a.backend === backend)?.subagentModels ?? {}
+  const next: Record<string, string> = { ...current }
+  const cleaned = (modelId ?? '').trim()
+  if (cleaned) {
+    next[roleId] = cleaned
+  } else {
+    delete next[roleId]
+  }
+  const ok = await settings.setAgentSubagentModels(backend, next)
+  if (ok) {
+    ElMessage.success(cleaned ? '子代理模型已更新' : '已恢复跟随主 Agent 模型')
+  }
+}
+
 function historyModeLabel(mode: string): string {
   if (mode === 'acp') return 'acp session/load（协议回放）'
   return `${mode}（本地原生转写）`
@@ -594,6 +613,54 @@ function runDiagnostics() {
               </el-select>
             </label>
             <span class="text-platform-text-muted text-2xs">仅在数据库首次初始化或“重新加载”会话时生效</span>
+          </div>
+
+          <!-- Per-subagent model overrides (backends declaring subagentRoles) -->
+          <div
+            v-if="agent.subagentRoles && agent.subagentRoles.length > 0"
+            class="subagent-models-block inset-block"
+            :data-test="`agent-subagent-models-${agent.backend}`"
+          >
+            <div class="flex items-center justify-between pb-2 border-b border-platform-border/40">
+              <div>
+                <strong class="text-xs font-semibold text-platform-text block">子代理模型配置</strong>
+                <span class="field-hint">为内部子代理指定专用模型；未配置时自动继承主 Agent 当前模型</span>
+              </div>
+            </div>
+
+            <div class="space-y-2.5 text-xs">
+              <div
+                v-for="role in agent.subagentRoles"
+                :key="role.id"
+                class="flex items-center justify-between gap-3 flex-wrap"
+              >
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="font-medium text-platform-text">{{ role.label }}</span>
+                    <code class="entity-id-chip font-mono">{{ role.id }}</code>
+                  </div>
+                  <p v-if="role.description" class="field-hint mt-0.5">{{ role.description }}</p>
+                </div>
+                <el-select
+                  size="small"
+                  clearable
+                  filterable
+                  class="min-w-[14rem]"
+                  placeholder="跟随主 Agent 模型"
+                  :data-agent-subagent-model="`${agent.backend}:${role.id}`"
+                  :model-value="agent.subagentModels?.[role.id] ?? ''"
+                  @change="(val: string | undefined) => onSubagentModelChange(agent.backend, role.id, val)"
+                >
+                  <el-option label="跟随主 Agent 模型" value="" />
+                  <el-option
+                    v-for="m in subagentModelOptions(agent.backend)"
+                    :key="m.id"
+                    :label="m.name || m.id"
+                    :value="m.id"
+                  />
+                </el-select>
+              </div>
+            </div>
           </div>
 
           <!-- Idle Timeout Settings (specifically for dsh / deepseek or backends with idle reclamation) -->

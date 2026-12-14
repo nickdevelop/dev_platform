@@ -102,8 +102,8 @@ func TestCompactionCheckpointAndFileTracking(t *testing.T) {
 	if len(msgs) != 2 {
 		t.Fatalf("expected 2 rendered messages (summary + latest user), got %d", len(msgs))
 	}
-	if !strings.Contains(string(msgs[0].Content), "Read and edited main.go") || !strings.Contains(string(msgs[0].Content), "main.go") {
-		t.Fatalf("unexpected summary message: %s", string(msgs[0].Content))
+	if !strings.Contains(msgs[0].Text, "Read and edited main.go") || !strings.Contains(msgs[0].Text, "main.go") {
+		t.Fatalf("unexpected summary message: %s", msgs[0].Text)
 	}
 
 	// Verify UI history replay hides compaction records

@@ -22,6 +22,7 @@ type StewardConfig struct {
 type BuiltinCoderConfig struct {
 	Model             string   `json:"model"`
 	MaxSteps          int      `json:"maxSteps"`
+	SubagentMaxSteps  int      `json:"subagentMaxSteps"`
 	PermissionMode    string   `json:"permissionMode"` // "strict" or "trust"
 	SystemPrompt      string   `json:"systemPrompt"`
 	InjectPlatformDoc bool     `json:"injectPlatformDoc"`
@@ -77,6 +78,7 @@ func DefaultEnginesSetting() EnginesSetting {
 		Coder: BuiltinCoderConfig{
 			Model:             "",
 			MaxSteps:          20,
+			SubagentMaxSteps:  30,
 			PermissionMode:    "strict",
 			SystemPrompt:      "你是 dev_platform 平台的内置智能编码 Agent，直接操作用户的项目工作区。",
 			InjectPlatformDoc: true,
