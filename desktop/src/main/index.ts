@@ -1,20 +1,19 @@
 import { app, BrowserWindow, ipcMain, dialog, Menu } from 'electron'
-import * as path from 'node:path'
-import * as fs from 'node:fs'
 import * as http from 'node:http'
 import * as https from 'node:https'
 import * as url from 'node:url'
 import { LocalServiceManager } from './service-manager'
 import { ConnectionStore } from './connection-store'
+import { ShortcutStore } from './shortcut-store'
 import { DesktopProxy } from './proxy'
-import { registerWindowShortcuts } from './shortcuts'
-import { getAppIconPath } from './icon'
-import { DesktopStatus, ServerConnection, TestConnectionResult } from '../shared/types'
+import { WindowManager } from './window-manager'
+import { DesktopStatus, OpenTerminalTabPayload, ShortcutConfig, TestConnectionResult } from '../shared/types'
 
-let mainWindow: BrowserWindow | null = null
 let serviceManager: LocalServiceManager
 let connectionStore: ConnectionStore
+let shortcutStore: ShortcutStore
 let proxy: DesktopProxy
+let windowManager: WindowManager
 
 const isSingleInstance = app.requestSingleInstanceLock()
 if (!isSingleInstance) {
@@ -23,15 +22,15 @@ if (!isSingleInstance) {
 }
 
 app.on('second-instance', () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.focus()
+  if (windowManager) {
+    void windowManager.showMainWindow()
   }
 })
 
 function broadcastStatus(status: DesktopStatus) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('desktop:status-changed', status)
+  if (!windowManager) return
+  for (const win of windowManager.getAllWindows()) {
+    win.webContents.send('desktop:status-changed', status)
   }
 }
 
@@ -181,8 +180,9 @@ function registerIpcHandlers() {
   })
 
   ipcMain.handle('desktop:open-directory-dialog', async (_event, defaultPath) => {
-    if (!mainWindow) return null
-    const result = await dialog.showOpenDialog(mainWindow, {
+    const mainWin = windowManager?.getMainWindow()
+    if (!mainWin) return null
+    const result = await dialog.showOpenDialog(mainWin, {
       title: '选择工作区目录',
       defaultPath: defaultPath || undefined,
       properties: ['openDirectory', 'createDirectory'],
@@ -192,35 +192,38 @@ function registerIpcHandlers() {
     }
     return result.filePaths[0]
   })
-}
 
-async function createWindow(proxyPort: number) {
-  const iconPath = getAppIconPath()
-  mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 1024,
-    minHeight: 650,
-    title: 'AI-Dev-Platform',
-    ...(iconPath ? { icon: iconPath } : {}),
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: false,
-    },
+  ipcMain.handle('desktop:get-shortcuts', () => {
+    return shortcutStore.getShortcuts()
   })
 
-  mainWindow.removeMenu()
-  registerWindowShortcuts(mainWindow)
-
-  mainWindow.on('closed', () => {
-    mainWindow = null
+  ipcMain.handle('desktop:save-shortcuts', (_event, config: ShortcutConfig) => {
+    const result = windowManager.registerGlobalShortcuts(config)
+    if (result.ok) {
+      shortcutStore.saveShortcuts(result.config)
+    } else {
+      // Restore previously valid shortcuts if registration failed
+      windowManager.registerGlobalShortcuts(shortcutStore.getShortcuts())
+    }
+    return result
   })
 
-  // Load the transparent local proxy URL
-  await mainWindow.loadURL(`http://127.0.0.1:${proxyPort}`)
+  ipcMain.handle('desktop:reset-shortcuts', () => {
+    const defaults = shortcutStore.resetShortcuts()
+    return windowManager.registerGlobalShortcuts(defaults)
+  })
+
+  ipcMain.handle('desktop:open-quick-assistant', async () => {
+    await windowManager.toggleQuickAssistantWindow()
+  })
+
+  ipcMain.handle('desktop:open-terminal-tab', async (_event, payload: OpenTerminalTabPayload) => {
+    await windowManager.openTerminalWindow(payload)
+  })
+
+  ipcMain.on('desktop:respond-terminal-close', (_event, allowClose: boolean) => {
+    windowManager.respondTerminalClose(allowClose)
+  })
 }
 
 async function init() {
@@ -228,7 +231,11 @@ async function init() {
   Menu.setApplicationMenu(null)
 
   connectionStore = new ConnectionStore()
+  shortcutStore = new ShortcutStore()
   serviceManager = new LocalServiceManager()
+  windowManager = new WindowManager(() => {
+    app.quit()
+  })
 
   serviceManager.onStatusChange((_status) => {
     broadcastStatus(getDesktopStatus())
@@ -246,20 +253,19 @@ async function init() {
   }
 
   const proxyPort = await proxy.start()
+  windowManager.setProxyPort(proxyPort)
   registerIpcHandlers()
-  await createWindow(proxyPort)
+  windowManager.initTray()
+  windowManager.registerGlobalShortcuts(shortcutStore.getShortcuts())
+  await windowManager.createMainWindow()
 
   app.on('activate', async () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      await createWindow(proxy.getPort())
-    }
+    await windowManager.showMainWindow()
   })
 }
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
+  // Keep application alive in system tray until explicitly quit
 })
 
 let isShuttingDown = false
@@ -269,6 +275,9 @@ app.on('before-quit', async (e) => {
   e.preventDefault()
 
   try {
+    if (windowManager) {
+      windowManager.cleanup()
+    }
     if (serviceManager) {
       await serviceManager.stop()
     }

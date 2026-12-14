@@ -33,14 +33,11 @@ import { useWorkspaceDockStore } from '../../stores/workspaceDock'
 import SessionTabs from './SessionTabs.vue'
 import TasksSidebar from '../tasks/TasksSidebar.vue'
 import OrgSidebar from '../organization/OrgSidebar.vue'
-import { ProjectTerminalModal } from '../terminal'
-import { useProjectTerminalStore } from '../../stores/projectTerminal'
 import SettingsNav from '../settings/SettingsNav.vue'
 import EnginesSidebar from '../engines/EnginesSidebar.vue'
 import AgentsSidebar from '../agents/AgentsSidebar.vue'
 import McpSidebar from '../mcp/McpSidebar.vue'
 import ModelsSidebar from '../models/ModelsSidebar.vue'
-import QuickAssistantLauncher from '../chat/quick/QuickAssistantLauncher.vue'
 
 type DialogKind = 'register' | 'create'
 
@@ -55,7 +52,6 @@ const fileTreeState = useFileTreeStateStore()
 const settings = useSettingsStore()
 const tasksStore = useTasksStore()
 const drafts = useDraftsStore()
-const projectTerminal = useProjectTerminalStore()
 const workspaceDock = useWorkspaceDockStore()
 
 function onAddCodeCommentFromDock(card: any) {
@@ -406,14 +402,6 @@ function onAppShellKeydown(e: KeyboardEvent) {
     e.stopPropagation()
     workspaceDock.setPreviewCollapsed(!workspaceDock.previewCollapsed)
     setPreviewCollapsed(!previewCollapsed.value)
-    return
-  }
-
-  // Alt+`: Toggle terminal modal (open / restore / minimize)
-  if (e.altKey && (e.key === '`' || e.code === 'Backquote' || e.key === '~')) {
-    e.preventDefault()
-    e.stopPropagation()
-    projectTerminal.toggleShortcut()
     return
   }
 
@@ -977,9 +965,6 @@ watch(
       v-model:visible="projectSettingsOpen"
       :project-id="targetProjectSettingsId"
     />
-
-    <QuickAssistantLauncher />
-    <ProjectTerminalModal />
   </div>
 </template>
 

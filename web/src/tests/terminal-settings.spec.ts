@@ -172,27 +172,38 @@ describe('TerminalSettingsView Component', () => {
     expect(wrapper.find('[data-test="create-server-btn"]').exists()).toBe(true)
   })
 
-  it('shows warning alert when local PTY is not supported', async () => {
+  it('hides open terminal button when local PTY is not supported in desktop mode', async () => {
+    ;(window as any).desktopAPI = { openTerminalTab: vi.fn() }
     const { wrapper } = await mountView(false)
     expect(wrapper.text()).toContain('不支持本地 PTY')
     const openLocalBtn = wrapper.find('[data-test="open-local-term-btn"]')
     expect(openLocalBtn.attributes('disabled')).toBeDefined()
+    delete (window as any).desktopAPI
   })
 
-  it('opens terminal tab when clicking open terminal buttons', async () => {
-    const { wrapper, projectTerminal } = await mountView(true)
+  it('opens terminal tab via desktopAPI when clicking open terminal buttons', async () => {
+    const openTerminalTab = vi.fn().mockResolvedValue(undefined)
+    ;(window as any).desktopAPI = { openTerminalTab }
+    const { wrapper } = await mountView(true)
 
     // Open local terminal
     const openLocalBtn = wrapper.find('[data-test="open-local-term-btn"]')
     await openLocalBtn.trigger('click')
-    expect(projectTerminal.tabs.length).toBe(1)
-    expect(projectTerminal.tabs[0].serverId).toBe(0)
+    expect(openTerminalTab).toHaveBeenCalledWith({
+      type: 'local',
+      cwd: '',
+      projectName: '项目',
+    })
 
     // Open remote server terminal
     const openServerBtn = wrapper.find('[data-test="open-server-term-btn"]')
     await openServerBtn.trigger('click')
-    expect(projectTerminal.tabs.length).toBe(2)
-    expect(projectTerminal.tabs[1].serverId).toBe(1)
+    expect(openTerminalTab).toHaveBeenCalledWith({
+      type: 'server',
+      serverId: 1,
+      serverName: '生产服务器',
+    })
+    delete (window as any).desktopAPI
   })
 
   it('tests server connection and displays result pill', async () => {

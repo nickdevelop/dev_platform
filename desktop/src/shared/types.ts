@@ -36,6 +36,25 @@ export interface TestConnectionResult {
   version?: string
 }
 
+export interface ShortcutConfig {
+  quickAssistant: string
+  terminal: string
+}
+
+export interface SaveShortcutsResult {
+  ok: boolean
+  config: ShortcutConfig
+  errors?: Partial<Record<keyof ShortcutConfig, string>>
+}
+
+export interface OpenTerminalTabPayload {
+  type: 'local' | 'server'
+  cwd?: string
+  projectName?: string
+  serverId?: number
+  serverName?: string
+}
+
 export interface DesktopIpcApi {
   getConnections: () => Promise<ServerConnection[]>
   saveConnection: (connection: Omit<ServerConnection, 'createdAt' | 'id'> & { id?: string }) => Promise<ServerConnection>
@@ -45,4 +64,12 @@ export interface DesktopIpcApi {
   testConnection: (url: string, token?: string, allowInsecureTls?: boolean) => Promise<TestConnectionResult>
   openDirectoryDialog: (defaultPath?: string) => Promise<string | null>
   onStatusChanged: (callback: (status: DesktopStatus) => void) => () => void
+  getShortcuts: () => Promise<ShortcutConfig>
+  saveShortcuts: (config: ShortcutConfig) => Promise<SaveShortcutsResult>
+  resetShortcuts: () => Promise<SaveShortcutsResult>
+  openQuickAssistant: () => Promise<void>
+  openTerminalTab: (payload: OpenTerminalTabPayload) => Promise<void>
+  onTerminalTabAppend: (callback: (payload: OpenTerminalTabPayload) => void) => () => void
+  onTerminalCheckClose: (callback: () => void) => () => void
+  respondTerminalClose: (allowClose: boolean) => void
 }

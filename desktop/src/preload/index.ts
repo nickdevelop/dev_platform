@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { DesktopIpcApi, DesktopStatus, ServerConnection, TestConnectionResult } from '../shared/types'
+import { DesktopIpcApi, DesktopStatus, OpenTerminalTabPayload } from '../shared/types'
 
 const api: DesktopIpcApi = {
   getConnections: () => ipcRenderer.invoke('desktop:get-connections'),
@@ -16,6 +16,26 @@ const api: DesktopIpcApi = {
       ipcRenderer.removeListener('desktop:status-changed', subscription)
     }
   },
+  getShortcuts: () => ipcRenderer.invoke('desktop:get-shortcuts'),
+  saveShortcuts: (config) => ipcRenderer.invoke('desktop:save-shortcuts', config),
+  resetShortcuts: () => ipcRenderer.invoke('desktop:reset-shortcuts'),
+  openQuickAssistant: () => ipcRenderer.invoke('desktop:open-quick-assistant'),
+  openTerminalTab: (payload: OpenTerminalTabPayload) => ipcRenderer.invoke('desktop:open-terminal-tab', payload),
+  onTerminalTabAppend: (callback) => {
+    const subscription = (_event: Electron.IpcRendererEvent, payload: OpenTerminalTabPayload) => callback(payload)
+    ipcRenderer.on('desktop:terminal-tab-append', subscription)
+    return () => {
+      ipcRenderer.removeListener('desktop:terminal-tab-append', subscription)
+    }
+  },
+  onTerminalCheckClose: (callback) => {
+    const subscription = () => callback()
+    ipcRenderer.on('desktop:terminal-check-close', subscription)
+    return () => {
+      ipcRenderer.removeListener('desktop:terminal-check-close', subscription)
+    }
+  },
+  respondTerminalClose: (allowClose) => ipcRenderer.send('desktop:respond-terminal-close', allowClose),
 }
 
 contextBridge.exposeInMainWorld('desktopAPI', api)

@@ -681,20 +681,11 @@ describe('three-pane app shell', () => {
   })
 })
 
-describe('quick assistant launcher visibility', () => {
-  it('mounts the floating button only when the platform toggle is enabled', async () => {
-    const { wrapper, pinia } = await setup('/')
-    const settings = useSettingsStore(pinia)
-
+describe('app shell desktop-only terminal & quick assistant cleanup', () => {
+  it('does not render browser floating quick-assistant or terminal modal inside AppShell', async () => {
+    const { wrapper } = await setup('/')
     expect(wrapper.find('[data-test="quick-assistant-button"]').exists()).toBe(false)
-
-    settings.quickAssistant.enabled = true
-    await flushPromises()
-    expect(wrapper.find('[data-test="quick-assistant-button"]').exists()).toBe(true)
-
-    settings.quickAssistant.enabled = false
-    await flushPromises()
-    expect(wrapper.find('[data-test="quick-assistant-button"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="project-terminal-modal"]').exists()).toBe(false)
   })
 
   it('toggles sidebar with Alt+1 and workspace preview pane with Alt+2', async () => {
@@ -712,28 +703,6 @@ describe('quick assistant launcher visibility', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '1', altKey: true }))
     await wrapper.vm.$nextTick()
     expect(wrapper.find('aside.sidebar').exists()).toBe(true)
-  })
-
-  it('toggles terminal modal with Alt+`', async () => {
-    const { wrapper } = await setup('/')
-    const termStore = useProjectTerminalStore()
-    expect(termStore.isOpen).toBe(false)
-
-    // Press Alt+` to open terminal
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: '`', code: 'Backquote', altKey: true }))
-    await wrapper.vm.$nextTick()
-    expect(termStore.isOpen).toBe(true)
-    expect(termStore.isMinimized).toBe(false)
-
-    // Press Alt+` again to minimize
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: '`', code: 'Backquote', altKey: true }))
-    await wrapper.vm.$nextTick()
-    expect(termStore.isMinimized).toBe(true)
-
-    // Press Alt+` again to restore
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: '`', code: 'Backquote', altKey: true }))
-    await wrapper.vm.$nextTick()
-    expect(termStore.isMinimized).toBe(false)
   })
 
   it('resizes secondary sidebar by dragging resizer, persists width, and resets on dblclick', async () => {

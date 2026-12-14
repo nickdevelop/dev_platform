@@ -278,6 +278,10 @@ async function onTestServer(server: TerminalServer) {
   }
 }
 
+const isDesktopTerminalAvailable = computed(
+  () => typeof window !== 'undefined' && Boolean(window.desktopAPI?.openTerminalTab),
+)
+
 function openTerminalForServer(server: TerminalServer) {
   if (server.is_local || server.id === 0) {
     projectTerminal.openLocalTab()
@@ -406,6 +410,7 @@ async function onDialogSaved() {
             </el-tag>
           </div>
           <el-button
+            v-if="isDesktopTerminalAvailable"
             :disabled="!terminalStore.isSupported"
             :icon="SetUp"
             class="shrink-0"
@@ -628,6 +633,7 @@ async function onDialogSaved() {
             <template #default="{ row }">
               <div class="inline-flex items-center gap-1">
                 <el-button
+                  v-if="isDesktopTerminalAvailable"
                   link
                   type="primary"
                   size="small"
@@ -647,6 +653,7 @@ async function onDialogSaved() {
                   测试
                 </el-button>
                 <el-button
+                  v-if="isDesktopTerminalAvailable"
                   link
                   type="primary"
                   size="small"

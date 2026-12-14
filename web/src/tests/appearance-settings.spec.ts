@@ -80,7 +80,7 @@ describe('AppearanceSettings', () => {
       '主题配色',
       '字号',
       'PlantUML 渲染模式',
-      '快捷助手',
+      '提示词润色',
     ])
     expect(wrapper.find('[data-font-size]').exists()).toBe(true)
     expect(wrapper.find('[data-font-select]').exists()).toBe(false)
@@ -97,39 +97,6 @@ describe('AppearanceSettings', () => {
 
     expect(fontSizeTexts).toEqual(['小', '标准', '大'])
     expect(fontSizeTexts.join(' ')).not.toMatch(/\d+\s*px/i)
-  })
-
-  it('toggles the quick assistant feature through its own setting', async () => {
-    const calls = stubFetch()
-    const { wrapper } = await mountSettings()
-
-    // el-switch owns a hidden native input; the library keeps `checked` in sync
-    // with model-value, so it is still the honest thing to assert on. 单选同理：
-    // jsdom 不会把 label 的 click 转发到内部 input，得直接给 input 上 setValue。
-    const toggle = wrapper.find('[data-test="quick-assistant-toggle"] input')
-    expect((toggle.element as HTMLInputElement).checked).toBe(false)
-    await toggle.setValue(true)
-    await flushPromises()
-
-    const put = calls.find((call) => call.path === '/settings/quick-assistant' && call.method === 'PUT')
-    expect(put?.body).toEqual({ enabled: true })
-    expect(useSettingsStore().quickAssistant.enabled).toBe(true)
-    expect((toggle.element as HTMLInputElement).checked).toBe(true)
-  })
-
-  it('reverts the quick assistant toggle when saving fails', async () => {
-    stubFetch(500)
-    const { wrapper } = await mountSettings()
-
-    const toggle = wrapper.find('[data-test="quick-assistant-toggle"] input')
-    expect((toggle.element as HTMLInputElement).checked).toBe(false)
-    await toggle.setValue(true)
-    await flushPromises()
-
-    expect(useSettingsStore().quickAssistant.enabled).toBe(false)
-    expect((toggle.element as HTMLInputElement).checked).toBe(false)
-    // 失败只报一次：轻提示挂在 body 上，不再把页面内容往下顶。
-    expect(document.body.textContent).toContain('服务内部错误')
   })
 
   it('saves a theme change and applies it to the document', async () => {

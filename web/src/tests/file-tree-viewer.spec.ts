@@ -577,6 +577,9 @@ describe('FileSidebar.vue', () => {
     vi.spyOn(filesApi, 'getGitStatus').mockResolvedValue([])
     vi.spyOn(filesApi, 'getGitCommits').mockResolvedValue([])
 
+    const openTerminalTab = vi.fn().mockResolvedValue(undefined)
+    ;(window as any).desktopAPI = { openTerminalTab }
+
     const wrapper = mount(FileSidebar, {
       props: {
         projectId: 1,
@@ -592,13 +595,16 @@ describe('FileSidebar.vue', () => {
     // No copy button
     expect(wrapper.find('[data-test="workdir-copy"]').exists()).toBe(false)
 
-    // Open terminal button exists and opens project terminal with workspace dir
+    // Open terminal button exists in desktop mode and opens standalone terminal tab
     const termBtn = wrapper.find('[data-test="open-terminal-btn"]')
     expect(termBtn.exists()).toBe(true)
-    const termStore = useProjectTerminalStore()
     await termBtn.trigger('click')
-    expect(termStore.isOpen).toBe(true)
-    expect(termStore.cwd).toBe('/data/projects/my-app')
+    expect(openTerminalTab).toHaveBeenCalledWith({
+      type: 'local',
+      cwd: '/data/projects/my-app',
+      projectName: '项目',
+    })
+    delete (window as any).desktopAPI
 
     // Branch label is read-only span
     const branchLabel = wrapper.find('[data-test="git-branch"]')
@@ -802,6 +808,7 @@ describe('FileSidebar.vue', () => {
     vi.spyOn(filesApi, 'getGitStatus').mockResolvedValue([])
     vi.spyOn(filesApi, 'getGitCommits').mockResolvedValue([])
 
+    ;(window as any).desktopAPI = { openTerminalTab: vi.fn() }
     const wrapper = mount(FileSidebar, {
       props: { projectId: 1, directory: '/tmp/non-git-proj', viewMode: 'changes-only' },
     })
@@ -809,6 +816,7 @@ describe('FileSidebar.vue', () => {
 
     expect(wrapper.find('[data-test="workdir-path"]').text()).toBe('/tmp/non-git-proj')
     expect(wrapper.find('[data-test="open-terminal-btn"]').exists()).toBe(true)
+    delete (window as any).desktopAPI
     expect(wrapper.find('[data-test="non-git-empty"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="commit-select"]').exists()).toBe(false)
     expect(wrapper.find('.changes-list').exists()).toBe(false)

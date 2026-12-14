@@ -141,6 +141,10 @@ const branchTooltip = computed(() => {
   return `当前分支: ${branchName}`
 })
 
+const isDesktopTerminalAvailable = computed(
+  () => typeof window !== 'undefined' && Boolean(window.desktopAPI?.openTerminalTab),
+)
+
 function openTerminalAtWorkspace() {
   const dir = workspaceDir.value
   if (!dir) return
@@ -751,9 +755,9 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
           {{ workspaceDir }}
         </span>
 
-        <!-- 打开服务器终端按钮：仅在非独立文件树面板模式下显示 -->
+        <!-- 打开服务器终端按钮：仅在桌面端且非独立文件树面板模式下显示 -->
         <button
-          v-if="workspaceDir && props.viewMode !== 'files-only'"
+          v-if="isDesktopTerminalAvailable && workspaceDir && props.viewMode !== 'files-only'"
           type="button"
           class="open-terminal-btn inline-flex items-center justify-center w-6 h-6 rounded text-platform-text-muted hover:text-platform-text hover:bg-platform-surface-muted transition-colors cursor-pointer shrink-0"
           title="打开服务器终端并定位到该目录"

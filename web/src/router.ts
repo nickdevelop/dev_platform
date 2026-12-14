@@ -38,6 +38,9 @@ import TasksView from './features/tasks/TasksView.vue'
 import ProxySettings from './features/settings/ProxySettings.vue'
 import ConnectionSettings from './features/settings/ConnectionSettings.vue'
 import TerminalSettingsView from './features/settings/TerminalSettingsView.vue'
+import ShortcutSettings from './features/settings/ShortcutSettings.vue'
+import StandaloneQuickAssistantView from './features/chat/quick/StandaloneQuickAssistantView.vue'
+import StandaloneTerminalView from './features/terminal/StandaloneTerminalView.vue'
 
 export function createAppRouter() {
   const router = createRouter({
@@ -187,6 +190,7 @@ export function createAppRouter() {
               { path: 'proxies', name: 'settings-proxies', component: ProxySettings },
               { path: 'connections', name: 'settings-connections', component: ConnectionSettings },
               { path: 'terminal', name: 'settings-terminal', component: TerminalSettingsView },
+              { path: 'shortcuts', name: 'settings-shortcuts', component: ShortcutSettings },
             ],
           },
           {
@@ -255,6 +259,18 @@ export function createAppRouter() {
             }),
           },
         ],
+      },
+      {
+        path: '/standalone/assistant',
+        name: 'standalone-assistant',
+        component: StandaloneQuickAssistantView,
+        meta: { requiresAuth: true, standalone: true },
+      },
+      {
+        path: '/standalone/terminal',
+        name: 'standalone-terminal',
+        component: StandaloneTerminalView,
+        meta: { requiresAuth: true, standalone: true },
       },
       {
         path: '/login',

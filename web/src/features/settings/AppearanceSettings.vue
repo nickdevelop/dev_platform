@@ -20,14 +20,10 @@ const settings = useSettingsStore()
 const modelsStore = useModelsStore()
 const {
   appearance,
-  quickAssistant,
-  quickAssistantSaving,
-  quickAssistantLoading,
   promptPolish,
   promptPolishSaving,
   promptPolishLoading,
   error,
-  quickAssistantError,
   promptPolishError,
 } = storeToRefs(settings)
 const DEFAULT_PLANTUML_SERVER_URL = 'https://www.plantuml.com/plantuml'
@@ -39,7 +35,6 @@ const PLANTUML_MODES = [
 
 onMounted(() => {
   void settings.loadAppearance()
-  void settings.loadQuickAssistant()
   void settings.loadPromptPolish()
   if (modelsStore.services.length === 0) {
     void modelsStore.load()
@@ -51,9 +46,6 @@ const usableModelOptions = computed(() => modelOptionsById(modelsStore.services)
 // The store keeps the last good value on a failed save; the report belongs here
 // rather than in a banner that pushes the rest of the page down (v2 §五).
 watch(error, (message) => {
-  if (message) ElMessage.error(message)
-})
-watch(quickAssistantError, (message) => {
   if (message) ElMessage.error(message)
 })
 watch(promptPolishError, (message) => {
@@ -83,16 +75,6 @@ function onPlantumlModeChange(mode: string | number | boolean | undefined) {
 
 function onPlantumlServerUrlChange(value: string) {
   void settings.saveAppearance({ plantumlServerUrl: value.trim() })
-}
-
-async function onQuickAssistantChange(checked: boolean) {
-  const ok = await settings.saveQuickAssistantEnabled(checked)
-  if (!ok) {
-    // The store did not move, so the control must not either: push the last
-    // good value back in or the switch would sit showing a state that never
-    // happened.
-    ElMessage.error(settings.quickAssistantError || '保存快捷助手设置失败')
-  }
 }
 
 const promptPolishModelValue = computed(() =>
@@ -260,32 +242,14 @@ async function onPromptPolishModelChange(value: number | undefined) {
         </div>
       </section>
 
-      <!-- Quick Assistant Switch -->
-      <section class="surface-card" aria-labelledby="appearance-quick-title">
+      <!-- Prompt Polish -->
+      <section class="surface-card" aria-labelledby="appearance-polish-title">
         <header class="surface-card-head">
-          <h2 id="appearance-quick-title" class="surface-card-title">快捷助手</h2>
+          <h2 id="appearance-polish-title" class="surface-card-title">提示词润色</h2>
         </header>
         <div class="form-measure">
 
           <div class="inset-switch-row">
-            <div class="min-w-0">
-              <div class="inset-switch-title">显示快捷助手漂浮按钮</div>
-              <p class="inset-switch-desc">
-                开启后，平台右上角将常驻快捷悬浮球，支持随时唤起 AI 提问；对话历史自动同步至 Chat「快捷助手」分组
-              </p>
-            </div>
-
-            <el-switch
-              class="shrink-0"
-              :model-value="quickAssistant.enabled"
-              :disabled="quickAssistantSaving || quickAssistantLoading"
-              aria-label="显示快捷助手漂浮按钮"
-              data-test="quick-assistant-toggle"
-              @change="onQuickAssistantChange($event as boolean)"
-            />
-          </div>
-
-          <div class="inset-switch-row mt-2">
             <div class="min-w-0">
               <div class="inset-switch-title">提示词润色</div>
               <p class="inset-switch-desc">

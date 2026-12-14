@@ -13,7 +13,8 @@
 // by `@element-plus/icons-vue` without a private icon folder to keep in sync.
 import { computed, type Component } from 'vue'
 import { useRoute } from 'vue-router'
-import { Brush, Connection, Monitor, Share } from '@element-plus/icons-vue'
+import { Brush, Connection, Key, Monitor, Share } from '@element-plus/icons-vue'
+import { isDesktopApp } from '../../shared/desktop'
 
 interface SettingsLink {
   // Route name, kept for tests and for future programmatic navigation.
@@ -26,8 +27,8 @@ interface SettingsLink {
 }
 
 // Menu order is part of the product contract: appearance, proxies,
-// connections, terminal (Model moved to top-level navigation).
-const links: SettingsLink[] = [
+// connections, terminal, shortcuts (desktop only).
+const baseLinks: SettingsLink[] = [
   {
     name: 'settings-appearance',
     path: '/settings/appearance',
@@ -57,6 +58,22 @@ const links: SettingsLink[] = [
     icon: Monitor,
   },
 ]
+
+const links = computed<SettingsLink[]>(() => {
+  if (isDesktopApp || Boolean(window?.desktopAPI?.getShortcuts)) {
+    return [
+      ...baseLinks,
+      {
+        name: 'settings-shortcuts',
+        path: '/settings/shortcuts',
+        label: '快捷键',
+        desc: '桌面端全局快捷键设置',
+        icon: Key,
+      },
+    ]
+  }
+  return baseLinks
+})
 
 const route = useRoute()
 

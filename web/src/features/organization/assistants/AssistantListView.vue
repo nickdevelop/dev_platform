@@ -54,7 +54,7 @@ watch(
 
 const floatFilterOptions = computed(() => [
   { label: `全部 (${chatsStore.groups.length})`, value: 'all' },
-  { label: `快捷助手常驻 (${chatsStore.floatingAssistants.length})`, value: 'floating' },
+  { label: `已加入快捷助手 (${chatsStore.floatingAssistants.length})`, value: 'floating' },
   { label: '未常驻', value: 'normal' },
 ])
 
@@ -335,13 +335,13 @@ const emptyHint = computed(() =>
               </template>
             </el-table-column>
 
-            <el-table-column label="快捷助手浮窗" width="128" align="center">
+            <el-table-column label="加入快捷助手" width="128" align="center">
               <template #default="{ row }">
                 <el-switch
                   size="small"
                   :model-value="!!row.showInFloat"
                   :loading="togglingFloatId === row.id"
-                  :aria-label="row.showInFloat ? '取消桌面快捷助手常驻' : '常驻到桌面快捷助手'"
+                  :aria-label="row.showInFloat ? '移出快捷助手' : '加入快捷助手'"
                   :data-test="`switch-float-${row.id}`"
                   @change="toggleFloat(row as ChatGroup)"
                 />

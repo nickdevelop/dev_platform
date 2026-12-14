@@ -355,7 +355,7 @@ async function handleSubmit() {
         <div class="entity-switch-list">
           <div class="entity-switch-item">
             <div class="entity-switch-info">
-              <span class="entity-switch-title">常驻快捷助手</span>
+              <span class="entity-switch-title">加入快捷助手</span>
               <span class="entity-switch-desc">显示在右下角悬浮栏随时呼出</span>
             </div>
             <div class="entity-switch-ctrl">

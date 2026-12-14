@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { isStandaloneWindow } from '../shared/desktop'
 
 export interface TerminalTab {
   id: string
@@ -88,6 +89,15 @@ export const useProjectTerminalStore = defineStore('projectTerminal', {
     },
 
     openLocalTab(cwd?: string, projectName?: string, targetWindowId = 'main'): string {
+      if (typeof window !== 'undefined' && window.desktopAPI?.openTerminalTab && !isStandaloneWindow()) {
+        void window.desktopAPI.openTerminalTab({
+          type: 'local',
+          cwd: cwd || '',
+          projectName: projectName || '项目',
+        })
+        return 'desktop-external'
+      }
+
       const name = projectName || '项目'
       const win = targetWindowId === 'main'
         ? this.ensureMainWindow(name, cwd || '')
@@ -120,6 +130,15 @@ export const useProjectTerminalStore = defineStore('projectTerminal', {
     },
 
     openServerTab(serverId: number, serverName?: string, targetWindowId = 'main'): string {
+      if (typeof window !== 'undefined' && window.desktopAPI?.openTerminalTab && !isStandaloneWindow()) {
+        void window.desktopAPI.openTerminalTab({
+          type: 'server',
+          serverId,
+          serverName: serverName || (serverId === 0 ? '本机 (Localhost)' : `服务器 ${serverId}`),
+        })
+        return 'desktop-external'
+      }
+
       const name = serverName || (serverId === 0 ? '本机 (Localhost)' : `服务器 ${serverId}`)
       const win = targetWindowId === 'main'
         ? this.ensureMainWindow(name)
@@ -150,90 +169,6 @@ export const useProjectTerminalStore = defineStore('projectTerminal', {
     // Backward compatibility for existing callers
     openTerminal(cwd: string, projectName?: string): string {
       return this.openLocalTab(cwd, projectName, 'main')
-    },
-
-    detachTab(tabId: string): string | null {
-      const tab = this.tabs.find((t) => t.id === tabId)
-      if (!tab) return null
-
-      // If already in a detached window alone, return its window
-      const currentWin = this.windows.find((w) => w.id === tab.windowId)
-      if (currentWin && !currentWin.isMain) {
-        const tabsInCurrent = this.tabs.filter((t) => t.windowId === currentWin.id)
-        if (tabsInCurrent.length === 1) return currentWin.id
-      }
-
-      const winId = `win-${Date.now()}-${counter++}`
-      const cascadeOffset = (this.windows.length % 6) * 24
-
-      let baseLeft = 100
-      let baseTop = 100
-      if (currentWin) {
-        baseLeft = Math.min(window?.innerWidth ? window.innerWidth - 820 : 600, currentWin.left + 32)
-        baseTop = Math.min(window?.innerHeight ? window.innerHeight - 520 : 400, currentWin.top + 32)
-      }
-
-      this.maxZIndex++
-      const detachedWindow: ProjectTerminalWindow = {
-        id: winId,
-        isMain: false,
-        projectName: tab.title || tab.serverName,
-        cwd: tab.cwd || '',
-        tabId: tab.id,
-        activeTabId: tab.id,
-        isMinimized: false,
-        left: Math.max(16, baseLeft),
-        top: Math.max(16, baseTop),
-        zIndex: this.maxZIndex,
-      }
-
-      tab.windowId = winId
-      this.windows.push(detachedWindow)
-
-      // If previous window has remaining tabs, switch activeTabId
-      if (currentWin) {
-        const remaining = this.tabs.filter((t) => t.windowId === currentWin.id)
-        if (remaining.length > 0) {
-          if (currentWin.activeTabId === tabId) {
-            currentWin.activeTabId = remaining[remaining.length - 1].id
-            currentWin.tabId = currentWin.activeTabId
-          }
-        } else {
-          // No remaining tabs in previous window -> close it
-          this.windows = this.windows.filter((w) => w.id !== currentWin.id)
-        }
-      }
-
-      this.bringToFront(winId)
-      return winId
-    },
-
-    attachTab(tabId: string): void {
-      const tab = this.tabs.find((t) => t.id === tabId)
-      if (!tab) return
-
-      const oldWinId = tab.windowId
-      if (oldWinId === 'main') return
-
-      const mainWin = this.ensureMainWindow()
-      tab.windowId = 'main'
-      mainWin.activeTabId = tab.id
-      mainWin.tabId = tab.id
-      mainWin.isMinimized = false
-
-      // Check if old window has remaining tabs
-      const remainingOld = this.tabs.filter((t) => t.windowId === oldWinId)
-      if (remainingOld.length === 0) {
-        this.windows = this.windows.filter((w) => w.id !== oldWinId)
-      } else {
-        const oldWin = this.windows.find((w) => w.id === oldWinId)
-        if (oldWin && oldWin.activeTabId === tabId) {
-          oldWin.activeTabId = remainingOld[remainingOld.length - 1].id
-          oldWin.tabId = oldWin.activeTabId
-        }
-      }
-
-      this.bringToFront('main')
     },
 
     closeTab(tabId: string): void {

@@ -6,11 +6,19 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ImageAttachment } from '../../../api/messageTypes'
 import type { ChatEntry } from '../state/entry'
 import { useModelsStore } from '../../../stores/models'
+import { useChatsStore } from '../../../stores/chats'
 import { useQuickAssistantStore } from '../../../stores/quickAssistant'
 import { useBottomFollow } from '../../../shared/scrollFollow'
 import { isUsableTextModel } from '../../../shared/utils/modelOptions'
 import MessageView from '../rendering/MessageView.vue'
 import ChatComposer from '../pure/ChatComposer.vue'
+
+const props = withDefaults(
+  defineProps<{
+    standalone?: boolean
+  }>(),
+  { standalone: false },
+)
 
 const emit = defineEmits<{
   close: []
@@ -21,6 +29,7 @@ const emit = defineEmits<{
 }>()
 
 const quick = useQuickAssistantStore()
+const chats = useChatsStore()
 const models = useModelsStore()
 
 const text = ref('')
@@ -66,6 +75,10 @@ const streamBroken = computed(
 )
 
 const currentAssistant = computed(() => quick.currentAssistant)
+const selectableAssistants = computed(() => {
+  const floating = chats.groups.filter((g) => g.showInFloat)
+  return floating.length > 0 ? floating : chats.groups
+})
 const assistantName = computed(() => currentAssistant.value?.name || '快捷助手')
 const assistantIcon = computed(() => {
   if (currentAssistant.value?.icon && currentAssistant.value.icon.trim()) {
@@ -96,7 +109,20 @@ async function focusComposer() {
   input?.focus()
 }
 
+function onWindowKeydown(event: KeyboardEvent) {
+  if (!props.standalone || event.key !== 'Escape') return
+  if (hasVisibleOverlay()) return
+  event.stopPropagation()
+  event.preventDefault()
+  if (!quick.running && !quick.loading) {
+    void startNewChat()
+  }
+}
+
 onMounted(async () => {
+  if (props.standalone) {
+    window.addEventListener('keydown', onWindowKeydown)
+  }
   if (models.services.length === 0) await models.load()
   await quick.beginSession()
   ensureModel()
@@ -106,6 +132,9 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  if (props.standalone) {
+    window.removeEventListener('keydown', onWindowKeydown)
+  }
   quick.close()
 })
 
@@ -165,6 +194,23 @@ const currentHistoryId = computed(() => {
   return ''
 })
 
+async function onSelectAssistant(event: Event) {
+  const target = event.target as HTMLSelectElement
+  const id = Number(target.value)
+  if (!id || Number.isNaN(id) || id === quick.currentAssistant?.id) return
+  const next = selectableAssistants.value.find((g) => g.id === id)
+  if (!next) return
+  notice.value = ''
+  text.value = ''
+  images.value = []
+  quick.openAssistant(next)
+  await quick.beginSession()
+  ensureModel()
+  await nextTick()
+  follow.scrollToBottom(false)
+  await focusComposer()
+}
+
 async function onSelectHistory(event: Event) {
   const target = event.target as HTMLSelectElement
   const val = Number(target.value)
@@ -183,8 +229,35 @@ function reconnect() {
   quick.reconnect()
 }
 
+function hasVisibleOverlay(): boolean {
+  if (typeof document === 'undefined') return false
+  const selectors = [
+    '[role="listbox"]',
+    '[role="menu"]',
+    '[role="alertdialog"]',
+    '[aria-modal="true"]',
+  ]
+  for (const selector of selectors) {
+    const els = document.querySelectorAll<HTMLElement>(selector)
+    for (const el of els) {
+      if (el.dataset.test === 'quick-assistant-panel') continue
+      if (el.offsetParent !== null && getComputedStyle(el).display !== 'none') {
+        return true
+      }
+    }
+  }
+  if (document.querySelector('[data-test="quick-assistant-panel"] [aria-expanded="true"]')) {
+    return true
+  }
+  return false
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
+  if (props.standalone) {
+    // Handled globally by onWindowKeydown so ESC works even when focus is outside the input
+    return
+  }
   event.stopPropagation()
   emit('close')
 }
@@ -208,7 +281,26 @@ function onKeydown(event: KeyboardEvent) {
       <div class="quick-assistant-heading">
         <h2>
           <span class="assistant-mini-badge">{{ assistantIcon }}</span>
-          {{ assistantName }}
+          <select
+            v-if="selectableAssistants.length > 1"
+            class="header-action history-select"
+            data-test="quick-assistant-switcher"
+            :value="currentAssistant?.id ?? ''"
+            :disabled="quick.running || quick.loading"
+            aria-label="切换快捷助手"
+            title="切换快捷助手"
+            @pointerdown.stop
+            @change="onSelectAssistant"
+          >
+            <option
+              v-for="item in selectableAssistants"
+              :key="item.id"
+              :value="item.id"
+            >
+              {{ item.name }}
+            </option>
+          </select>
+          <span v-else>{{ assistantName }}</span>
         </h2>
         <span class="quick-assistant-subtitle">对话保存在 Chat · {{ assistantName }}</span>
       </div>
@@ -250,6 +342,7 @@ function onKeydown(event: KeyboardEvent) {
           新对话
         </button>
         <button
+          v-if="!standalone"
           type="button"
           class="header-action close"
           aria-label="关闭快捷助手"
