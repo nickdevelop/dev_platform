@@ -23,25 +23,25 @@ func (r *Registry) registerAll() {
 			Type: "function",
 			Function: FunctionSchema{
 				Name:        ToolRead,
-				Description: "Read the contents of a text file in the workspace or skills directory. Supports pagination via offset and limit lines (output capped at 2000 lines / 50KB).",
-				Parameters: json.RawMessage(`{
-					"type": "object",
-					"properties": {
-						"path": {
-							"type": "string",
-							"description": "Path to the file (relative to workspace root, absolute, or ~/...)."
-						},
-						"offset": {
-							"type": "integer",
-							"description": "The 1-based line number to start reading from (optional, default 1)."
-						},
-						"limit": {
-							"type": "integer",
-							"description": "Maximum number of lines to read (optional, default 2000, max 5000)."
-						}
-					},
-					"required": ["path"]
-				}`),
+				Description: "读取工作区或技能目录中的文本文件内容。读取文件内容优先使用 `read`，避免通过 `bash` 执行 `cat`/`head`/`tail`。支持通过 `offset` 和 `limit` 分页读取（单次输出上限 2000 行 / 50KB）。",
+				Parameters: json.RawMessage("{\n" +
+					"\t\"type\": \"object\",\n" +
+					"\t\"properties\": {\n" +
+					"\t\t\"path\": {\n" +
+					"\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\"description\": \"文件路径（支持相对工作区路径、绝对路径或 `~/...`）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"offset\": {\n" +
+					"\t\t\t\"type\": \"integer\",\n" +
+					"\t\t\t\"description\": \"起始行号（从 1 开始，可选，默认 1）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"limit\": {\n" +
+					"\t\t\t\"type\": \"integer\",\n" +
+					"\t\t\t\"description\": \"最大读取行数（可选，默认 2000，上限 5000）\"\n" +
+					"\t\t}\n" +
+					"\t},\n" +
+					"\t\"required\": [\"path\"]\n" +
+					"}"),
 			},
 		},
 		handleRead,
@@ -52,17 +52,17 @@ func (r *Registry) registerAll() {
 			Type: "function",
 			Function: FunctionSchema{
 				Name:        ToolWrite,
-				Description: "Create a new file or completely overwrite an existing file. Automatically creates parent directories. Existing files must be read first.",
+				Description: "创建新文件或完整覆写已有文件，并自动创建缺失的父目录。仅用于新建文件或整文件重写；局部修改已有文件优先使用 `edit`。覆写已有文件前必须先调用 `read` 确认内容。",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
 						"path": {
 							"type": "string",
-							"description": "Path to the file to create or overwrite."
+							"description": "目标文件路径"
 						},
 						"content": {
 							"type": "string",
-							"description": "Full text content to write into the file."
+							"description": "要写入的完整文本内容"
 						}
 					},
 					"required": ["path", "content"]
@@ -77,29 +77,29 @@ func (r *Registry) registerAll() {
 			Type: "function",
 			Function: FunctionSchema{
 				Name:        ToolEdit,
-				Description: "Edit an existing file by replacing exact text. Target file must be read first; old_string must match uniquely unless replace_all is true.",
-				Parameters: json.RawMessage(`{
-					"type": "object",
-					"properties": {
-						"path": {
-							"type": "string",
-							"description": "Path to the file to edit."
-						},
-						"old_string": {
-							"type": "string",
-							"description": "Exact text to find and replace. Include surrounding lines for uniqueness when needed."
-						},
-						"new_string": {
-							"type": "string",
-							"description": "Replacement text (must differ from old_string)."
-						},
-						"replace_all": {
-							"type": "boolean",
-							"description": "Replace every occurrence of old_string (default false)."
-						}
-					},
-					"required": ["path", "old_string", "new_string"]
-				}`),
+				Description: "通过精确文本替换修改已有文件。局部修改代码优先使用 `edit`，避免用 `write` 整文件覆写或用 `bash` 执行 `sed`/`awk`。修改前必须先 `read` 目标文件；除非 `replace_all` 为 `true`，否则 `old_string` 必须唯一匹配。",
+				Parameters: json.RawMessage("{\n" +
+					"\t\"type\": \"object\",\n" +
+					"\t\"properties\": {\n" +
+					"\t\t\"path\": {\n" +
+					"\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\"description\": \"目标文件路径\"\n" +
+					"\t\t},\n" +
+					"\t\t\"old_string\": {\n" +
+					"\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\"description\": \"要替换的精确原文本（必要时多带上下文行以保证唯一）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"new_string\": {\n" +
+					"\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\"description\": \"替换后的新文本（必须与 `old_string` 不同）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"replace_all\": {\n" +
+					"\t\t\t\"type\": \"boolean\",\n" +
+					"\t\t\t\"description\": \"是否替换全部匹配项（默认 `false`）\"\n" +
+					"\t\t}\n" +
+					"\t},\n" +
+					"\t\"required\": [\"path\", \"old_string\", \"new_string\"]\n" +
+					"}"),
 			},
 		},
 		handleEdit,
@@ -110,20 +110,20 @@ func (r *Registry) registerAll() {
 			Type: "function",
 			Function: FunctionSchema{
 				Name:        ToolLS,
-				Description: "List directory contents (directories first, then files with sizes). Output is capped by entry limit and 50KB.",
-				Parameters: json.RawMessage(`{
-					"type": "object",
-					"properties": {
-						"path": {
-							"type": "string",
-							"description": "Directory path to list (optional, defaults to '.')."
-						},
-						"limit": {
-							"type": "integer",
-							"description": "Maximum number of entries to return (optional, default 500, max 2000)."
-						}
-					}
-				}`),
+				Description: "列出指定目录的内容（目录优先，随后显示文件及大小）。查看目录结构优先使用 `ls`，避免用 `bash` 执行 `ls`/`tree`。输出受条目数与 50KB 上限截断。",
+				Parameters: json.RawMessage("{\n" +
+					"\t\"type\": \"object\",\n" +
+					"\t\"properties\": {\n" +
+					"\t\t\"path\": {\n" +
+					"\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\"description\": \"目录路径（可选，默认 `.`）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"limit\": {\n" +
+					"\t\t\t\"type\": \"integer\",\n" +
+					"\t\t\t\"description\": \"返回最大条目数（可选，默认 500，上限 2000）\"\n" +
+					"\t\t}\n" +
+					"\t}\n" +
+					"}"),
 			},
 		},
 		handleLS,
@@ -134,25 +134,25 @@ func (r *Registry) registerAll() {
 			Type: "function",
 			Function: FunctionSchema{
 				Name:        ToolFind,
-				Description: "Find files matching a glob pattern (e.g. '**/*.go', 'src/**/*.vue', '*.json') within the workspace. Respects .gitignore.",
-				Parameters: json.RawMessage(`{
-					"type": "object",
-					"properties": {
-						"pattern": {
-							"type": "string",
-							"description": "Glob pattern to match file paths against."
-						},
-						"path": {
-							"type": "string",
-							"description": "Directory to search in (optional, defaults to '.')."
-						},
-						"limit": {
-							"type": "integer",
-							"description": "Maximum number of matching files to return (optional, default 1000)."
-						}
-					},
-					"required": ["pattern"]
-				}`),
+				Description: "按 Glob 模式在工作区内查找文件（如 `'**/*.go'`、`'src/**/*.vue'`、`'*.json'`），自动遵循 `.gitignore`。按文件名或路径模式查找优先使用 `find`，避免用 `bash` 执行 `find`。",
+				Parameters: json.RawMessage("{\n" +
+					"\t\"type\": \"object\",\n" +
+					"\t\"properties\": {\n" +
+					"\t\t\"pattern\": {\n" +
+					"\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\"description\": \"用于匹配文件路径的 Glob 模式\"\n" +
+					"\t\t},\n" +
+					"\t\t\"path\": {\n" +
+					"\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\"description\": \"搜索根目录（可选，默认 `.`）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"limit\": {\n" +
+					"\t\t\t\"type\": \"integer\",\n" +
+					"\t\t\t\"description\": \"返回最大文件数（可选，默认 1000）\"\n" +
+					"\t\t}\n" +
+					"\t},\n" +
+					"\t\"required\": [\"pattern\"]\n" +
+					"}"),
 			},
 		},
 		handleFind,
@@ -163,41 +163,41 @@ func (r *Registry) registerAll() {
 			Type: "function",
 			Function: FunctionSchema{
 				Name:        ToolGrep,
-				Description: "Search file contents for a pattern (regex or literal). Returns matching lines with file paths and line numbers. Respects .gitignore.",
-				Parameters: json.RawMessage(`{
-					"type": "object",
-					"properties": {
-						"pattern": {
-							"type": "string",
-							"description": "Search pattern (regex by default, or literal string if literal=true)."
-						},
-						"path": {
-							"type": "string",
-							"description": "File or directory to search within (optional, defaults to '.')."
-						},
-						"glob": {
-							"type": "string",
-							"description": "Filter files by glob pattern, e.g. '*.go' or 'src/**/*.ts'."
-						},
-						"ignore_case": {
-							"type": "boolean",
-							"description": "Case-insensitive search (default false)."
-						},
-						"literal": {
-							"type": "boolean",
-							"description": "Treat pattern as literal string instead of regex (default false)."
-						},
-						"context": {
-							"type": "integer",
-							"description": "Number of context lines to show before and after each match (default 0)."
-						},
-						"limit": {
-							"type": "integer",
-							"description": "Maximum number of matches to return (optional, default 100)."
-						}
-					},
-					"required": ["pattern"]
-				}`),
+				Description: "在工作区文件内容中检索正则或字面量模式，返回匹配行、文件路径及行号，自动遵循 `.gitignore`。按内容检索代码优先使用 `grep`，避免用 `bash` 执行 `grep`/`rg`。",
+				Parameters: json.RawMessage("{\n" +
+					"\t\"type\": \"object\",\n" +
+					"\t\"properties\": {\n" +
+					"\t\t\"pattern\": {\n" +
+					"\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\"description\": \"检索模式（默认正则，`literal=true` 时按字面量匹配）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"path\": {\n" +
+					"\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\"description\": \"检索的文件或目录（可选，默认 `.`）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"glob\": {\n" +
+					"\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\"description\": \"按 Glob 模式过滤文件（如 `*.go` 或 `src/**/*.ts`）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"ignore_case\": {\n" +
+					"\t\t\t\"type\": \"boolean\",\n" +
+					"\t\t\t\"description\": \"是否忽略大小写（默认 `false`）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"literal\": {\n" +
+					"\t\t\t\"type\": \"boolean\",\n" +
+					"\t\t\t\"description\": \"是否按字面量匹配（默认 `false`）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"context\": {\n" +
+					"\t\t\t\"type\": \"integer\",\n" +
+					"\t\t\t\"description\": \"匹配行前后附带的上下文行数（默认 0）\"\n" +
+					"\t\t},\n" +
+					"\t\t\"limit\": {\n" +
+					"\t\t\t\"type\": \"integer\",\n" +
+					"\t\t\t\"description\": \"最大返回匹配数（可选，默认 100）\"\n" +
+					"\t\t}\n" +
+					"\t},\n" +
+					"\t\"required\": [\"pattern\"]\n" +
+					"}"),
 			},
 		},
 		handleGrep,
@@ -208,17 +208,17 @@ func (r *Registry) registerAll() {
 			Type: "function",
 			Function: FunctionSchema{
 				Name:        ToolBash,
-				Description: "Execute a non-interactive shell command in the project workspace (also used for git status/diff, moving/deleting files, and running tests). Runs without stdin.",
+				Description: "在项目工作区执行非交互式 Shell 命令（无 `stdin`）。仅用于专用工具未覆盖的操作，如 Git 状态/差异查看与提交、文件移动/删除、运行测试/构建/脚本等；常规读写与检索请使用 `read`/`edit`/`write`/`ls`/`find`/`grep`。",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
 						"command": {
 							"type": "string",
-							"description": "Shell command line to execute."
+							"description": "要执行的 Shell 命令行"
 						},
 						"timeout_ms": {
 							"type": "integer",
-							"description": "Optional timeout in milliseconds."
+							"description": "可选超时时间（单位毫秒）"
 						}
 					},
 					"required": ["command"]
@@ -233,57 +233,57 @@ func (r *Registry) registerAll() {
 			Type: "function",
 			Function: FunctionSchema{
 				Name:        ToolAskUser,
-				Description: "Ask the user one or more structured questions with optional choices when clarification or a decision is needed. Blocks until the user responds.",
-				Parameters: json.RawMessage(`{
-					"type": "object",
-					"properties": {
-						"questions": {
-							"type": "array",
-							"description": "List of questions to present to the user.",
-							"items": {
-								"type": "object",
-								"properties": {
-									"id": {
-										"type": "string",
-										"description": "Optional unique identifier for the question."
-									},
-									"header": {
-										"type": "string",
-										"description": "Short section header or label for the question."
-									},
-									"question": {
-										"type": "string",
-										"description": "Full question prompt shown to the user."
-									},
-									"options": {
-										"type": "array",
-										"description": "Optional selectable choices. Omit for free-text input.",
-										"items": {
-											"type": "object",
-											"properties": {
-												"label": {
-													"type": "string",
-													"description": "Option label."
-												},
-												"description": {
-													"type": "string",
-													"description": "Optional explanation of this choice."
-												}
-											},
-											"required": ["label"]
-										}
-									},
-									"multiple": {
-										"type": "boolean",
-										"description": "Allow selecting multiple options (default false)."
-									}
-								},
-								"required": ["question"]
-							}
-						}
-					},
-					"required": ["questions"]
-				}`),
+				Description: "在需要澄清业务歧义、确认中大型改动方案或确认未授权的高风险操作时，向用户发起一个或多个结构化问题（可附带选项）。调用后将阻塞直至用户回复。",
+				Parameters: json.RawMessage("{\n" +
+					"\t\"type\": \"object\",\n" +
+					"\t\"properties\": {\n" +
+					"\t\t\"questions\": {\n" +
+					"\t\t\t\"type\": \"array\",\n" +
+					"\t\t\t\"description\": \"呈现给用户的问题列表\",\n" +
+					"\t\t\t\"items\": {\n" +
+					"\t\t\t\t\"type\": \"object\",\n" +
+					"\t\t\t\t\"properties\": {\n" +
+					"\t\t\t\t\t\"id\": {\n" +
+					"\t\t\t\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\t\t\t\"description\": \"问题可选唯一标识\"\n" +
+					"\t\t\t\t\t},\n" +
+					"\t\t\t\t\t\"header\": {\n" +
+					"\t\t\t\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\t\t\t\"description\": \"简短分组标题或标签\"\n" +
+					"\t\t\t\t\t},\n" +
+					"\t\t\t\t\t\"question\": {\n" +
+					"\t\t\t\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\t\t\t\"description\": \"展示给用户的完整问题文案\"\n" +
+					"\t\t\t\t\t},\n" +
+					"\t\t\t\t\t\"options\": {\n" +
+					"\t\t\t\t\t\t\"type\": \"array\",\n" +
+					"\t\t\t\t\t\t\"description\": \"可选选项列表（省略则为自由输入）\",\n" +
+					"\t\t\t\t\t\t\"items\": {\n" +
+					"\t\t\t\t\t\t\t\"type\": \"object\",\n" +
+					"\t\t\t\t\t\t\t\"properties\": {\n" +
+					"\t\t\t\t\t\t\t\t\"label\": {\n" +
+					"\t\t\t\t\t\t\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\t\t\t\t\t\t\"description\": \"选项标签\"\n" +
+					"\t\t\t\t\t\t\t\t},\n" +
+					"\t\t\t\t\t\t\t\t\"description\": {\n" +
+					"\t\t\t\t\t\t\t\t\t\"type\": \"string\",\n" +
+					"\t\t\t\t\t\t\t\t\t\"description\": \"该选项的可选说明\"\n" +
+					"\t\t\t\t\t\t\t\t}\n" +
+					"\t\t\t\t\t\t\t},\n" +
+					"\t\t\t\t\t\t\t\"required\": [\"label\"]\n" +
+					"\t\t\t\t\t\t}\n" +
+					"\t\t\t\t\t},\n" +
+					"\t\t\t\t\t\"multiple\": {\n" +
+					"\t\t\t\t\t\t\"type\": \"boolean\",\n" +
+					"\t\t\t\t\t\t\"description\": \"是否允许多选（默认 `false`）\"\n" +
+					"\t\t\t\t\t}\n" +
+					"\t\t\t\t},\n" +
+					"\t\t\t\t\"required\": [\"question\"]\n" +
+					"\t\t\t}\n" +
+					"\t\t}\n" +
+					"\t},\n" +
+					"\t\"required\": [\"questions\"]\n" +
+					"}"),
 			},
 		},
 		handleAskUser,

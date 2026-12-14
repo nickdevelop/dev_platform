@@ -37,6 +37,12 @@ func TestRegistryToolSetExact8Tools(t *testing.T) {
 		if !want[d.Function.Name] {
 			t.Fatalf("unexpected tool registered: %q", d.Function.Name)
 		}
+		if strings.TrimSpace(d.Function.Description) == "" {
+			t.Fatalf("tool %q has empty description", d.Function.Name)
+		}
+		if !json.Valid(d.Function.Parameters) {
+			t.Fatalf("tool %q parameters is invalid JSON: %s", d.Function.Name, string(d.Function.Parameters))
+		}
 		delete(want, d.Function.Name)
 	}
 	if len(want) != 0 {

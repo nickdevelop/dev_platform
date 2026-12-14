@@ -135,9 +135,9 @@ func FormatSkillsForPrompt(skills []Skill) string {
 	}
 
 	var sb strings.Builder
-	sb.WriteString("The following skills provide specialized instructions for specific tasks.\n")
-	sb.WriteString("Use the read tool to load a skill's file when the task matches its description.\n")
-	sb.WriteString("Resolve relative paths against the skill's directory (parent of SKILL.md). Use absolute paths in tool calls.\n\n")
+	sb.WriteString("以下技能（Skills）为特定任务提供专项操作规范。\n")
+	sb.WriteString("当任务与某项技能的 description 匹配时，使用 read 工具加载对应的 SKILL.md 文件。\n")
+	sb.WriteString("技能内的相对路径以该技能所在目录（SKILL.md 的父目录）为基准解析；调用工具时统一使用绝对路径。\n\n")
 	sb.WriteString("<available_skills>\n")
 
 	for _, s := range visible {

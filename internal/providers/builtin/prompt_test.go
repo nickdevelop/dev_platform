@@ -19,6 +19,7 @@ func TestPromptAssemblerTiersAndSkills(t *testing.T) {
 	for _, p := range []string{
 		dataDir,
 		filepath.Join(userHome, ".agents"),
+		filepath.Join(userHome, ".agents", "skills", "user-skill"),
 		projectDir,
 		filepath.Join(projectDir, ".skills", "my-skill"),
 	} {
@@ -31,13 +32,23 @@ func TestPromptAssemblerTiersAndSkills(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dataDir, "AGENTS.md"), []byte("Platform level rule 1"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	// Write User AGENTS.md
+	// Write User AGENTS.md (should no longer be loaded)
 	if err := os.WriteFile(filepath.Join(userHome, ".agents", "AGENTS.md"), []byte("User level rule 2"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	// Write Project AGENTS.md with UTF-8 BOM
 	bomBytes := append([]byte("\xef\xbb\xbf"), []byte("Project level rule 3")...)
 	if err := os.WriteFile(filepath.Join(projectDir, "AGENTS.md"), bomBytes, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write User Skill
+	userSkillContent := `---
+name: user-skill
+description: A user-level test skill
+---
+# User skill instructions`
+	if err := os.WriteFile(filepath.Join(userHome, ".agents", "skills", "user-skill", "SKILL.md"), []byte(userSkillContent), 0644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -64,9 +75,19 @@ description: A helpful test skill
 
 	prompt := pa.assemble(context.Background(), projectDir)
 
-	// 1. Verify persona
-	if !strings.Contains(prompt, "你是 dev_platform 平台的内置智能编码 Agent") {
-		t.Errorf("missing persona in prompt")
+	// 1. Verify persona and key core prompt sections
+	for _, wantSection := range []string{
+		"你是 dev_platform 平台的内置智能编码 Agent",
+		"## 指令优先级（Instruction Precedence）",
+		"## 工作方式（Workflow）",
+		"## 安全护栏与工程底线（Safety & Engineering Guardrails）",
+		"事实诚实底线（Grounding & Honesty）",
+		"最小改动范围（Scoped Diff）",
+		"PlantUML",
+	} {
+		if !strings.Contains(prompt, wantSection) {
+			t.Errorf("missing core prompt section %q", wantSection)
+		}
 	}
 
 	// 2. Verify Platform prompt
@@ -74,22 +95,29 @@ description: A helpful test skill
 		t.Errorf("missing platform rule")
 	}
 
-	// 3. Verify User prompt
-	if !strings.Contains(prompt, "User level rule 2") {
-		t.Errorf("missing user rule")
+	// 3. Verify User AGENTS.md is NOT loaded
+	if strings.Contains(prompt, "User level rule 2") {
+		t.Errorf("user-level AGENTS.md should not be loaded")
 	}
 
-	// 4. Verify Project prompt (and BOM stripped)
+	// 4. Verify Project prompt (and BOM stripped) and tier ordering (Platform before Project)
 	if !strings.Contains(prompt, "Project level rule 3") {
 		t.Errorf("missing project rule")
 	}
 	if strings.Contains(prompt, "\xef\xbb\xbf") {
 		t.Errorf("BOM was not stripped from project rule")
 	}
+	platformIdx := strings.Index(prompt, "Platform level rule 1")
+	projectIdx := strings.Index(prompt, "Project level rule 3")
+	if platformIdx < 0 || projectIdx < 0 || platformIdx >= projectIdx {
+		t.Errorf("expected Platform AGENTS.md before Project AGENTS.md, got platformIdx=%d projectIdx=%d", platformIdx, projectIdx)
+	}
 
-	// 5. Verify skills XML
-	if !strings.Contains(prompt, "<available_skills>") || !strings.Contains(prompt, "<name>my-skill</name>") {
-		t.Errorf("missing skills XML in prompt:\n%s", prompt)
+	// 5. Verify skills XML (including ~/.agents/skills and project .skills)
+	if !strings.Contains(prompt, "<available_skills>") ||
+		!strings.Contains(prompt, "<name>my-skill</name>") ||
+		!strings.Contains(prompt, "<name>user-skill</name>") {
+		t.Errorf("missing expected skills XML in prompt:\n%s", prompt)
 	}
 
 	// 6. Verify static OS brief (no volatile timestamp in system prompt for prompt cache stability)
@@ -129,10 +157,7 @@ func TestPromptAssemblerPartialFiles(t *testing.T) {
 	if strings.Contains(prompt, "Platform AGENTS.md") {
 		t.Errorf("expected no platform prompt")
 	}
-	if strings.Contains(prompt, "User AGENTS.md") {
-		t.Errorf("expected no user prompt")
-	}
-	if !strings.Contains(prompt, "Only project rules") {
+	if !strings.Contains(prompt, "Project AGENTS.md") || !strings.Contains(prompt, "Only project rules") {
 		t.Errorf("expected project prompt to be included")
 	}
 }

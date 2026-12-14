@@ -3,6 +3,7 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -136,5 +137,43 @@ func writeSkill(t *testing.T, dir, name, description string) {
 	content := "---\nname: " + name + "\ndescription: " + description + "\n---\nbody"
 	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFormatSkillsForPrompt(t *testing.T) {
+	if got := FormatSkillsForPrompt(nil); got != "" {
+		t.Fatalf("expected empty string for empty skills, got %q", got)
+	}
+
+	got := FormatSkillsForPrompt([]Skill{
+		{
+			Name:        "plantuml",
+			Description: "用 PlantUML 出图 & 校验 <puml>",
+			FilePath:    "/tmp/skills/plantuml/SKILL.md",
+		},
+		{
+			Name:                   "hidden",
+			Description:            "hidden skill",
+			FilePath:               "/tmp/skills/hidden/SKILL.md",
+			DisableModelInvocation: true,
+		},
+	})
+
+	for _, want := range []string{
+		"以下技能（Skills）为特定任务提供专项操作规范。",
+		"当任务与某项技能的 description 匹配时，使用 read 工具加载对应的 SKILL.md 文件。",
+		"技能内的相对路径以该技能所在目录（SKILL.md 的父目录）为基准解析；调用工具时统一使用绝对路径。",
+		"<available_skills>",
+		"<name>plantuml</name>",
+		"<description>用 PlantUML 出图 &amp; 校验 &lt;puml&gt;</description>",
+		"<location>/tmp/skills/plantuml/SKILL.md</location>",
+		"</available_skills>",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected %q in formatted skills prompt:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "<name>hidden</name>") {
+		t.Errorf("disabled skill should not appear in formatted prompt")
 	}
 }
