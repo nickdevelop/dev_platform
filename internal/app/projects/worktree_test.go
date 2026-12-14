@@ -464,3 +464,86 @@ func TestCreateWorktreeWithCommitID(t *testing.T) {
 		t.Errorf("wt3 BaseBranch = %q, want %q", wt3.BaseBranch, firstShort)
 	}
 }
+
+func TestCreateWorktreeWithUnicodeBranchNames(t *testing.T) {
+	if !gitAvailable() {
+		t.Skip("git CLI unavailable")
+	}
+	svc, _, _, _ := newTestService(t)
+	repo := initGitRepo(t)
+	project, err := svc.Register(repo)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	ctx := context.Background()
+
+	first, err := svc.CreateWorktree(ctx, project.ID, CreateWorktreeInput{Branch: "测试分支"})
+	if err != nil {
+		t.Fatalf("CreateWorktree(测试分支): %v", err)
+	}
+	if first.Branch != "测试分支" {
+		t.Errorf("Branch = %q, want 测试分支", first.Branch)
+	}
+	if !directoryExists(first.Path) {
+		t.Errorf("worktree directory %q missing", first.Path)
+	}
+	if got := runGit(t, first.Path, "rev-parse", "--abbrev-ref", "HEAD"); got != "测试分支" {
+		t.Errorf("checked-out branch = %q, want 测试分支", got)
+	}
+
+	// A second Chinese branch must not collapse onto the first directory: the
+	// old slug rule mapped every CJK character to "-", which surfaced the second
+	// attempt as a misleading worktree_exists.
+	second, err := svc.CreateWorktree(ctx, project.ID, CreateWorktreeInput{Branch: "另一分支"})
+	if err != nil {
+		t.Fatalf("CreateWorktree(另一分支): %v", err)
+	}
+	if second.Path == first.Path {
+		t.Fatalf("both worktrees resolved to %q", second.Path)
+	}
+
+	// Basing a new worktree on a Unicode branch is equally legal.
+	fromUnicode, err := svc.CreateWorktree(ctx, project.ID, CreateWorktreeInput{
+		Branch:     "feature/from-unicode",
+		BaseBranch: "测试分支",
+	})
+	if err != nil {
+		t.Fatalf("CreateWorktree based on 测试分支: %v", err)
+	}
+	if fromUnicode.BaseBranch != "测试分支" {
+		t.Errorf("BaseBranch = %q, want 测试分支", fromUnicode.BaseBranch)
+	}
+
+	// ASCII branches keep their historical directory byte for byte, so existing
+	// worktrees are unaffected by the Unicode support.
+	if got := worktreeSlug("feature/login"); got != "feature-login" {
+		t.Errorf("worktreeSlug(feature/login) = %q, want feature-login", got)
+	}
+	if got := worktreeSlug("测试分支"); !strings.HasPrefix(got, "测试分支-") || len(got) != len("测试分支-")+6 {
+		t.Errorf("worktreeSlug(测试分支) = %q, want the readable stem plus a 6-char digest suffix", got)
+	}
+	if worktreeSlug("测试分支") == worktreeSlug("另一分支") {
+		t.Error("distinct Unicode branches collapsed to one directory")
+	}
+	// A slug that leaves the historical shape always carries the digest, so the
+	// directory stays a function of the exact branch name.
+	if got := worktreeSlug("feature/中文/sub"); !strings.HasPrefix(got, "feature-中文-sub-") {
+		t.Errorf("worktreeSlug(feature/中文/sub) = %q, want the readable stem with separators", got)
+	}
+	if len(worktreeSlug("测试"+strings.Repeat("分支", 80))) > 120 {
+		t.Errorf("worktreeSlug exceeded the 120-byte budget: %q", worktreeSlug("测试"+strings.Repeat("分支", 80)))
+	}
+	if got := worktreeSlug(strings.Repeat("分", 200)); len(got) > 120 || strings.HasSuffix(got, "-") {
+		t.Errorf("clipped slug = %q, want at most 120 bytes and no dangling separator", got)
+	}
+
+	// Leading `-` is refused up front so git never parses it as a flag.
+	if _, err := svc.CreateWorktree(ctx, project.ID, CreateWorktreeInput{Branch: "-oops"}); !errors.Is(err, ErrInvalidBranchName) {
+		t.Fatalf("CreateWorktree(-oops) = %v, want ErrInvalidBranchName", err)
+	}
+
+	// Names git rejects fail in git itself and clean up any target directory.
+	if _, err := svc.CreateWorktree(ctx, project.ID, CreateWorktreeInput{Branch: "bad branch"}); !errors.Is(err, ErrGitOperationFailed) {
+		t.Fatalf("CreateWorktree(bad branch) = %v, want ErrGitOperationFailed", err)
+	}
+}

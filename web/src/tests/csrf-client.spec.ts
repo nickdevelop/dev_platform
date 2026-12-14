@@ -268,6 +268,14 @@ describe('describeApiError', () => {
       '上传文件损坏或请求格式不正确。',
     )
   })
+
+  it('prefers server-provided detail message when present', () => {
+    expect(
+      describeApiError(
+        new ApiError(400, 'git_operation_failed', "fatal: 'bad branch' is not a valid branch name"),
+      ),
+    ).toBe("fatal: 'bad branch' is not a valid branch name")
+  })
 })
 
 // Kept last: vi.resetModules() gives a fresh module instance, so the binding

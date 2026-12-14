@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -155,6 +157,145 @@ func TestGitOpsLifecycle(t *testing.T) {
 	// 9. Path traversal attempt in stage
 	if err := svc.StageFiles(ctx, project.ID, []string{"../../etc/passwd"}); err != ErrPathEscaped {
 		t.Fatalf("StageFiles traversal: got %v, want ErrPathEscaped", err)
+	}
+}
+
+func TestValidateBranchName(t *testing.T) {
+	cases := []struct {
+		branch string
+		want   bool
+	}{
+		{"main", true},
+		{"feature/login", true},
+		{"feat-2024_01.ref", true},
+		{"release/1.2.3", true},
+		{"a/-b", true},
+		{"测试分支", true},
+		{"feature/中文分支", true},
+		{"日本語ブランチ", true},
+		{"🚀rocket", true},
+		{"Бранч", true},
+		// Only empty input and leading `-` (parsed as CLI flags by git) are refused up front;
+		// git itself decides ref validity and its error is passed through.
+		{"", false},
+		{"   ", false},
+		{"-oops", false},
+		{"--detach", false},
+	}
+	for _, tc := range cases {
+		if got := validateBranchName(tc.branch); got != tc.want {
+			t.Errorf("validateBranchName(%q) = %v, want %v", tc.branch, got, tc.want)
+		}
+	}
+}
+
+func TestCheckoutBranchAcceptsUnicodeBranchNames(t *testing.T) {
+	if !gitAvailable() {
+		t.Skip("git CLI unavailable")
+	}
+
+	repoDir := initRepo(t, "main")
+	svc, _, _, _ := newTestService(t)
+	ctx := context.Background()
+
+	project, err := svc.Register(repoDir)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	for _, branch := range []string{"测试分支", "feature/中文分支"} {
+		if err := svc.CheckoutBranch(ctx, project.ID, branch, true); err != nil {
+			t.Fatalf("CheckoutBranch create %q: %v", branch, err)
+		}
+		res, err := svc.ListBranches(ctx, project.ID)
+		if err != nil {
+			t.Fatalf("ListBranches: %v", err)
+		}
+		if res.Current != branch {
+			t.Fatalf("current = %q, want %q", res.Current, branch)
+		}
+		var found bool
+		for _, b := range res.Branches {
+			if b == branch {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("ListBranches = %v, want it to contain %q", res.Branches, branch)
+		}
+	}
+
+	// Switching back to an existing Unicode branch must work too.
+	if err := svc.CheckoutBranch(ctx, project.ID, "main", false); err != nil {
+		t.Fatalf("CheckoutBranch back to main: %v", err)
+	}
+	if err := svc.CheckoutBranch(ctx, project.ID, "测试分支", false); err != nil {
+		t.Fatalf("CheckoutBranch switch to existing Unicode branch: %v", err)
+	}
+
+	// The platform still refuses what git would read as an option.
+	if err := svc.CheckoutBranch(ctx, project.ID, "-oops", true); !errors.Is(err, ErrInvalidBranchName) {
+		t.Fatalf("CheckoutBranch(-oops) = %v, want ErrInvalidBranchName", err)
+	}
+
+	// Ref names rejected by git surface git's own error.
+	if err := svc.CheckoutBranch(ctx, project.ID, "bad branch", true); !errors.Is(err, ErrGitOperationFailed) {
+		t.Fatalf("CheckoutBranch(bad branch) = %v, want ErrGitOperationFailed", err)
+	}
+}
+
+func TestWorktreeAndBranchRoutesPassThroughGitError(t *testing.T) {
+	if !gitAvailable() {
+		t.Skip("git CLI unavailable")
+	}
+
+	repoDir := initRepo(t, "main")
+	svc, _, _, _ := newTestService(t)
+	project, err := svc.Register(repoDir)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	svc.RegisterRoutes(router)
+	pID := strconv.FormatUint(uint64(project.ID), 10)
+
+	for _, tc := range []struct {
+		name string
+		path string
+		body map[string]any
+	}{
+		{
+			name: "worktree",
+			path: "/projects/" + pID + "/worktrees",
+			body: map[string]any{"branch": "bad branch", "baseBranch": "main"},
+		},
+		{
+			name: "checkout",
+			path: "/projects/" + pID + "/git/branches",
+			body: map[string]any{"branch": "a..b", "create": true},
+		},
+	} {
+		raw, _ := json.Marshal(tc.body)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, tc.path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s code = %d, want 400: %s", tc.name, rec.Code, rec.Body.String())
+		}
+		var errBody struct {
+			Error   string `json:"error"`
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil {
+			t.Fatalf("%s unmarshal: %v", tc.name, err)
+		}
+		if errBody.Error != "git_operation_failed" || strings.TrimSpace(errBody.Message) == "" {
+			t.Fatalf("%s unexpected error body: %+v", tc.name, errBody)
+		}
 	}
 }
 

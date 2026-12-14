@@ -1611,6 +1611,12 @@ paths:
               properties:
                 branch:
                   type: string
+                  description: >-
+                    Existing branch to check out, or the name of the new branch
+                    when `create` is true. Accepts any branch name supported by
+                    git (including Unicode); only empty values and leading `-`
+                    (CLI option ambiguity) are rejected before calling git, and
+                    git's own rejections are passed through in `git_operation_failed.message`.
                 create:
                   type: boolean
       responses:
@@ -7190,10 +7196,15 @@ components:
       properties:
         branch:
           type: string
-          description: New branch to create and check out in the worktree.
+          description: >-
+            New branch to create and check out in the worktree. Accepts any
+            branch name supported by git (including Chinese, Japanese, emoji);
+            only empty values and a leading `-` (which git would read as a CLI
+            option) are rejected before invoking git, and git's own rejections
+            are passed through in `git_operation_failed.message`.
         baseBranch:
           type: string
-          description: Branch to start from; omitted means HEAD.
+          description: Branch to start from; omitted means HEAD. Same rules as branch.
         path:
           type: string
           description: >-
@@ -7325,6 +7336,9 @@ components:
       properties:
         error:
           type: string
+        message:
+          type: string
+          description: Optional human-readable error detail (e.g. git CLI error message).
       additionalProperties: false
     AgentInstance:
       type: object

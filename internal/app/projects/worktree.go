@@ -2,6 +2,8 @@ package projects
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -10,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"devplatform/internal/app/paths"
 	"devplatform/internal/core/platform"
@@ -61,7 +65,18 @@ type CreateWorktreeInput struct {
 	Path string `json:"path,omitempty"`
 }
 
+// worktreeSlugAscii is the branch shape whose directory name is derived exactly
+// as it always was, so enabling Unicode branches migrates no existing worktree.
+var worktreeSlugAscii = regexp.MustCompile(`^[a-zA-Z0-9._/-]+$`)
+
 var worktreeSlugUnsafe = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+
+// worktreeSlugKeep is the rune set a directory name may carry verbatim: letters
+// and digits of any script plus `.` `_` `-`. Everything else, `/` included,
+// becomes the separator.
+func worktreeSlugKeep(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '_' || r == '-'
+}
 
 // ListWorktrees returns the project's registered worktrees in creation order.
 // Availability is probed here rather than stored, so a directory removed
@@ -144,6 +159,8 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID uint, input Crea
 			}
 		}
 		if startPoint == "" {
+			// The base may itself be a Unicode branch already in the repository,
+			// so it is judged by the same rule as the new branch.
 			if baseBranchInput != "HEAD" && !validateBranchName(baseBranchInput) {
 				return Worktree{}, ErrInvalidBranchName
 			}
@@ -376,18 +393,85 @@ func (s *Service) resolveWorktreeTarget(project Project, branch, requested strin
 }
 
 // worktreeSlug turns a branch name into one safe directory name.
+//
+// A branch of letters, digits, `._-/` — the shapes in use since this function
+// existed — keeps the historical derivation byte for byte, so enabling Unicode
+// branches migrates no existing worktree. Anything else is preserved instead of
+// flattened: the old rule mapped every CJK character to `-`, which turned
+// 测试分支 and 另一分支 into the same directory and reported the second attempt as
+// a misleading worktree_exists.
+//
+// Preserving non-ASCII introduces its own collapse: two names can differ only in
+// characters that fold to the same separator, or only in case on a
+// case-insensitive filesystem. So every slug that leaves the historical shape
+// carries a short hash of the exact branch name, which makes the directory a
+// function of the branch and nothing else.
 func worktreeSlug(branch string) string {
-	slug := strings.Trim(worktreeSlugUnsafe.ReplaceAllString(branch, "-"), "-.")
-	if slug == "" {
-		return "worktree"
-	}
-	if len(slug) > 120 {
-		slug = strings.Trim(slug[:120], "-.")
+	if worktreeSlugAscii.MatchString(branch) {
+		slug := strings.Trim(worktreeSlugUnsafe.ReplaceAllString(branch, "-"), "-.")
 		if slug == "" {
 			return "worktree"
 		}
+		if len(slug) > worktreeSlugBudget {
+			slug = strings.Trim(slug[:worktreeSlugBudget], "-.")
+			if slug == "" {
+				return "worktree"
+			}
+		}
+		return slug
 	}
-	return slug
+
+	stem := strings.Map(func(r rune) rune {
+		if worktreeSlugKeep(r) {
+			return r
+		}
+		return '-'
+	}, branch)
+	return decorateSlug(stem, "-"+branchDigest(branch))
+}
+
+// worktreeSlugBudget bounds a derived directory name in bytes, matching the limit
+// the ASCII path has always enforced.
+const worktreeSlugBudget = 120
+
+// branchDigest is the short suffix that keeps two distinct branch names from
+// sharing a directory once the readable part has been folded or truncated.
+func branchDigest(branch string) string {
+	sum := sha256.Sum256([]byte(branch))
+	return hex.EncodeToString(sum[:])[:6]
+}
+
+// decorateSlug cleans a stem, fits it under the budget next to a mandatory
+// suffix, and joins the two.
+func decorateSlug(stem, suffix string) string {
+	stem = strings.Trim(stem, "-.")
+	if stem == "" {
+		stem = "worktree"
+	}
+	if max := worktreeSlugBudget - len(suffix); len(stem) > max {
+		stem = strings.Trim(clipToBytes(stem, max), "-.")
+		if stem == "" {
+			stem = "wt"
+		}
+	}
+	return stem + suffix
+}
+
+// clipToBytes returns the longest prefix of s that fits maxBytes without cutting
+// a UTF-8 sequence in half — a byte slice of a Chinese branch name would
+// otherwise write a directory name ending in a lone continuation byte.
+func clipToBytes(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 // directoryExists reports whether path exists and is a directory.

@@ -5,12 +5,14 @@
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
+  readonly detail?: string
 
-  constructor(status: number, code: string) {
-    super(`API ${status}: ${code}`)
+  constructor(status: number, code: string, detail?: string) {
+    super(detail ? `API ${status}: ${code} (${detail})` : `API ${status}: ${code}`)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    if (detail) this.detail = detail
   }
 }
 
@@ -207,12 +209,18 @@ async function exchange(
   return { status: response.status, payload }
 }
 
-function isErrorResponse(payload: unknown): payload is { error: string } {
+function isErrorResponse(payload: unknown): payload is { error: string; message?: string } {
   return (
     typeof payload === 'object' &&
     payload !== null &&
     typeof (payload as { error?: unknown }).error === 'string'
   )
+}
+
+function errorDetail(payload: unknown): string | undefined {
+  if (!isErrorResponse(payload)) return undefined
+  const message = (payload as { message?: unknown }).message
+  return typeof message === 'string' && message.trim() !== '' ? message.trim() : undefined
 }
 
 const csrfRejectionCode = 'invalid_csrf_token'
@@ -255,7 +263,7 @@ function unwrap<T>(result: ExchangeResult, options: SendOptions): T {
     : status === 401
       ? 'unauthorized'
       : 'unknown_error'
-  throw new ApiError(status, code)
+  throw new ApiError(status, code, errorDetail(payload))
 }
 
 async function send<T>(method: string, path: string, options: SendOptions = {}): Promise<T> {
@@ -350,7 +358,7 @@ export async function streamPost(
       // Ignore non-JSON body.
     }
     const code = isErrorResponse(payload) ? payload.error : 'unknown_error'
-    throw new ApiError(response.status, code)
+    throw new ApiError(response.status, code, errorDetail(payload))
   }
   return response
 }
@@ -424,10 +432,14 @@ const errorMessages: Record<string, string> = {
   unknown_error: '发生未知错误。',
 }
 
-// Maps an API failure to a user-facing message. Never exposes tokens or
-// internal details.
+// Maps an API failure to a user-facing message. Prefers an explicit server
+// detail message (e.g. git stderr for git_operation_failed) when provided,
+// otherwise maps the stable error code.
 export function describeApiError(error: unknown, fallback = '操作失败，请重试。'): string {
   if (error instanceof ApiError) {
+    if (error.detail) {
+      return error.detail
+    }
     return errorMessages[error.code] ?? fallback
   }
   return fallback

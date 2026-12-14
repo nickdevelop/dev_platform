@@ -146,7 +146,11 @@ func respondServiceError(c *gin.Context, err error) {
 	case errors.Is(err, ErrCommitNotFound):
 		respondError(c, http.StatusNotFound, "commit_not_found")
 	case errors.Is(err, ErrGitOperationFailed):
-		respondError(c, http.StatusBadRequest, "git_operation_failed")
+		if detail, ok := strings.CutPrefix(err.Error(), ErrGitOperationFailed.Error()+": "); ok && strings.TrimSpace(detail) != "" {
+			httpx.RespondErrorWithMessage(c, http.StatusBadRequest, "git_operation_failed", strings.TrimSpace(detail))
+		} else {
+			respondError(c, http.StatusBadRequest, "git_operation_failed")
+		}
 	case errors.Is(err, ErrRollbackFailed):
 		respondError(c, http.StatusInternalServerError, "inconsistent_state")
 	default:

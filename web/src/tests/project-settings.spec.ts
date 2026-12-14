@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import ProjectSettingsDialog from '../features/projects/ProjectSettingsDialog.vue'
 import { useProjectsStore } from '../stores/projects'
 import { installTestCSRF } from './csrf-fixture'
@@ -170,6 +170,64 @@ describe('ProjectSettingsDialog', () => {
     })
     const rows = wrapper.findAll('[data-test="worktree-row"]')
     expect(rows).toHaveLength(1)
+  })
+
+  it('surfaces git error detail when git rejects a branch name', async () => {
+    const errSpy = vi.spyOn(ElMessage, 'error').mockImplementation(() => ({}) as any)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = (init?.method || 'GET').toUpperCase()
+        if (url.endsWith('/api/projects/1/git-info')) {
+          return jsonResponse({ isGit: true, branch: 'main', dirty: false })
+        }
+        if (url.endsWith('/api/projects/1/git/branches')) {
+          return jsonResponse({ branches: ['main'], current: 'main' })
+        }
+        if (url.endsWith('/api/projects/1/git/commits?limit=20')) {
+          return jsonResponse({ commits: [] })
+        }
+        if (url.endsWith('/api/projects/1/worktrees') && method === 'GET') {
+          return jsonResponse({ worktrees: [] })
+        }
+        if (url.endsWith('/api/projects/1/worktrees') && method === 'POST') {
+          return jsonResponse(
+            {
+              error: 'git_operation_failed',
+              message: "fatal: 'bad branch' is not a valid branch name",
+            },
+            400,
+          )
+        }
+        return jsonResponse({}, 404)
+      }),
+    )
+
+    const wrapper = mountDialog()
+    await flushPromises()
+
+    await wrapper.find('#wt-branch-input').setValue('bad branch')
+    await wrapper.find('[data-test="worktree-create-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(errSpy).toHaveBeenCalledWith("fatal: 'bad branch' is not a valid branch name")
+  })
+
+  it('creates a worktree on a Chinese branch name', async () => {
+    const calls = stubApi()
+    const wrapper = mountDialog()
+    await flushPromises()
+
+    await wrapper.find('#wt-branch-input').setValue('测试分支')
+    await flushPromises()
+
+    await wrapper.find('[data-test="worktree-create-btn"]').trigger('click')
+    await flushPromises()
+
+    const create = calls.find((call) => call.url.endsWith('/api/projects/1/worktrees') && call.method === 'POST')
+    expect(create?.body).toMatchObject({ branch: '测试分支', baseBranch: 'main' })
+    expect(wrapper.findAll('[data-test="worktree-row"]')).toHaveLength(1)
   })
 
   it('removes a worktree after confirmation', async () => {

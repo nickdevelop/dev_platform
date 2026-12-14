@@ -8,25 +8,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
-var safeBranchRegex = regexp.MustCompile(`^[a-zA-Z0-9_\-\./]+$`)
-
-// validateBranchName checks if a branch name is well-formed and safe.
+// validateBranchName enforces only the CLI-safety invariant git cannot guard
+// on the command line: a non-empty name that does not start with `-` (which
+// `git checkout` / `git worktree add -b` would parse as command options).
+// Everything else — including any UTF-8 name and git's own ref rules — is
+// left to git itself, whose error message is passed through on rejection.
 func validateBranchName(branch string) bool {
 	clean := strings.TrimSpace(branch)
-	if clean == "" || len(clean) > 200 {
-		return false
-	}
-	if strings.HasPrefix(clean, "-") || strings.HasPrefix(clean, ".") || strings.HasSuffix(clean, ".") || strings.HasSuffix(clean, ".lock") {
-		return false
-	}
-	if strings.Contains(clean, "..") || strings.Contains(clean, "@{") || strings.Contains(clean, "//") {
-		return false
-	}
-	return safeBranchRegex.MatchString(clean)
+	return clean != "" && !strings.HasPrefix(clean, "-")
 }
 
 // validateProjectRelPath validates that relPath is within the project root.
