@@ -75,6 +75,10 @@
       background: var(--shell-bg);
     }
 
+    .shell-bar.is-hidden {
+      display: none;
+    }
+
     .tabs-scroll {
       display: flex;
       align-items: center;
@@ -278,7 +282,7 @@
   </style>
 </head>
 <body>
-  <header class="shell-bar" role="tablist" aria-label="服务连接标签栏">
+  <header id="shellBar" class="shell-bar is-hidden" role="tablist" aria-label="服务连接标签栏">
     <div id="tabsScroll" class="tabs-scroll">
       <div id="tabList" style="display: contents;"></div>
       <button
@@ -296,6 +300,7 @@
   </header>
 
   <script>
+    const shellBarEl = document.getElementById('shellBar');
     const tabListEl = document.getElementById('tabList');
     const tabsScrollEl = document.getElementById('tabsScroll');
     const addBtnEl = document.getElementById('addBtn');
@@ -329,6 +334,9 @@
 
       const connById = new Map((state.connections || []).map((c) => [c.id, c]));
       const openIds = state.openConnectionIds || [];
+      const hideShellBar = openIds.length <= 1;
+      shellBarEl.classList.toggle('is-hidden', hideShellBar);
+      if (hideShellBar) return;
 
       for (const id of openIds) {
         const conn = connById.get(id);

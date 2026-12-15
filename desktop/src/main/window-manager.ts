@@ -43,6 +43,7 @@ export class WindowManager {
   private webContentsToConnId = new Map<number, string>()
   private tray: Tray | null = null
   private isQuitting = false
+  private topBarVisible = true
 
   constructor(private callbacks: WindowManagerCallbacks) {}
 
@@ -202,18 +203,29 @@ export class WindowManager {
     return win
   }
 
+  public getTopBarHeight(): number {
+    return this.topBarVisible ? TOP_BAR_HEIGHT : 0
+  }
+
+  public setTopBarVisible(visible: boolean): void {
+    if (this.topBarVisible === visible) return
+    this.topBarVisible = visible
+    this.layoutActiveView()
+  }
+
   public layoutActiveView(): void {
     const win = this.getMainWindow()
     if (!win || !this.activeViewConnId) return
     const view = this.connectionViews.get(this.activeViewConnId)
     if (!view || view.webContents.isDestroyed()) return
 
+    const topBarHeight = this.getTopBarHeight()
     const [contentWidth, contentHeight] = win.getContentSize()
     view.setBounds({
       x: 0,
-      y: TOP_BAR_HEIGHT,
+      y: topBarHeight,
       width: Math.max(0, contentWidth),
-      height: Math.max(0, contentHeight - TOP_BAR_HEIGHT),
+      height: Math.max(0, contentHeight - topBarHeight),
     })
   }
 

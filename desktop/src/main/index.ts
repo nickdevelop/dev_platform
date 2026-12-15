@@ -111,8 +111,14 @@ function getShellState(): ShellState {
   }
 }
 
+function syncTopBarVisibility() {
+  if (!windowManager) return
+  windowManager.setTopBarVisible(connectionStore.getOpenIds().length > 1)
+}
+
 function broadcastStatus() {
   if (!windowManager) return
+  syncTopBarVisibility()
   for (const { webContents, connId } of windowManager.getAllWebContentsWithConnId()) {
     webContents.send('desktop:status-changed', getDesktopStatus(connId))
   }
@@ -531,6 +537,7 @@ async function init() {
     broadcastStatus()
   })
 
+  syncTopBarVisibility()
   registerIpcHandlers()
   windowManager.initTray()
   windowManager.registerGlobalShortcuts(shortcutStore.getShortcuts())

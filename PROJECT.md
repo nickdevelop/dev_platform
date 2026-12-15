@@ -221,7 +221,7 @@ web/src/
 | 模块文件 | 核心职责与架构说明 |
 |---|---|
 | **`desktop/src/main/index.ts`** | Electron 主进程入口。负责单实例锁校验（防止重复运行）、生命周期监控（`before-quit` 级联停机）、按需拉起连接（`ensureConnectionReady`）、维护运行态活动计数（`connectionActivities`）与统一 IPC 分发（含连接打开/关闭/快捷默认绑定、顶部 Shell 菜单、目录、快捷键及按来源连接路由独立终端窗口）。 |
-| **`desktop/src/main/window-manager.ts`** | 桌面端多视图池、多窗口、系统托盘与全局快捷键管理中心。主窗口加载 36px 顶部连接栏（`assets/shell.html`），下方通过 `Map<connId, WebContentsView>` 管理独立 `persist:conn_<id>` 视图池；终端窗口按连接隔离为 `Map<connId, TerminalWindowEntry>`；快捷助手窗口绑定 `shortcutConnectionId`（变更时自动销毁重建）；全局快捷键与托盘通过回调委托主进程按需静默拉起绑定连接。 |
+| **`desktop/src/main/window-manager.ts`** | 桌面端多视图池、多窗口、系统托盘与全局快捷键管理中心。主窗口加载顶部连接栏（`assets/shell.html`，仅多连接同时打开时显示 36px，单连接打开时隐藏为 0px），下方通过 `Map<connId, WebContentsView>` 管理独立 `persist:conn_<id>` 视图池；终端窗口按连接隔离为 `Map<connId, TerminalWindowEntry>`；快捷助手窗口绑定 `shortcutConnectionId`（变更时自动销毁重建）；全局快捷键与托盘通过回调委托主进程按需静默拉起绑定连接。 |
 | **`desktop/src/main/shortcut-store.ts`** | 桌面端全局快捷键配置持久化存储。管理本机 `shortcuts.json`（默认 `Alt+E` 快捷助手、`Alt+T` 终端），支持保存更新与重置默认。 |
 | **`desktop/src/main/icon.ts`** | 桌面端图标路径调度器。提供自适应环境感知（兼容未打包开发调试态、纯 Node.js 测试态及 asar 生产打包态），安全解析窗口与任务栏应用图标路径。 |
 | **`desktop/src/main/shortcuts.ts`** | 桌面端窗口快捷键调度器。通过 `WebContents`（统一适配 `BrowserWindow` 与 `WebContentsView`）的 `before-input-event` 在输入事件下发前置阶段精确捕获快捷键，稳定支持 `Ctrl+R` / `Cmd+R`（普通重载）、`Ctrl+Shift+R` / `Cmd+Shift+R`（忽略缓存强制重载）、`F5` 刷新及 `Ctrl+Shift+I` / `Cmd+Shift+I`（切换 Electron 开发人员工具）。 |
@@ -229,7 +229,7 @@ web/src/
 | **`desktop/src/main/proxy.ts`** | 多连接本地透明反代管理器（`ProxyManager` + `ConnectionProxy`）。按 `connId` 动态分配独立 `127.0.0.1:0` 回环端口，各连接拥有独立长连接追踪与停止生命周期，互不串扰；负责 `/api`、`/proxy`、`/mcp`（携带 Bearer Token 的统一网关请求）与静态资源透明转发（TLS 证书默认严格校验证书链，仅当连接配置显式开启 `allowInsecureTls` 时才允许自签名 HTTPS；客户端提前断开时同步销毁上游请求连接；`stop()` / `closeProxy()` 主动断开该连接活跃 SSE/Keep-Alive 连接避免优雅关闭阻塞）；支持编辑远程连接端点后通过 `restartProxy()` 切断旧长连接而不影响其他连接。 |
 | **`desktop/src/main/connection-store.ts`** | 多连接配置与安全凭据管理。持久化存储 `activeId`、`openIds`（已打开连接标签列表）、`shortcutConnectionId`（全局快捷键/托盘默认绑定连接）及连接列表（兼容旧版 `connections.json` 自动迁移），利用 Electron 原生 `safeStorage`（系统 Keychain / DPAPI）对敏感凭据进行操作系统级硬件加密存储。 |
 | **`desktop/src/preload/index.ts`** | 业务视图 Preload 安全上下文隔离网桥。向渲染进程暴露 `window.desktopAPI`，包含连接查询/打开/断开/保存/删除/快捷默认设置、连通性探测、原生目录对话框、运行态活动上报（`reportActivity`）、主进程跳转通知（`onNavigate`）、全局快捷键配置及独立窗口/终端 Tab 控制接口。 |
-| **`desktop/src/preload/shell.ts`** & **`desktop/assets/shell.html`** | 顶部 36px Host Shell 极简隔离网桥与界面。纯原生 HTML/CSS/JS 实现多连接标签状态展示（聚焦/后台运行/待加载灰态/运行中会话与待确认交互徽标/快捷默认标识），并通过原生 `Menu.buildFromTemplate` 弹出 `+` 菜单与标签右键菜单，彻底规避 `WebContentsView` 原生层级遮挡。 |
+| **`desktop/src/preload/shell.ts`** & **`desktop/assets/shell.html`** | 顶部 36px Host Shell 极简隔离网桥与界面（仅在同时打开多个连接时展示，单连接打开时自动隐藏）。纯原生 HTML/CSS/JS 实现多连接标签状态展示（聚焦/后台运行/待加载灰态/运行中会话与待确认交互徽标/快捷默认标识），并通过原生 `Menu.buildFromTemplate` 弹出 `+` 菜单与标签右键菜单，彻底规避 `WebContentsView` 原生层级遮挡。 |
 
 **发布打包与图标规范**：
 - **发布产物**：`./release.sh`（`make release`）一次产出两类产物并统一生成 `SHA256SUMS`：① Web 服务端包（Linux amd64/arm64、Windows amd64，内含二进制 + `web/dist` + 运维指南）；② 桌面安装包（`electron-builder`：Linux AppImage/tar.gz、Windows zip），包内以 extraResources 内嵌同架构 Go sidecar（`resources/bin/platform*`）与 `web/dist`，安装后即可本地自带后端运行。桌面应用版本默认为 `desktop/package.json` 的 `version`；发布标签为语义化版本（如 `./release.sh v0.2.0`）时自动对该版本。`web/dist` 只构建一次、两类产物共用；`--skip-desktop` / `--skip-server` 可只构建其中一类。

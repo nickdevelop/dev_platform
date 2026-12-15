@@ -300,4 +300,33 @@ describe('WindowManager multi-connection pool', () => {
 
     wm.cleanup()
   })
+
+  it('dynamically toggles top bar height between 0 and 36px and relayouts active view', async () => {
+    const wm = new WindowManager({
+      onQuitRequested: () => {},
+      onOpenShortcutQuickAssistant: () => {},
+      onOpenShortcutTerminal: () => {},
+    })
+
+    wm.setTopBarVisible(false)
+    assert.strictEqual(wm.getTopBarHeight(), 0)
+
+    const viewLocal = (await wm.activateConnectionView('local', 30001)) as unknown as FakeWebContentsView
+    assert.deepStrictEqual(viewLocal.bounds, { x: 0, y: 0, width: 1280, height: 800 })
+
+    wm.setTopBarVisible(true)
+    assert.strictEqual(wm.getTopBarHeight(), TOP_BAR_HEIGHT)
+    assert.deepStrictEqual(viewLocal.bounds, { x: 0, y: TOP_BAR_HEIGHT, width: 1280, height: 800 - TOP_BAR_HEIGHT })
+
+    wm.setTopBarVisible(false)
+    assert.strictEqual(wm.getTopBarHeight(), 0)
+    assert.deepStrictEqual(viewLocal.bounds, { x: 0, y: 0, width: 1280, height: 800 })
+
+    const shellHtmlPath = path.resolve(__dirname, '../../assets/shell.html')
+    const html = fs.readFileSync(shellHtmlPath, 'utf-8')
+    assert.ok(html.includes('is-hidden'))
+    assert.ok(html.includes('openIds.length <= 1'))
+
+    wm.cleanup()
+  })
 })
