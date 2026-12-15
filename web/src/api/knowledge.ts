@@ -98,54 +98,54 @@ export interface MoveKnowledgeNodeResult {
 }
 
 export function getKnowledgeWorkspace(): Promise<KnowledgeWorkspaceInfo> {
-  return get<KnowledgeWorkspaceInfo>('/api/knowledge/workspace')
+  return get<KnowledgeWorkspaceInfo>('/knowledge/workspace')
 }
 
 export function listKnowledgeBases(): Promise<{ bases: KnowledgeBase[] }> {
-  return get<{ bases: KnowledgeBase[] }>('/api/knowledge/bases')
+  return get<{ bases: KnowledgeBase[] }>('/knowledge/bases')
 }
 
 export function createKnowledgeBase(body: CreateKnowledgeBaseBody): Promise<KnowledgeBase> {
-  return mutate<KnowledgeBase>('POST', '/api/knowledge/bases', body)
+  return mutate<KnowledgeBase>('POST', '/knowledge/bases', body)
 }
 
 export function updateKnowledgeBase(slug: string, body: UpdateKnowledgeBaseBody): Promise<KnowledgeBase> {
-  return mutate<KnowledgeBase>('PUT', `/api/knowledge/bases/${encodeURIComponent(slug)}`, body)
+  return mutate<KnowledgeBase>('PUT', `/knowledge/bases/${encodeURIComponent(slug)}`, body)
 }
 
 export function deleteKnowledgeBase(slug: string): Promise<{ deleted: boolean }> {
-  return mutate<{ deleted: boolean }>('DELETE', `/api/knowledge/bases/${encodeURIComponent(slug)}`)
+  return mutate<{ deleted: boolean }>('DELETE', `/knowledge/bases/${encodeURIComponent(slug)}`)
 }
 
 export function getKnowledgeTree(slug: string): Promise<KnowledgeTreeResponse> {
-  return get<KnowledgeTreeResponse>(`/api/knowledge/bases/${encodeURIComponent(slug)}/tree`)
+  return get<KnowledgeTreeResponse>(`/knowledge/bases/${encodeURIComponent(slug)}/tree`)
 }
 
 export function readKnowledgeDoc(slug: string, path: string): Promise<KnowledgeDocDetail> {
   return get<KnowledgeDocDetail>(
-    `/api/knowledge/bases/${encodeURIComponent(slug)}/doc?path=${encodeURIComponent(path)}`,
+    `/knowledge/bases/${encodeURIComponent(slug)}/doc?path=${encodeURIComponent(path)}`,
   )
 }
 
 export function saveKnowledgeDoc(slug: string, body: SaveKnowledgeDocBody): Promise<KnowledgeDocDetail> {
-  return mutate<KnowledgeDocDetail>('PUT', `/api/knowledge/bases/${encodeURIComponent(slug)}/doc`, body)
+  return mutate<KnowledgeDocDetail>('PUT', `/knowledge/bases/${encodeURIComponent(slug)}/doc`, body)
 }
 
 export function createKnowledgeDir(slug: string, path: string): Promise<KnowledgeTreeNode> {
-  return mutate<KnowledgeTreeNode>('POST', `/api/knowledge/bases/${encodeURIComponent(slug)}/dirs`, { path })
+  return mutate<KnowledgeTreeNode>('POST', `/knowledge/bases/${encodeURIComponent(slug)}/dirs`, { path })
 }
 
 export function renameKnowledgeNode(body: RenameKnowledgeNodeBody): Promise<RenameKnowledgeNodeResult> {
-  return mutate<RenameKnowledgeNodeResult>('POST', '/api/knowledge/nodes/rename', body)
+  return mutate<RenameKnowledgeNodeResult>('POST', '/knowledge/nodes/rename', body)
 }
 
 export function moveKnowledgeNode(body: MoveKnowledgeNodeBody): Promise<MoveKnowledgeNodeResult> {
-  return mutate<MoveKnowledgeNodeResult>('POST', '/api/knowledge/nodes/move', body)
+  return mutate<MoveKnowledgeNodeResult>('POST', '/knowledge/nodes/move', body)
 }
 
 export function deleteKnowledgeNode(slug: string, path: string): Promise<{ deleted: boolean }> {
   return mutate<{ deleted: boolean }>(
     'DELETE',
-    `/api/knowledge/bases/${encodeURIComponent(slug)}/nodes?path=${encodeURIComponent(path)}`,
+    `/knowledge/bases/${encodeURIComponent(slug)}/nodes?path=${encodeURIComponent(path)}`,
   )
 }
