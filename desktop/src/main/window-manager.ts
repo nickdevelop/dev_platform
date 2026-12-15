@@ -1,41 +1,106 @@
-import { app, BrowserWindow, globalShortcut, Menu, nativeImage, Tray } from 'electron'
+import {
+  BrowserWindow,
+  globalShortcut,
+  Menu,
+  nativeImage,
+  Tray,
+  WebContents,
+  WebContentsView,
+} from 'electron'
 import * as path from 'node:path'
 import { getAppIconPath } from './icon'
-import { registerWindowShortcuts } from './shortcuts'
+import { registerWebContentsShortcuts } from './shortcuts'
 import { OpenTerminalTabPayload, SaveShortcutsResult, ShortcutConfig } from '../shared/types'
+
+export const TOP_BAR_HEIGHT = 36
+
+export function getPartitionForConnection(connId: string): string {
+  return `persist:conn_${connId}`
+}
+
+interface TerminalWindowEntry {
+  connId: string
+  win: BrowserWindow
+  loaded: boolean
+  forceClosing: boolean
+  pendingPayloads: OpenTerminalTabPayload[]
+}
+
+export interface WindowManagerCallbacks {
+  onQuitRequested: () => void
+  onOpenShortcutQuickAssistant: () => Promise<void> | void
+  onOpenShortcutTerminal: () => Promise<void> | void
+  onBeforeShowMainWindow?: () => Promise<void> | void
+}
 
 export class WindowManager {
   private mainWindow: BrowserWindow | null = null
+  private connectionViews = new Map<string, WebContentsView>()
+  private activeViewConnId: string | null = null
   private quickAssistantWindow: BrowserWindow | null = null
-  private terminalWindow: BrowserWindow | null = null
+  private quickAssistantConnId: string | null = null
+  private terminalWindows = new Map<string, TerminalWindowEntry>()
+  private webContentsToConnId = new Map<number, string>()
   private tray: Tray | null = null
-  private proxyPort = 0
   private isQuitting = false
-  private forceClosingTerminal = false
-  private terminalLoaded = false
-  private pendingTerminalPayloads: OpenTerminalTabPayload[] = []
-  private onQuitRequested: () => void
 
-  constructor(onQuitRequested: () => void) {
-    this.onQuitRequested = onQuitRequested
-  }
-
-  public setProxyPort(port: number): void {
-    this.proxyPort = port
-  }
+  constructor(private callbacks: WindowManagerCallbacks) {}
 
   public getMainWindow(): BrowserWindow | null {
     return this.mainWindow && !this.mainWindow.isDestroyed() ? this.mainWindow : null
   }
 
-  public getAllWindows(): BrowserWindow[] {
-    return [this.mainWindow, this.quickAssistantWindow, this.terminalWindow].filter(
-      (w): w is BrowserWindow => Boolean(w && !w.isDestroyed()),
-    )
-  }
-
   public setQuitting(quitting: boolean): void {
     this.isQuitting = quitting
+  }
+
+  public getConnectionIdBySender(senderId: number): string | null {
+    return this.webContentsToConnId.get(senderId) ?? null
+  }
+
+  public isConnectionViewLoaded(connId: string): boolean {
+    const view = this.connectionViews.get(connId)
+    return Boolean(view && !view.webContents.isDestroyed())
+  }
+
+  public getLoadedConnectionIds(): string[] {
+    const ids: string[] = []
+    for (const [id, view] of this.connectionViews.entries()) {
+      if (!view.webContents.isDestroyed()) {
+        ids.push(id)
+      }
+    }
+    return ids
+  }
+
+  public hasQuickAssistantWindow(): boolean {
+    return Boolean(this.quickAssistantWindow && !this.quickAssistantWindow.isDestroyed())
+  }
+
+  public getQuickAssistantConnId(): string | null {
+    return this.hasQuickAssistantWindow() ? this.quickAssistantConnId : null
+  }
+
+  public getAllWebContentsWithConnId(): Array<{ webContents: WebContents; connId: string }> {
+    const result: Array<{ webContents: WebContents; connId: string }> = []
+
+    for (const [connId, view] of this.connectionViews.entries()) {
+      if (!view.webContents.isDestroyed()) {
+        result.push({ webContents: view.webContents, connId })
+      }
+    }
+
+    if (this.quickAssistantWindow && !this.quickAssistantWindow.isDestroyed() && this.quickAssistantConnId) {
+      result.push({ webContents: this.quickAssistantWindow.webContents, connId: this.quickAssistantConnId })
+    }
+
+    for (const [connId, entry] of this.terminalWindows.entries()) {
+      if (!entry.win.isDestroyed()) {
+        result.push({ webContents: entry.win.webContents, connId })
+      }
+    }
+
+    return result
   }
 
   public initTray(): void {
@@ -55,13 +120,13 @@ export class WindowManager {
       {
         label: '快捷助手',
         click: () => {
-          void this.toggleQuickAssistantWindow()
+          void this.callbacks.onOpenShortcutQuickAssistant()
         },
       },
       {
         label: '打开终端',
         click: () => {
-          void this.openTerminalWindow()
+          void this.callbacks.onOpenShortcutTerminal()
         },
       },
       { type: 'separator' },
@@ -69,7 +134,7 @@ export class WindowManager {
         label: '退出应用',
         click: () => {
           this.isQuitting = true
-          this.onQuitRequested()
+          this.callbacks.onQuitRequested()
         },
       },
     ])
@@ -95,7 +160,7 @@ export class WindowManager {
       ...(iconPath ? { icon: iconPath } : {}),
       autoHideMenuBar: true,
       webPreferences: {
-        preload: path.join(__dirname, '../preload/index.js'),
+        preload: path.join(__dirname, '../preload/shell.js'),
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: false,
@@ -103,7 +168,14 @@ export class WindowManager {
     })
 
     win.removeMenu()
-    registerWindowShortcuts(win)
+    registerWebContentsShortcuts(win.webContents)
+
+    const relayout = () => this.layoutActiveView()
+    win.on('resize', relayout)
+    win.on('maximize', relayout)
+    win.on('unmaximize', relayout)
+    win.on('enter-full-screen', relayout)
+    win.on('leave-full-screen', relayout)
 
     win.on('close', (e) => {
       if (!this.isQuitting) {
@@ -113,23 +185,168 @@ export class WindowManager {
     })
 
     win.on('closed', () => {
+      for (const view of this.connectionViews.values()) {
+        if (!view.webContents.isDestroyed()) {
+          this.webContentsToConnId.delete(view.webContents.id)
+          view.webContents.close()
+        }
+      }
+      this.connectionViews.clear()
+      this.activeViewConnId = null
       this.mainWindow = null
     })
 
     this.mainWindow = win
-    await win.loadURL(`http://127.0.0.1:${this.proxyPort}`)
+    const shellPath = path.join(__dirname, '../../assets/shell.html')
+    await win.loadFile(shellPath)
     return win
+  }
+
+  public layoutActiveView(): void {
+    const win = this.getMainWindow()
+    if (!win || !this.activeViewConnId) return
+    const view = this.connectionViews.get(this.activeViewConnId)
+    if (!view || view.webContents.isDestroyed()) return
+
+    const [contentWidth, contentHeight] = win.getContentSize()
+    view.setBounds({
+      x: 0,
+      y: TOP_BAR_HEIGHT,
+      width: Math.max(0, contentWidth),
+      height: Math.max(0, contentHeight - TOP_BAR_HEIGHT),
+    })
+  }
+
+  public async activateConnectionView(connId: string, proxyPort: number): Promise<WebContentsView> {
+    const win = await this.createMainWindow()
+
+    for (const [id, existingView] of this.connectionViews.entries()) {
+      if (id !== connId && !existingView.webContents.isDestroyed()) {
+        existingView.setVisible(false)
+      }
+    }
+
+    const existing = this.connectionViews.get(connId)
+    if (existing && !existing.webContents.isDestroyed()) {
+      this.activeViewConnId = connId
+      existing.setVisible(true)
+      this.layoutActiveView()
+      if (win.isFocused()) {
+        existing.webContents.focus()
+      }
+      return existing
+    }
+
+    const view = new WebContentsView({
+      webPreferences: {
+        preload: path.join(__dirname, '../preload/index.js'),
+        partition: getPartitionForConnection(connId),
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: false,
+        backgroundThrottling: false,
+      },
+    })
+
+    registerWebContentsShortcuts(view.webContents)
+
+    const wcId = view.webContents.id
+    this.webContentsToConnId.set(wcId, connId)
+    view.webContents.once('destroyed', () => {
+      this.webContentsToConnId.delete(wcId)
+      if (this.connectionViews.get(connId) === view) {
+        this.connectionViews.delete(connId)
+      }
+      if (this.activeViewConnId === connId) {
+        this.activeViewConnId = null
+      }
+    })
+
+    this.connectionViews.set(connId, view)
+    this.activeViewConnId = connId
+
+    win.contentView.addChildView(view)
+    view.setVisible(true)
+    this.layoutActiveView()
+
+    await view.webContents.loadURL(`http://127.0.0.1:${proxyPort}`)
+    if (this.activeViewConnId !== connId && !view.webContents.isDestroyed()) {
+      view.setVisible(false)
+    } else if (win.isFocused() && !view.webContents.isDestroyed()) {
+      view.webContents.focus()
+    }
+
+    return view
+  }
+
+  public closeConnectionView(connId: string): void {
+    const view = this.connectionViews.get(connId)
+    if (!view) return
+
+    this.connectionViews.delete(connId)
+    if (this.activeViewConnId === connId) {
+      this.activeViewConnId = null
+    }
+
+    const win = this.getMainWindow()
+    if (win) {
+      try {
+        win.contentView.removeChildView(view)
+      } catch {}
+    }
+
+    if (!view.webContents.isDestroyed()) {
+      this.webContentsToConnId.delete(view.webContents.id)
+      view.webContents.close()
+    }
+  }
+
+  public reloadConnectionView(connId: string): void {
+    const view = this.connectionViews.get(connId)
+    if (view && !view.webContents.isDestroyed()) {
+      view.webContents.reload()
+    }
+  }
+
+  public async navigateActiveViewToConnections(): Promise<{ navigated: boolean; reason?: 'no_view' | 'login' }> {
+    const win = this.getMainWindow()
+    if (!win || !this.activeViewConnId) {
+      return { navigated: false, reason: 'no_view' }
+    }
+    const view = this.connectionViews.get(this.activeViewConnId)
+    if (!view || view.webContents.isDestroyed()) {
+      return { navigated: false, reason: 'no_view' }
+    }
+
+    const currentUrl = view.webContents.getURL() || ''
+    try {
+      const parsed = new URL(currentUrl)
+      if (parsed.pathname === '/login') {
+        return { navigated: false, reason: 'login' }
+      }
+    } catch {
+      // Ignore URL parse error and try IPC navigation
+    }
+
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    view.webContents.focus()
+    view.webContents.send('desktop:navigate', '/settings/connections')
+    return { navigated: true }
   }
 
   public async showMainWindow(): Promise<void> {
     const win = this.getMainWindow()
     if (!win) {
       await this.createMainWindow()
+      await this.callbacks.onBeforeShowMainWindow?.()
       return
     }
     if (win.isMinimized()) win.restore()
     win.show()
     win.focus()
+    this.layoutActiveView()
   }
 
   /**
@@ -139,7 +356,11 @@ export class WindowManager {
    * - Visible & focused: hide (keep state, do not destroy)
    * Closing via window 'X' destroys the window completely.
    */
-  public async toggleQuickAssistantWindow(): Promise<void> {
+  public async toggleQuickAssistantWindow(connId: string, connName: string, proxyPort: number): Promise<void> {
+    if (this.hasQuickAssistantWindow() && this.quickAssistantConnId !== connId) {
+      this.resetQuickAssistantWindow()
+    }
+
     const win = this.quickAssistantWindow && !this.quickAssistantWindow.isDestroyed()
       ? this.quickAssistantWindow
       : null
@@ -161,11 +382,12 @@ export class WindowManager {
       height: 640,
       minWidth: 380,
       minHeight: 480,
-      title: '快捷助手',
+      title: `快捷助手 · ${connName}`,
       ...(iconPath ? { icon: iconPath } : {}),
       autoHideMenuBar: true,
       webPreferences: {
         preload: path.join(__dirname, '../preload/index.js'),
+        partition: getPartitionForConnection(connId),
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: false,
@@ -173,28 +395,51 @@ export class WindowManager {
     })
 
     newWin.removeMenu()
-    registerWindowShortcuts(newWin)
+    registerWebContentsShortcuts(newWin.webContents)
+
+    const wcId = newWin.webContents.id
+    this.webContentsToConnId.set(wcId, connId)
 
     newWin.on('closed', () => {
-      this.quickAssistantWindow = null
+      this.webContentsToConnId.delete(wcId)
+      if (this.quickAssistantWindow === newWin) {
+        this.quickAssistantWindow = null
+        this.quickAssistantConnId = null
+      }
     })
 
     this.quickAssistantWindow = newWin
-    await newWin.loadURL(`http://127.0.0.1:${this.proxyPort}/standalone/assistant`)
+    this.quickAssistantConnId = connId
+    await newWin.loadURL(`http://127.0.0.1:${proxyPort}/standalone/assistant`)
+  }
+
+  public resetQuickAssistantWindow(): void {
+    const win = this.quickAssistantWindow && !this.quickAssistantWindow.isDestroyed()
+      ? this.quickAssistantWindow
+      : null
+    this.quickAssistantWindow = null
+    this.quickAssistantConnId = null
+    if (win) {
+      this.webContentsToConnId.delete(win.webContents.id)
+      win.destroy()
+    }
   }
 
   /**
-   * Terminal window behavior:
+   * Per-connection terminal window behavior:
    * - Pop-up / bring to front only, never hide on shortcut.
    * - If already visible & focused and no payload is passed, do nothing.
-   * - If payload is passed, append a new tab to the terminal window.
+   * - If payload is passed, append a new tab to that connection's terminal window.
    */
-  public async openTerminalWindow(payload?: OpenTerminalTabPayload): Promise<void> {
-    const win = this.terminalWindow && !this.terminalWindow.isDestroyed()
-      ? this.terminalWindow
-      : null
-
-    if (win) {
+  public async openTerminalWindow(
+    connId: string,
+    connName: string,
+    proxyPort: number,
+    payload?: OpenTerminalTabPayload,
+  ): Promise<void> {
+    const existing = this.terminalWindows.get(connId)
+    if (existing && !existing.win.isDestroyed()) {
+      const win = existing.win
       if (!payload && win.isVisible() && win.isFocused()) {
         return
       }
@@ -203,33 +448,28 @@ export class WindowManager {
       win.focus()
 
       if (payload) {
-        if (this.terminalLoaded) {
+        if (existing.loaded) {
           win.webContents.send('desktop:terminal-tab-append', payload)
         } else {
-          this.pendingTerminalPayloads.push(payload)
+          existing.pendingPayloads.push(payload)
         }
       }
       return
     }
 
     const iconPath = getAppIconPath()
-    this.terminalLoaded = false
-    this.forceClosingTerminal = false
-    if (payload) {
-      this.pendingTerminalPayloads.push(payload)
-    }
-
     const newWin = new BrowserWindow({
       width: 960,
       height: 600,
       minWidth: 640,
       minHeight: 400,
       maximizable: true,
-      title: '终端',
+      title: `终端 · ${connName}`,
       ...(iconPath ? { icon: iconPath } : {}),
       autoHideMenuBar: true,
       webPreferences: {
         preload: path.join(__dirname, '../preload/index.js'),
+        partition: getPartitionForConnection(connId),
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: false,
@@ -237,12 +477,24 @@ export class WindowManager {
     })
 
     newWin.removeMenu()
-    registerWindowShortcuts(newWin)
+    registerWebContentsShortcuts(newWin.webContents)
+
+    const wcId = newWin.webContents.id
+    this.webContentsToConnId.set(wcId, connId)
+
+    const entry: TerminalWindowEntry = {
+      connId,
+      win: newWin,
+      loaded: false,
+      forceClosing: false,
+      pendingPayloads: payload ? [payload] : [],
+    }
+    this.terminalWindows.set(connId, entry)
 
     newWin.webContents.on('did-finish-load', () => {
-      this.terminalLoaded = true
-      while (this.pendingTerminalPayloads.length > 0) {
-        const nextPayload = this.pendingTerminalPayloads.shift()
+      entry.loaded = true
+      while (entry.pendingPayloads.length > 0) {
+        const nextPayload = entry.pendingPayloads.shift()
         if (nextPayload && !newWin.isDestroyed()) {
           newWin.webContents.send('desktop:terminal-tab-append', nextPayload)
         }
@@ -250,7 +502,7 @@ export class WindowManager {
     })
 
     newWin.on('close', (e) => {
-      if (this.isQuitting || this.forceClosingTerminal || !this.terminalLoaded) {
+      if (this.isQuitting || entry.forceClosing || !entry.loaded) {
         return
       }
       e.preventDefault()
@@ -258,25 +510,35 @@ export class WindowManager {
     })
 
     newWin.on('closed', () => {
-      this.terminalWindow = null
-      this.terminalLoaded = false
-      this.forceClosingTerminal = false
-      this.pendingTerminalPayloads = []
+      this.webContentsToConnId.delete(wcId)
+      if (this.terminalWindows.get(connId) === entry) {
+        this.terminalWindows.delete(connId)
+      }
     })
 
-    this.terminalWindow = newWin
-    await newWin.loadURL(`http://127.0.0.1:${this.proxyPort}/standalone/terminal`)
+    await newWin.loadURL(`http://127.0.0.1:${proxyPort}/standalone/terminal`)
   }
 
-  public respondTerminalClose(allowClose: boolean): void {
-    const win = this.terminalWindow && !this.terminalWindow.isDestroyed()
-      ? this.terminalWindow
-      : null
-    if (!win) return
+  public respondTerminalClose(senderId: number, allowClose: boolean): void {
+    for (const entry of this.terminalWindows.values()) {
+      if (!entry.win.isDestroyed() && entry.win.webContents.id === senderId) {
+        if (allowClose) {
+          entry.forceClosing = true
+          entry.win.close()
+        }
+        return
+      }
+    }
+  }
 
-    if (allowClose) {
-      this.forceClosingTerminal = true
-      win.close()
+  public closeTerminalWindow(connId: string): void {
+    const entry = this.terminalWindows.get(connId)
+    if (!entry) return
+    this.terminalWindows.delete(connId)
+    if (!entry.win.isDestroyed()) {
+      this.webContentsToConnId.delete(entry.win.webContents.id)
+      entry.forceClosing = true
+      entry.win.close()
     }
   }
 
@@ -290,7 +552,7 @@ export class WindowManager {
     if (qaKey) {
       try {
         const ok = globalShortcut.register(qaKey, () => {
-          void this.toggleQuickAssistantWindow()
+          void this.callbacks.onOpenShortcutQuickAssistant()
         })
         if (!ok) {
           errors.quickAssistant = `快捷键 ${qaKey} 注册失败，可能已被其他程序占用`
@@ -306,7 +568,7 @@ export class WindowManager {
       } else {
         try {
           const ok = globalShortcut.register(termKey, () => {
-            void this.openTerminalWindow()
+            void this.callbacks.onOpenShortcutTerminal()
           })
           if (!ok) {
             errors.terminal = `快捷键 ${termKey} 注册失败，可能已被其他程序占用`
@@ -335,11 +597,32 @@ export class WindowManager {
       this.tray = null
     }
 
-    for (const win of this.getAllWindows()) {
-      win.destroy()
+    for (const view of this.connectionViews.values()) {
+      if (!view.webContents.isDestroyed()) {
+        this.webContentsToConnId.delete(view.webContents.id)
+        view.webContents.close()
+      }
+    }
+    this.connectionViews.clear()
+    this.activeViewConnId = null
+
+    if (this.quickAssistantWindow && !this.quickAssistantWindow.isDestroyed()) {
+      this.quickAssistantWindow.destroy()
+    }
+    this.quickAssistantWindow = null
+    this.quickAssistantConnId = null
+
+    for (const entry of this.terminalWindows.values()) {
+      if (!entry.win.isDestroyed()) {
+        entry.win.destroy()
+      }
+    }
+    this.terminalWindows.clear()
+
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      this.mainWindow.destroy()
     }
     this.mainWindow = null
-    this.quickAssistantWindow = null
-    this.terminalWindow = null
+    this.webContentsToConnId.clear()
   }
 }

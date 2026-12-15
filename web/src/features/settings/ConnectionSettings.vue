@@ -1,21 +1,7 @@
 <script setup lang="ts">
 // Connection settings: manage the local built-in backend and remote server
-// connections, and switch which one the client talks to.
-//
-// Element Plus owns the surface: the connection roster is an `el-table`, the
-// create / edit form moved into an `EntityFormDialog` (it used to swap the whole
-// panel out for an inline form, which threw away the roster you were reading),
-// and the switch-in-flight wait is `v-loading` over the roster instead of a
-// spinner panel that replaced it. Failures go through `ElMessage` once; the
-// web-mode notice stays an inline `el-alert` because it is an explanation, not a
-// failure.
-//
-// The switch sequence itself is untouched and load-bearing: reset the
-// multiplexed bus id (the old backend owns the persisted one), drop in-memory
-// tabs, reset the auth session, then re-enter home so the new environment
-// re-reads its own state.
+// connections for concurrent multi-connection desktop sessions.
 import { computed, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Connection, Edit, Link, Monitor, Plus, Delete } from '@element-plus/icons-vue'
 import {
@@ -23,38 +9,57 @@ import {
   type ServerConnection,
   type TestConnectionResult,
 } from '../../shared/desktop'
-import { useAuthStore } from '../../stores/auth'
-import { useOpenTabsStore } from '../../stores/openTabs'
-import { unifiedEventBus } from '../../shared/events/UnifiedEventBusClient'
 import EntityFormDialog from '../../shared/components/EntityFormDialog.vue'
 import ListEmptyState from '../../shared/components/ListEmptyState.vue'
-
-const router = useRouter()
-const authStore = useAuthStore()
-const openTabsStore = useOpenTabsStore()
 
 const {
   isDesktop,
   status,
   connections,
-  activeConnection,
-  switchTarget,
+  openConnectionIds,
+  shortcutConnectionId,
+  runtimes,
+  openTarget,
+  closeTarget,
+  setShortcutTarget,
   save,
   remove,
   test,
-  refresh,
 } = useDesktopConnection()
 
-const isSwitching = ref(false)
+const isOperating = ref(false)
 
 // ---------------------------------------------------------------- roster ----
-const localAddress = computed(() => `本地内置单机服务 (127.0.0.1:${status.value?.localService.port || '动态'})`)
+const localAddress = computed(() =>
+  status.value?.localService.running && status.value.localService.port
+    ? `本地内置单机服务 (127.0.0.1:${status.value.localService.port})`
+    : '本地内置单机服务 (按需启动 / 动态端口)',
+)
 
-/** The badge a row carries: the active backend outranks "the local service
-    happens to be running"; a remote row with no badge is simply idle. */
-function stateTag(conn: ServerConnection): { type: 'primary' | 'success'; text: string } | null {
-  if (conn.id === activeConnection.value?.id) return { type: 'primary', text: '当前激活' }
-  if (conn.type === 'local' && status.value?.localService.running) return { type: 'success', text: '本地运行中' }
+function isOpened(id: string): boolean {
+  return openConnectionIds.value.includes(id)
+}
+
+function canClose(id: string): boolean {
+  if (!isOpened(id)) return false
+  return !(openConnectionIds.value.length <= 1 && id === 'local')
+}
+
+function stateTag(conn: ServerConnection): { type: 'primary' | 'success' | 'info'; text: string } | null {
+  if (conn.id === status.value?.activeConnectionId) {
+    return { type: 'primary', text: '当前聚焦' }
+  }
+  if (isOpened(conn.id)) {
+    const rt = runtimes.value[conn.id]
+    if (rt?.loaded) {
+      const running = rt.runningSessions || 0
+      return {
+        type: 'success',
+        text: running > 0 ? `后台运行中 (${running})` : '后台运行中',
+      }
+    }
+    return { type: 'info', text: '已打开（待加载）' }
+  }
   return null
 }
 
@@ -172,25 +177,41 @@ async function removeConnection(conn: ServerConnection) {
   }
 }
 
-async function handleSwitch(conn: ServerConnection) {
-  if (conn.id === activeConnection.value?.id || isSwitching.value) return
-  isSwitching.value = true
+async function handleOpen(conn: ServerConnection) {
+  if (conn.id === status.value?.activeConnectionId || isOperating.value) return
+  isOperating.value = true
   try {
-    await switchTarget(conn.id)
-    // Reset the multiplexed event stream: its connection (and persisted
-    // busId) belongs to the previous backend environment — the main process
-    // has already hard-cut the old pipes, so drop all client state and let
-    // pages re-subscribe against the new environment.
-    unifiedEventBus.resetBusId()
-    // Clear in-memory tabs and auth session
-    openTabsStore.tabs = []
-    authStore.reset()
-    // Force navigate to home to reload target environment state
-    await router.push({ name: 'home' })
+    await openTarget(conn.id)
   } catch (err: any) {
-    ElMessage.error(err?.message || '切换后端连接失败')
+    ElMessage.error(err?.message || '打开后端连接失败')
   } finally {
-    isSwitching.value = false
+    isOperating.value = false
+  }
+}
+
+async function handleClose(conn: ServerConnection) {
+  if (!canClose(conn.id) || isOperating.value) return
+  isOperating.value = true
+  try {
+    await closeTarget(conn.id)
+    ElMessage.success(`已断开连接「${conn.name}」`)
+  } catch (err: any) {
+    ElMessage.error(err?.message || '断开后端连接失败')
+  } finally {
+    isOperating.value = false
+  }
+}
+
+async function handleSetShortcut(conn: ServerConnection) {
+  if (conn.id === shortcutConnectionId.value || isOperating.value) return
+  isOperating.value = true
+  try {
+    await setShortcutTarget(conn.id)
+    ElMessage.success(`已将「${conn.name}」设为快捷默认连接`)
+  } catch (err: any) {
+    ElMessage.error(err?.message || '设置快捷默认连接失败')
+  } finally {
+    isOperating.value = false
   }
 }
 </script>
@@ -203,7 +224,7 @@ async function handleSwitch(conn: ServerConnection) {
           <h1 class="page-title">服务连接</h1>
         </div>
         <p class="page-subtitle">
-        管理当前客户端连接的后端服务，支持在本地内置单机引擎与远程团队服务器间无缝切换
+          管理桌面端并行的本地内置引擎与远程团队服务器连接，支持多服务同时运行与快捷默认绑定
         </p>
       </div>
     </header>
@@ -217,22 +238,22 @@ async function handleSwitch(conn: ServerConnection) {
         :closable="false"
         show-icon
         title="当前处于 Web 浏览器直连模式"
-        description="您当前正直接访问宿主 Web 服务。如需在本地内置单机引擎与多台远程团队服务器间自由切换连接，请使用桌面客户端运行本平台。"
+        description="您当前正直接访问宿主 Web 服务。如需同时连接本地内置单机引擎与多台远程团队服务器，请使用桌面客户端运行本平台。"
         data-test="web-mode-notice"
       />
 
       <section
         v-else
-        v-loading="isSwitching"
+        v-loading="isOperating"
         class="surface-card"
-        :element-loading-text="'正在切换目标后端，请稍候…'"
+        :element-loading-text="'正在操作目标后端，请稍候…'"
         aria-labelledby="connection-list-title"
       >
         <header class="surface-card-head">
           <div>
             <h2 id="connection-list-title" class="surface-card-title">可用后端连接</h2>
             <p class="surface-card-desc">
-              桌面端当前已注册的本地与远程服务节点。激活后平台将自动指向所选服务。
+              桌面端支持同时打开多个本地或远程服务并在顶部标签栏秒级切换；未加载的服务将在点击时按需启动。
             </p>
           </div>
           <el-button
@@ -247,7 +268,7 @@ async function handleSwitch(conn: ServerConnection) {
         </header>
 
         <el-table :data="connections" row-key="id" data-test="connection-table">
-          <el-table-column label="服务名称" min-width="180" show-overflow-tooltip>
+          <el-table-column label="服务名称" min-width="150" show-overflow-tooltip>
             <template #default="{ row }">
               <div class="flex items-center gap-2 min-w-0">
                 <el-icon class="conn-glyph" :size="14">
@@ -258,7 +279,7 @@ async function handleSwitch(conn: ServerConnection) {
             </template>
           </el-table-column>
 
-          <el-table-column label="部署形态" width="96">
+          <el-table-column label="部署形态" width="84">
             <template #default="{ row }">
               <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" disable-transitions>
                 {{ row.type === 'local' ? '本地' : '远程' }}
@@ -266,39 +287,82 @@ async function handleSwitch(conn: ServerConnection) {
             </template>
           </el-table-column>
 
-          <el-table-column label="服务地址" min-width="220" show-overflow-tooltip>
+          <el-table-column label="服务地址" min-width="180" show-overflow-tooltip>
             <template #default="{ row }">
               <span v-if="row.type === 'local'">{{ localAddress }}</span>
               <code v-else class="path-code">{{ row.url }}</code>
             </template>
           </el-table-column>
 
-          <el-table-column label="状态" width="108">
+          <el-table-column label="状态" width="175">
             <template #default="{ row }">
-              <el-tag
-                v-if="stateTag(row as ServerConnection)"
-                :type="stateTag(row as ServerConnection)!.type"
-                disable-transitions
-              >
-                {{ stateTag(row as ServerConnection)!.text }}
-              </el-tag>
-              <span v-else class="text-platform-text-muted">未激活</span>
+              <div class="inline-flex items-center gap-1 flex-wrap">
+                <el-tag
+                  v-if="stateTag(row as ServerConnection)"
+                  :type="stateTag(row as ServerConnection)!.type"
+                  disable-transitions
+                >
+                  {{ stateTag(row as ServerConnection)!.text }}
+                </el-tag>
+                <span v-else class="text-platform-text-muted">未打开</span>
+                <el-tag
+                  v-if="row.id === shortcutConnectionId"
+                  type="warning"
+                  disable-transitions
+                  :data-test="`tag-shortcut-${row.id}`"
+                >
+                  快捷默认
+                </el-tag>
+              </div>
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" width="150" align="right" fixed="right">
+          <el-table-column label="操作" width="280" align="right" fixed="right">
             <template #default="{ row }">
               <div class="inline-flex items-center gap-1">
                 <el-button
-                  v-if="row.id !== activeConnection?.id"
+                  v-if="!isOpened(row.id)"
                   link
                   type="primary"
                   size="small"
-                  :disabled="isSwitching"
-                  :data-test="`btn-connect-${row.id}`"
-                  @click="handleSwitch(row as ServerConnection)"
+                  :disabled="isOperating"
+                  :data-test="`btn-open-${row.id}`"
+                  @click="handleOpen(row as ServerConnection)"
                 >
-                  连接
+                  打开
+                </el-button>
+                <el-button
+                  v-else-if="row.id !== status?.activeConnectionId"
+                  link
+                  type="primary"
+                  size="small"
+                  :disabled="isOperating"
+                  :data-test="`btn-connect-${row.id}`"
+                  @click="handleOpen(row as ServerConnection)"
+                >
+                  切换
+                </el-button>
+                <el-button
+                  v-if="canClose(row.id)"
+                  link
+                  type="warning"
+                  size="small"
+                  :disabled="isOperating"
+                  :data-test="`btn-close-${row.id}`"
+                  @click="handleClose(row as ServerConnection)"
+                >
+                  断开
+                </el-button>
+                <el-button
+                  v-if="row.id !== shortcutConnectionId"
+                  link
+                  type="primary"
+                  size="small"
+                  :disabled="isOperating"
+                  :data-test="`btn-shortcut-${row.id}`"
+                  @click="handleSetShortcut(row as ServerConnection)"
+                >
+                  设为快捷默认
                 </el-button>
                 <template v-if="row.type === 'remote'">
                   <el-button
@@ -306,7 +370,7 @@ async function handleSwitch(conn: ServerConnection) {
                     type="primary"
                     size="small"
                     :icon="Edit"
-                    :disabled="isSwitching"
+                    :disabled="isOperating"
                     :data-test="`btn-edit-connection-${row.id}`"
                     @click="openEditForm(row as ServerConnection)"
                   >
@@ -317,7 +381,7 @@ async function handleSwitch(conn: ServerConnection) {
                     type="danger"
                     size="small"
                     :icon="Delete"
-                    :disabled="isSwitching"
+                    :disabled="isOperating"
                     :data-test="`btn-delete-connection-${row.id}`"
                     @click="removeConnection(row as ServerConnection)"
                   >
@@ -333,7 +397,7 @@ async function handleSwitch(conn: ServerConnection) {
               state="empty"
               :icon="Connection"
               title="尚未登记任何后端连接"
-              hint="桌面端默认只带本地内置单机服务；添加远程团队服务器后即可在两处环境间切换。"
+              hint="桌面端默认包含本地内置单机服务；添加远程团队服务器后即可并行连接多个服务环境。"
             >
               <el-button type="primary" :icon="Plus" @click="openCreateForm">添加远程服务</el-button>
             </ListEmptyState>
@@ -441,10 +505,6 @@ async function handleSwitch(conn: ServerConnection) {
   flex-direction: column;
   overflow: hidden;
   background: var(--color-bg);
-}
-
-.connection-settings {
-  min-width: 0;
 }
 
 /* 部署形态的图标只说「本地还是远程」，不带状态色——状态由「状态」列负责。 */

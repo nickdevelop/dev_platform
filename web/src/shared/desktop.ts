@@ -1,4 +1,4 @@
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, computed } from 'vue'
 
 export type ConnectionType = 'local' | 'remote'
 
@@ -22,12 +22,31 @@ export interface LocalServiceStatus {
   error?: string
 }
 
+export interface ConnectionActivity {
+  runningSessions: number
+  pendingInteractions: number
+}
+
+export interface ConnectionRuntimeInfo {
+  id: string
+  state: ConnectionState
+  loaded: boolean
+  proxyPort?: number
+  runningSessions: number
+  pendingInteractions: number
+  statusMessage?: string
+}
+
 export interface DesktopStatus {
   activeConnectionId: string
+  selfConnectionId: string
+  openConnectionIds: string[]
+  shortcutConnectionId: string
   connectionState: ConnectionState
   statusMessage?: string
   localService: LocalServiceStatus
   proxyPort: number
+  runtimes: Record<string, ConnectionRuntimeInfo>
 }
 
 export interface TestConnectionResult {
@@ -62,10 +81,15 @@ export interface DesktopIpcApi {
   saveConnection: (connection: Omit<ServerConnection, 'createdAt' | 'id'> & { id?: string }) => Promise<ServerConnection>
   removeConnection: (id: string) => Promise<boolean>
   switchConnection: (id: string) => Promise<DesktopStatus>
+  openConnection?: (id: string) => Promise<DesktopStatus>
+  closeConnection?: (id: string) => Promise<DesktopStatus>
+  setShortcutConnection?: (id: string) => Promise<DesktopStatus>
+  reportActivity?: (activity: ConnectionActivity) => void
   getStatus: () => Promise<DesktopStatus>
   testConnection: (url: string, token?: string, allowInsecureTls?: boolean) => Promise<TestConnectionResult>
   openDirectoryDialog: (defaultPath?: string) => Promise<string | null>
   onStatusChanged: (callback: (status: DesktopStatus) => void) => () => void
+  onNavigate?: (callback: (routePath: string) => void) => () => void
   getShortcuts?: () => Promise<ShortcutConfig>
   saveShortcuts?: (config: ShortcutConfig) => Promise<SaveShortcutsResult>
   resetShortcuts?: () => Promise<SaveShortcutsResult>
@@ -101,7 +125,19 @@ export function useDesktopConnection() {
     return desktopConnections.value.find((c) => c.id === desktopStatus.value?.activeConnectionId) || null
   })
 
-  const isLocal = computed(() => activeConnection.value?.type === 'local')
+  const selfConnection = computed(() => {
+    if (!desktopStatus.value) return null
+    const targetId = desktopStatus.value.selfConnectionId || desktopStatus.value.activeConnectionId
+    return desktopConnections.value.find((c) => c.id === targetId) || null
+  })
+
+  const isLocal = computed(() => selfConnection.value?.type === 'local')
+
+  const openConnectionIds = computed(() => desktopStatus.value?.openConnectionIds ?? [])
+
+  const shortcutConnectionId = computed(() => desktopStatus.value?.shortcutConnectionId ?? 'local')
+
+  const runtimes = computed(() => desktopStatus.value?.runtimes ?? {})
 
   async function refresh() {
     if (!window.desktopAPI) return
@@ -117,13 +153,32 @@ export function useDesktopConnection() {
     }
   }
 
-  async function switchTarget(id: string) {
+  async function openTarget(id: string) {
     if (!window.desktopAPI) return
-    const newStatus = await window.desktopAPI.switchConnection(id)
+    const newStatus = window.desktopAPI.openConnection
+      ? await window.desktopAPI.openConnection(id)
+      : await window.desktopAPI.switchConnection(id)
     desktopStatus.value = newStatus
-    // Refresh connections list to update lastConnectedAt
     const conns = await window.desktopAPI.getConnections()
     desktopConnections.value = conns
+  }
+
+  async function switchTarget(id: string) {
+    return openTarget(id)
+  }
+
+  async function closeTarget(id: string) {
+    if (!window.desktopAPI?.closeConnection) return
+    desktopStatus.value = await window.desktopAPI.closeConnection(id)
+  }
+
+  async function setShortcutTarget(id: string) {
+    if (!window.desktopAPI?.setShortcutConnection) return
+    desktopStatus.value = await window.desktopAPI.setShortcutConnection(id)
+  }
+
+  function reportActivity(activity: ConnectionActivity) {
+    window.desktopAPI?.reportActivity?.(activity)
   }
 
   async function save(conn: Omit<ServerConnection, 'createdAt' | 'id'> & { id?: string }) {
@@ -163,9 +218,17 @@ export function useDesktopConnection() {
     status: desktopStatus,
     connections: desktopConnections,
     activeConnection,
+    selfConnection,
     isLocal,
+    openConnectionIds,
+    shortcutConnectionId,
+    runtimes,
     refresh,
+    openTarget,
     switchTarget,
+    closeTarget,
+    setShortcutTarget,
+    reportActivity,
     save,
     remove,
     test,

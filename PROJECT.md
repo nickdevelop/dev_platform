@@ -14,7 +14,7 @@
 4. **组织中心（AI 资产与对象治理）**：一级「组织」中心纯粹负责 AI 资产对象的定义、配置与编排，下辖 **AI 助手**（单模型人设与平台工具配置）、**AI 员工**（具备指定引擎与模型的专职数字员工）、**AI 团队**（由中控调度大脑及编制内 AI 员工构成的作战单元），组织内部不承载事务性执行，专注对象生命周期管理。界面设计遵循统一标准：新增与编辑采用 **`el-dialog` 弹窗 + `el-form` 行内校验**（表单字段错误走行内提示，保存结果用 `ElMessage`），**破坏性操作统一用 `ElMessageBox.confirm` 确认**；AI 助手、AI 员工与 AI 团队三者保持严格一致的弹窗表单结构与字段分区，并保留**路由 Query 双向同步**（`?action=new` / `?edit=id` 可直接链接到具体对象）；列表统一由 `el-table` 承载，多选编制采用 `el-checkbox-group` 卡片网格勾选后回显。详见 `docs/architecture/frontend-ui-system.md`。
 5. **快捷助手与即时交互**：全站移除独立的一级对话菜单与浏览器端内置浮窗，日常即时对话与平台轻量工具交互统一收敛至 Electron 桌面端「快捷助手」独立原生窗口，通过全局快捷键（默认 `Alt+E`）Switch 显隐切换（窗口内全局 `ESC` 在无浮层时切换新会话，点关闭彻底销毁，支持历史会话切换、多模态图片与流式响应）。
 6. **服务代理与 Demo 预览**：提供统一的动态 ContextPath 网关，支持将服务器上的静态文件目录（Directory Serving）或本地监听端口的 HTTP 服务（Port Reverse Proxy）通过平台端口以独立 ContextPath（`/proxy/:alias/`）直接暴露；免登录公开访问，支持外部快速分享与查看 demo，全协议透传并支持 WebSocket 升级（完美兼容 Vite/Webpack 等开发工具的 HMR 热更新）。
-7. **桌面端双模协同**：提供原生桌面客户端外壳（Electron 架构），支持“本地单机自带服务（Sidecar 自动拉起与优雅停机）”与“连接远程云端/团队服务”双模开箱即用与自由切换；主进程内置高性能轻量本地透明反代（Desktop Local Proxy），无缝穿透跨域与 SameSite Cookie 限制，并动态对齐 Origin 保证终端 WebSocket CSWSH 安全校验 100% 契约一致，使前端业务代码与后端服务零侵入同构；支持系统托盘驻留（主窗口关闭最小化至托盘，托盘退出时统一关闭全部窗口）、全局快捷键（默认 `Alt+E` 切换快捷助手独立窗口、`Alt+T` 唤起多 Tab 终端独立窗口，可在设置中修改）及工作区终端 Tab 追加与关闭二次确认。
+7. **桌面端多连接并发协同**：提供原生桌面客户端外壳（Electron 架构），支持“本地单机自带服务（Sidecar 按需拉起与优雅停机）”与多台“远程云端/团队服务”并发运行；主窗口顶部提供 36px 服务连接标签栏（Host Shell），内容区基于 Electron 34 `WebContentsView` 视图池与按连接分配独立 `127.0.0.1:0` 端口的 `ProxyManager` + 独立 `persist:conn_<id>` Partition 实现物理与会话完全隔离，切换标签秒级无重载且后台 SSE/WS 与本地 Go 服务持续运行；无缝穿透跨域与 SameSite Cookie 限制，并动态对齐 Origin 保证终端 WebSocket CSWSH 安全校验 100% 契约一致；支持系统托盘驻留、按连接独立的终端多 Tab 窗口、以及固定绑定 `shortcutConnectionId`（支持静默按需拉起）的全局快捷键（默认 `Alt+E` 快捷助手、`Alt+T` 独立终端）。
 
 ---
 
@@ -218,15 +218,16 @@ web/src/
 
 | 模块文件 | 核心职责与架构说明 |
 |---|---|
-| **`desktop/src/main/index.ts`** | Electron 主进程入口。负责单实例锁校验（防止重复运行）、生命周期监控（`before-quit` 级联停机）、统一 IPC 通道分发（含连接、目录、快捷键配置及独立窗口唤起/Tab 追加）。 |
-| **`desktop/src/main/window-manager.ts`** | 桌面端多窗口、系统托盘与全局快捷键管理中心。统一维护主窗口（关闭默认最小化到托盘）、快捷助手独立窗口（`Alt+E` Switch 显隐切换）与终端独立多 Tab 窗口（`Alt+T` 唤起前置、支持最大化、关闭前检查活跃 Tab 二次确认），并在托盘退出时统一清理全部窗口与全局快捷键。 |
+| **`desktop/src/main/index.ts`** | Electron 主进程入口。负责单实例锁校验（防止重复运行）、生命周期监控（`before-quit` 级联停机）、按需拉起连接（`ensureConnectionReady`）、维护运行态活动计数（`connectionActivities`）与统一 IPC 分发（含连接打开/关闭/快捷默认绑定、顶部 Shell 菜单、目录、快捷键及按来源连接路由独立终端窗口）。 |
+| **`desktop/src/main/window-manager.ts`** | 桌面端多视图池、多窗口、系统托盘与全局快捷键管理中心。主窗口加载 36px 顶部连接栏（`assets/shell.html`），下方通过 `Map<connId, WebContentsView>` 管理独立 `persist:conn_<id>` 视图池；终端窗口按连接隔离为 `Map<connId, TerminalWindowEntry>`；快捷助手窗口绑定 `shortcutConnectionId`（变更时自动销毁重建）；全局快捷键与托盘通过回调委托主进程按需静默拉起绑定连接。 |
 | **`desktop/src/main/shortcut-store.ts`** | 桌面端全局快捷键配置持久化存储。管理本机 `shortcuts.json`（默认 `Alt+E` 快捷助手、`Alt+T` 终端），支持保存更新与重置默认。 |
 | **`desktop/src/main/icon.ts`** | 桌面端图标路径调度器。提供自适应环境感知（兼容未打包开发调试态、纯 Node.js 测试态及 asar 生产打包态），安全解析窗口与任务栏应用图标路径。 |
-| **`desktop/src/main/shortcuts.ts`** | 桌面端窗口快捷键调度器。通过 `webContents` 的 `before-input-event` 在输入事件下发前置阶段精确捕获快捷键，在移除应用菜单栏后稳定支持 `Ctrl+R` / `Cmd+R`（普通重载）、`Ctrl+Shift+R` / `Cmd+Shift+R`（忽略缓存强制重载）、`F5` 刷新及 `Ctrl+Shift+I` / `Cmd+Shift+I`（切换 Electron 开发人员工具）。 |
-| **`desktop/src/main/service-manager.ts`** | 本地 Go 服务端（Sidecar）生命周期调度器。在本地模式下派生 `bin/platform` 子进程，监听回环地址随机端口（`-listen 127.0.0.1:0`），自动从日志中探测绑定端口并做 `/api/health` 可达性校验（端口识别后立即解绑标准输出/标准错误流监听并清空缓冲区，防止日志无限膨胀阻塞主进程事件循环）；应用关闭时发送 SIGTERM 优雅退出，并在 5 秒超时后兜底回收，彻底消除孤儿进程。 |
-| **`desktop/src/main/proxy.ts`** | 本地透明反向代理（Desktop Local Proxy）。主进程在 `127.0.0.1:DESKTOP_PORT` 启动轻量高性能代理，前端无论连接本地还是远程后端均访问该同源端口；代理负责 `/api`、`/proxy`、`/mcp`（携带 Bearer Token 的统一网关请求）与静态资源透明转发（TLS 证书默认严格校验证书链，仅当连接配置显式开启 `allowInsecureTls` 时才允许自签名 HTTPS；客户端提前断开时同步销毁上游请求连接；`stop()` 主动断开所有活跃 SSE/Keep-Alive 连接避免优雅关闭阻塞）、静态文件严格限制在根目录解析与 SPA 路由直接响应，并在切换远端连接时自动停止本地 Sidecar 且在清理端口探测子进程时主动排干 stdio 管道。 |
-| **`desktop/src/main/connection-store.ts`** | 多环境连接配置与安全凭据管理。持久化存储“本地单机内置服务”及“远程服务器”连接列表，利用 Electron 原生 `safeStorage`（系统 Keychain / DPAPI）对敏感凭据进行操作系统级硬件加密存储。 |
-| **`desktop/src/preload/index.ts`** | Preload 安全上下文隔离网桥。向渲染进程安全暴露只读中立契约 `window.desktopAPI`，包含获取/保存/切换连接、连通性探测、原生目录对话框、全局快捷键配置及独立窗口/终端 Tab 控制接口。 |
+| **`desktop/src/main/shortcuts.ts`** | 桌面端窗口快捷键调度器。通过 `WebContents`（统一适配 `BrowserWindow` 与 `WebContentsView`）的 `before-input-event` 在输入事件下发前置阶段精确捕获快捷键，稳定支持 `Ctrl+R` / `Cmd+R`（普通重载）、`Ctrl+Shift+R` / `Cmd+Shift+R`（忽略缓存强制重载）、`F5` 刷新及 `Ctrl+Shift+I` / `Cmd+Shift+I`（切换 Electron 开发人员工具）。 |
+| **`desktop/src/main/service-manager.ts`** | 本地 Go 服务端（Sidecar）生命周期调度器。在本地连接按需激活时派生 `bin/platform` 子进程，监听回环地址随机端口（`-listen 127.0.0.1:0`），自动从日志中探测绑定端口并做 `/api/health` 可达性校验（端口识别后立即解绑标准输出/标准错误流监听并清空缓冲区，防止日志无限膨胀阻塞主进程事件循环）；应用关闭时发送 SIGTERM 优雅退出，并在 5 秒超时后兜底回收，彻底消除孤儿进程。 |
+| **`desktop/src/main/proxy.ts`** | 多连接本地透明反代管理器（`ProxyManager` + `ConnectionProxy`）。按 `connId` 动态分配独立 `127.0.0.1:0` 回环端口，各连接拥有独立长连接追踪与停止生命周期，互不串扰；负责 `/api`、`/proxy`、`/mcp`（携带 Bearer Token 的统一网关请求）与静态资源透明转发（TLS 证书默认严格校验证书链，仅当连接配置显式开启 `allowInsecureTls` 时才允许自签名 HTTPS；客户端提前断开时同步销毁上游请求连接；`stop()` / `closeProxy()` 主动断开该连接活跃 SSE/Keep-Alive 连接避免优雅关闭阻塞）；支持编辑远程连接端点后通过 `restartProxy()` 切断旧长连接而不影响其他连接。 |
+| **`desktop/src/main/connection-store.ts`** | 多连接配置与安全凭据管理。持久化存储 `activeId`、`openIds`（已打开连接标签列表）、`shortcutConnectionId`（全局快捷键/托盘默认绑定连接）及连接列表（兼容旧版 `connections.json` 自动迁移），利用 Electron 原生 `safeStorage`（系统 Keychain / DPAPI）对敏感凭据进行操作系统级硬件加密存储。 |
+| **`desktop/src/preload/index.ts`** | 业务视图 Preload 安全上下文隔离网桥。向渲染进程暴露 `window.desktopAPI`，包含连接查询/打开/断开/保存/删除/快捷默认设置、连通性探测、原生目录对话框、运行态活动上报（`reportActivity`）、主进程跳转通知（`onNavigate`）、全局快捷键配置及独立窗口/终端 Tab 控制接口。 |
+| **`desktop/src/preload/shell.ts`** & **`desktop/assets/shell.html`** | 顶部 36px Host Shell 极简隔离网桥与界面。纯原生 HTML/CSS/JS 实现多连接标签状态展示（聚焦/后台运行/待加载灰态/运行中会话与待确认交互徽标/快捷默认标识），并通过原生 `Menu.buildFromTemplate` 弹出 `+` 菜单与标签右键菜单，彻底规避 `WebContentsView` 原生层级遮挡。 |
 
 **发布打包与图标规范**：
 - **发布产物**：`./release.sh`（`make release`）一次产出两类产物并统一生成 `SHA256SUMS`：① Web 服务端包（Linux amd64/arm64、Windows amd64，内含二进制 + `web/dist` + 运维指南）；② 桌面安装包（`electron-builder`：Linux AppImage/tar.gz、Windows zip），包内以 extraResources 内嵌同架构 Go sidecar（`resources/bin/platform*`）与 `web/dist`，安装后即可本地自带后端运行。桌面应用版本默认为 `desktop/package.json` 的 `version`；发布标签为语义化版本（如 `./release.sh v0.2.0`）时自动对该版本。`web/dist` 只构建一次、两类产物共用；`--skip-desktop` / `--skip-server` 可只构建其中一类。
@@ -616,36 +617,30 @@ web/src/
 
 ---
 
-### 11. 桌面应用双模连接与本地透明代理流（Desktop Dual-Mode & Proxy Flow）
+### 11. 桌面应用多连接并发与独立透明代理流（Desktop Multi-Connection & Proxy Pool Flow）
 
 ```
-[ 用户启动桌面客户端 / 进入“设置 → 服务连接”切换服务器 ]
+[ 用户启动桌面客户端 / 顶栏切换或管理多服务连接 ]
                          │
                          ▼
-1. 桌面壳主进程 (desktop/src/main/index.ts)
+1. 桌面壳主进程与懒加载启动 (desktop/src/main/index.ts)
    - 执行单实例互斥锁判定 (requestSingleInstanceLock)，防多进程竞争；
-   - 读取 ConnectionStore 配置；若当前激活目标为本地 (local)，唤醒 LocalServiceManager；
-   - LocalServiceManager 自动派生 bin/platform 并分配 127.0.0.1 动态端口，等待健康探测就绪。
+   - 读取 ConnectionStore（activeId / openIds / shortcutConnectionId），启动时仅对 activeId 执行 ensureConnectionReady()
+     按需拉起本地 Sidecar（若为 local）及专属代理端口，其余 openIds 留在顶栏呈待加载态，点击后再按需拉起；
+   - 触发全局快捷键 Alt+E / Alt+T 或托盘菜单时，按 shortcutConnectionId 静默按需拉起对应代理与窗口，不打扰主窗口视图。
                          │
                          ▼
-2. 本地透明反向代理 (desktop/src/main/proxy.ts)
-   - 在 127.0.0.1:DESKTOP_PORT 启动轻量透明网关，主窗口加载该同源地址；
-   - 静态资源：直接由代理从本地打包的 web/dist 毫秒级托管响应，并通过根目录解析 Containment 校验防路径穿越 (含 SPA NoRoute 兜底)；
-   - 数据面与 API 请求：
-       • 模式 A (本地)：请求原样管道透传至 127.0.0.1:LOCAL_PORT；
-       • 模式 B (远程)：请求转发至目标远程服务器，TLS 证书默认严格校验，仅显式启用 `allowInsecureTls` 时放行自签名证书；主进程自动注入凭据并动态重写 Host 与 Origin，且客户端提前断开时同步终止上游代理请求，
-         不仅彻底规避了浏览器 CORS 与 SameSite=Strict Cookie 限制，更使终端 WebSocket 的
-         checkSameOrigin 校验 100% 契约一致通过；
-       • WebSocket 升级：原生全双工管道透传，完美承载在线交互式终端与开发热更新。
+2. 独立透明代理池与 WebContentsView 隔离 (proxy.ts + window-manager.ts)
+   - ProxyManager 为每个已激活连接分配独立 127.0.0.1:0 回环端口（ConnectionProxy），各连接静态托管 web/dist 并透传 /api、/proxy、/mcp 与 WebSocket；
+   - WindowManager 主窗口顶部加载 36px shell.html，下方通过 Map<connId, WebContentsView> 挂载视图，每个视图使用独立 partition: 'persist:conn_<id>'；
+   - 切换顶部标签或打开新连接仅切换 WebContentsView 显隐与布局，绝不停止本地 Go 服务或切断其他连接的 SSE/WS 长连接；
+   - 会话内点击终端按钮时主进程通过 event.sender.id 反查所属 connId，打开或追加到该连接专属的独立终端窗口（Map<connId, TerminalWindowEntry>）。
                          │
                          ▼
-3. 渲染进程与连接管理器 (features/settings/ConnectionSettings.vue & shared/desktop.ts)
-   - 通过 preload 注入的 window.desktopAPI 暴露连接增删改查、连通性实时探测与动态切换；
-   - 用户切换目标连接时：主进程先硬切断经透明代理建立的全部 SSE 与 WebSocket 管道连接
-     （DesktopProxy.closeAllConnections()，逐请求重解析的 getTarget() 只影响新连接，
-     既有长连接 必须 destroy 以免旧环境事件串流），渲染进程随后调用 unifiedEventBus.resetBusId()
-     清空持久化 busId 与订阅状态，同时原子化重置前端活动 Tab、清空 CSRF/Auth Store，
-     各页面在新环境自愈重连并带序号重订重放，平滑过渡至目标服务环境，保证状态绝对物理隔离。
+3. 渲染进程适配与运行态上报 (shared/desktop.ts & ConnectionSettings.vue & AppShell.vue)
+   - 后端业务 Store（openTabs / auth / UnifiedEventBusClient）保持纯单后端模型不变，依赖独立端口与独立 partition 实现 Cookie / CSRF / 状态物理隔离；
+   - useDesktopConnection() 依据主进程按视图下发的 selfConnectionId 判定自身连接类型（isLocal），避免多连接切换串扰；
+   - AppShell.vue 在桌面端防抖（300ms）上报运行中会话数与待确认交互数，驱动顶栏非聚焦标签的后台状态角标。
 ```
 
 ---

@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI-Dev-Platform</title>
+  <style>
+    :root {
+      --shell-bg: #f1f3f5;
+      --shell-border: #dcdfe4;
+      --shell-text: #1f2328;
+      --shell-text-muted: #656d76;
+      --tab-hover: #e6e9ed;
+      --tab-active-bg: #ffffff;
+      --tab-accent: #2563eb;
+      --status-connected: #16a34a;
+      --status-connecting: #d97706;
+      --status-error: #dc2626;
+      --status-idle: #9ca3af;
+      --badge-running-bg: rgba(37, 99, 235, 0.12);
+      --badge-running-text: #1d4ed8;
+      --badge-pending-bg: rgba(217, 119, 6, 0.14);
+      --badge-pending-text: #b45309;
+      --shortcut-color: #2563eb;
+      --close-hover-bg: rgba(0, 0, 0, 0.08);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --shell-bg: #181a1f;
+        --shell-border: #2c313a;
+        --shell-text: #e6edf3;
+        --shell-text-muted: #8b949e;
+        --tab-hover: #22262e;
+        --tab-active-bg: #262b35;
+        --tab-accent: #60a5fa;
+        --status-connected: #22c55e;
+        --status-connecting: #f59e0b;
+        --status-error: #ef4444;
+        --status-idle: #6b7280;
+        --badge-running-bg: rgba(96, 165, 250, 0.16);
+        --badge-running-text: #93c5fd;
+        --badge-pending-bg: rgba(245, 158, 11, 0.18);
+        --badge-pending-text: #fcd34d;
+        --shortcut-color: #60a5fa;
+        --close-hover-bg: rgba(255, 255, 255, 0.1);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 36px;
+      overflow: hidden;
+      background: var(--shell-bg);
+      color: var(--shell-text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", sans-serif;
+      font-size: 12px;
+      user-select: none;
+    }
+
+    .shell-bar {
+      display: flex;
+      align-items: center;
+      height: 36px;
+      width: 100%;
+      padding: 0 8px;
+      gap: 4px;
+      border-bottom: 1px solid var(--shell-border);
+      background: var(--shell-bg);
+    }
+
+    .tabs-scroll {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+    }
+
+    .tabs-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .conn-tab {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      max-width: 220px;
+      min-width: 108px;
+      padding: 0 8px;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--shell-text);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 0.12s ease-out, border-color 0.12s ease-out, opacity 0.12s ease-out;
+    }
+
+    .conn-tab:hover {
+      background: var(--tab-hover);
+    }
+
+    .conn-tab.is-active {
+      background: var(--tab-active-bg);
+      border-color: var(--shell-border);
+      font-weight: 500;
+    }
+
+    .conn-tab.is-active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      background: var(--tab-accent);
+      border-radius: 1px;
+    }
+
+    .conn-tab.is-unloaded {
+      opacity: 0.62;
+      color: var(--shell-text-muted);
+    }
+
+    .conn-tab.is-unloaded:hover {
+      opacity: 0.9;
+    }
+
+    .tab-type-icon {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      color: var(--shell-text-muted);
+    }
+
+    .conn-tab.is-active .tab-type-icon {
+      color: var(--tab-accent);
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      flex-shrink: 0;
+      background: var(--status-idle);
+    }
+
+    .status-dot.connected {
+      background: var(--status-connected);
+    }
+
+    .status-dot.connecting {
+      background: var(--status-connecting);
+    }
+
+    .status-dot.error {
+      background: var(--status-error);
+    }
+
+    .tab-name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+      line-height: 16px;
+    }
+
+    .shortcut-icon {
+      width: 11px;
+      height: 11px;
+      flex-shrink: 0;
+      color: var(--shortcut-color);
+    }
+
+    .activity-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 16px;
+      padding: 0 5px;
+      border-radius: 3px;
+      font-size: 10px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    .activity-badge.running {
+      background: var(--badge-running-bg);
+      color: var(--badge-running-text);
+    }
+
+    .activity-badge.pending {
+      background: var(--badge-pending-bg);
+      color: var(--badge-pending-text);
+    }
+
+    .activity-pulse {
+      width: 5px;
+      height: 5px;
+      border-radius: 9999px;
+      background: currentColor;
+      animation: soft-pulse 1.6s ease-in-out infinite;
+    }
+
+    @keyframes soft-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .activity-pulse {
+        animation: none;
+      }
+    }
+
+    .tab-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border: none;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--shell-text-muted);
+      cursor: pointer;
+      flex-shrink: 0;
+      opacity: 0;
+      transition: opacity 0.12s ease-out, background-color 0.12s ease-out, color 0.12s ease-out;
+    }
+
+    .conn-tab:hover .tab-close,
+    .conn-tab.is-active .tab-close {
+      opacity: 1;
+    }
+
+    .tab-close:hover {
+      background: var(--close-hover-bg);
+      color: var(--shell-text);
+    }
+
+    .add-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--shell-text-muted);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 0.12s ease-out, color 0.12s ease-out, border-color 0.12s ease-out;
+    }
+
+    .add-btn:hover {
+      background: var(--tab-hover);
+      border-color: var(--shell-border);
+      color: var(--shell-text);
+    }
+  </style>
+</head>
+<body>
+  <header class="shell-bar" role="tablist" aria-label="服务连接标签栏">
+    <div id="tabsScroll" class="tabs-scroll">
+      <div id="tabList" style="display: contents;"></div>
+      <button
+        id="addBtn"
+        type="button"
+        class="add-btn"
+        title="打开或管理服务连接"
+        aria-label="打开或管理服务连接"
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M8 3.2v9.6M3.2 8h9.6" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <script>
+    const tabListEl = document.getElementById('tabList');
+    const tabsScrollEl = document.getElementById('tabsScroll');
+    const addBtnEl = document.getElementById('addBtn');
+
+    function createSvg(paths, className, titleText) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.5');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      if (className) svg.setAttribute('class', className);
+      if (titleText) {
+        const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+        title.textContent = titleText;
+        svg.appendChild(title);
+      }
+      for (const d of paths) {
+        const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p.setAttribute('d', d);
+        svg.appendChild(p);
+      }
+      return svg;
+    }
+
+    function render(state) {
+      if (!state) return;
+      tabListEl.textContent = '';
+
+      const connById = new Map((state.connections || []).map((c) => [c.id, c]));
+      const openIds = state.openConnectionIds || [];
+
+      for (const id of openIds) {
+        const conn = connById.get(id);
+        if (!conn) continue;
+
+        const runtime = (state.runtimes && state.runtimes[id]) || {
+          id,
+          state: 'idle',
+          loaded: false,
+          runningSessions: 0,
+          pendingInteractions: 0,
+        };
+        const isActive = id === state.activeConnectionId;
+        const isLoaded = Boolean(runtime.loaded);
+        const isShortcut = id === state.shortcutConnectionId;
+        const canClose = !(openIds.length <= 1 && id === 'local');
+
+        const tab = document.createElement('div');
+        tab.className = 'conn-tab';
+        if (isActive) tab.classList.add('is-active');
+        if (!isLoaded) tab.classList.add('is-unloaded');
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        tab.title = conn.type === 'local'
+          ? `${conn.name}（本地服务）`
+          : `${conn.name}（${conn.url || ''}）`;
+
+        const typeIcon = conn.type === 'local'
+          ? createSvg(['M2.5 3.5h11v7h-11z', 'M5.5 13h5', 'M8 10.5V13'], 'tab-type-icon')
+          : createSvg(['M3 4.5h10v3H3z', 'M3 9h10v3H3z', 'M5 6h.01', 'M5 10.5h.01'], 'tab-type-icon');
+        tab.appendChild(typeIcon);
+
+        const dot = document.createElement('span');
+        dot.className = `status-dot ${runtime.state || 'idle'}`;
+        if (runtime.statusMessage) {
+          dot.title = runtime.statusMessage;
+        }
+        tab.appendChild(dot);
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'tab-name';
+        nameEl.textContent = conn.name;
+        tab.appendChild(nameEl);
+
+        if (isShortcut) {
+          const bolt = createSvg(['M9 1.8L4 8.5h4l-1 5.7 5-6.7H8z'], 'shortcut-icon', '快捷键默认连接');
+          tab.appendChild(bolt);
+        }
+
+        if (runtime.runningSessions > 0) {
+          const runBadge = document.createElement('span');
+          runBadge.className = 'activity-badge running';
+          runBadge.title = `${runtime.runningSessions} 个运行中会话`;
+          const pulse = document.createElement('span');
+          pulse.className = 'activity-pulse';
+          const count = document.createElement('span');
+          count.textContent = String(runtime.runningSessions);
+          runBadge.appendChild(pulse);
+          runBadge.appendChild(count);
+          tab.appendChild(runBadge);
+        }
+
+        if (runtime.pendingInteractions > 0) {
+          const pendingBadge = document.createElement('span');
+          pendingBadge.className = 'activity-badge pending';
+          pendingBadge.title = `${runtime.pendingInteractions} 项待确认交互`;
+          pendingBadge.textContent = `!${runtime.pendingInteractions}`;
+          tab.appendChild(pendingBadge);
+        }
+
+        if (canClose) {
+          const closeBtn = document.createElement('button');
+          closeBtn.type = 'button';
+          closeBtn.className = 'tab-close';
+          closeBtn.title = '关闭标签';
+          closeBtn.setAttribute('aria-label', `关闭 ${conn.name}`);
+          closeBtn.appendChild(createSvg(['M4.5 4.5l7 7', 'M11.5 4.5l-7 7']));
+          closeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            void window.shellAPI.closeConnection(id);
+          });
+          tab.appendChild(closeBtn);
+        }
+
+        tab.addEventListener('click', () => {
+          void window.shellAPI.activateConnection(id);
+        });
+
+        tab.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          void window.shellAPI.showTabContextMenu(id);
+        });
+
+        tab.addEventListener('mousedown', (e) => {
+          if (e.button === 1 && canClose) {
+            e.preventDefault();
+          }
+        });
+
+        tab.addEventListener('auxclick', (e) => {
+          if (e.button === 1 && canClose) {
+            e.preventDefault();
+            void window.shellAPI.closeConnection(id);
+          }
+        });
+
+        tabListEl.appendChild(tab);
+      }
+    }
+
+    tabsScrollEl.addEventListener('wheel', (e) => {
+      if (e.deltaY !== 0) {
+        tabsScrollEl.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    }, { passive: false });
+
+    addBtnEl.addEventListener('click', () => {
+      void window.shellAPI.showAddConnectionMenu();
+    });
+
+    if (window.shellAPI) {
+      window.shellAPI.onStateChanged(render);
+      void window.shellAPI.getState().then(render);
+    }
+  </script>
+</body>
+</html>

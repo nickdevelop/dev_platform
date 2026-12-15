@@ -1,4 +1,4 @@
-import type { BrowserWindow, Input } from 'electron'
+import type { BrowserWindow, Input, WebContents } from 'electron'
 
 export interface InputEventLike {
   type: string
@@ -67,24 +67,32 @@ export function matchDevToolsShortcut(input: InputEventLike): boolean {
 }
 
 /**
- * Registers window-scoped keyboard shortcuts via webContents before-input-event.
- * This ensures shortcuts function properly even when application/window menus are removed.
+ * Registers keyboard shortcuts directly on a WebContents instance.
+ * Works uniformly for both BrowserWindow and WebContentsView.
  */
-export function registerWindowShortcuts(window: BrowserWindow): void {
-  window.webContents.on('before-input-event', (event, input: Input) => {
+export function registerWebContentsShortcuts(webContents: WebContents): void {
+  webContents.on('before-input-event', (event, input: Input) => {
     if (matchDevToolsShortcut(input)) {
       event.preventDefault()
-      window.webContents.toggleDevTools()
+      webContents.toggleDevTools()
       return
     }
 
     const action = matchReloadShortcut(input)
     if (action.isForceReload) {
       event.preventDefault()
-      window.webContents.reloadIgnoringCache()
+      webContents.reloadIgnoringCache()
     } else if (action.isReload) {
       event.preventDefault()
-      window.webContents.reload()
+      webContents.reload()
     }
   })
+}
+
+/**
+ * Registers window-scoped keyboard shortcuts via webContents before-input-event.
+ * This ensures shortcuts function properly even when application/window menus are removed.
+ */
+export function registerWindowShortcuts(window: BrowserWindow): void {
+  registerWebContentsShortcuts(window.webContents)
 }

@@ -5,6 +5,8 @@ import { ServerConnection } from '../shared/types'
 
 interface StoreData {
   activeId: string
+  openIds: string[]
+  shortcutConnectionId: string
   connections: ServerConnection[]
 }
 
@@ -30,15 +32,38 @@ export class ConnectionStore {
       if (fs.existsSync(this.filePath)) {
         const raw = fs.readFileSync(this.filePath, 'utf-8')
         const parsed = JSON.parse(raw) as Partial<StoreData>
-        let connections = parsed.connections || []
+        let connections = Array.isArray(parsed.connections) ? [...parsed.connections] : []
         // Ensure default local connection exists
         if (!connections.some((c) => c.id === 'local')) {
           connections = [DEFAULT_LOCAL_CONNECTION, ...connections]
         }
-        const activeId = parsed.activeId && connections.some((c) => c.id === parsed.activeId)
+        const validIds = new Set(connections.map((c) => c.id))
+        const activeId = parsed.activeId && validIds.has(parsed.activeId)
           ? parsed.activeId
           : 'local'
-        return { activeId, connections }
+
+        const seenOpen = new Set<string>()
+        const openIds: string[] = []
+        if (Array.isArray(parsed.openIds)) {
+          for (const id of parsed.openIds) {
+            if (typeof id === 'string' && validIds.has(id) && !seenOpen.has(id)) {
+              seenOpen.add(id)
+              openIds.push(id)
+            }
+          }
+        }
+        if (openIds.length === 0) {
+          openIds.push(activeId)
+        } else if (!seenOpen.has(activeId)) {
+          openIds.push(activeId)
+        }
+
+        const shortcutConnectionId =
+          parsed.shortcutConnectionId && validIds.has(parsed.shortcutConnectionId)
+            ? parsed.shortcutConnectionId
+            : 'local'
+
+        return { activeId, openIds, shortcutConnectionId, connections }
       }
     } catch (e) {
       console.error('[ConnectionStore] Failed to load connections, using defaults:', e)
@@ -46,6 +71,8 @@ export class ConnectionStore {
 
     return {
       activeId: 'local',
+      openIds: ['local'],
+      shortcutConnectionId: 'local',
       connections: [DEFAULT_LOCAL_CONNECTION],
     }
   }
@@ -116,17 +143,64 @@ export class ConnectionStore {
     }
   }
 
-  public setActiveId(id: string): boolean {
-    if (this.data.connections.some((c) => c.id === id)) {
-      this.data.activeId = id
-      const conn = this.data.connections.find((c) => c.id === id)
-      if (conn) {
-        conn.lastConnectedAt = Date.now()
-      }
-      this.save()
-      return true
+  public getOpenIds(): string[] {
+    return [...this.data.openIds]
+  }
+
+  public openConnection(id: string): boolean {
+    const conn = this.data.connections.find((c) => c.id === id)
+    if (!conn) return false
+
+    if (!this.data.openIds.includes(id)) {
+      this.data.openIds.push(id)
     }
-    return false
+    this.data.activeId = id
+    conn.lastConnectedAt = Date.now()
+    this.save()
+    return true
+  }
+
+  public closeConnection(id: string): { closed: boolean; nextActiveId: string } {
+    const idx = this.data.openIds.indexOf(id)
+    if (idx === -1) {
+      return { closed: false, nextActiveId: this.data.activeId }
+    }
+    // Keep the sole local tab open as the fallback workspace
+    if (this.data.openIds.length <= 1 && id === 'local') {
+      return { closed: false, nextActiveId: 'local' }
+    }
+
+    this.data.openIds.splice(idx, 1)
+    if (this.data.openIds.length === 0) {
+      this.data.openIds.push('local')
+    }
+
+    if (this.data.activeId === id) {
+      this.data.activeId = this.data.openIds[idx] || this.data.openIds[idx - 1] || this.data.openIds[0] || 'local'
+    }
+
+    this.save()
+    return { closed: true, nextActiveId: this.data.activeId }
+  }
+
+  public getShortcutConnectionId(): string {
+    if (this.data.connections.some((c) => c.id === this.data.shortcutConnectionId)) {
+      return this.data.shortcutConnectionId
+    }
+    return 'local'
+  }
+
+  public setShortcutConnectionId(id: string): boolean {
+    if (!this.data.connections.some((c) => c.id === id)) {
+      return false
+    }
+    this.data.shortcutConnectionId = id
+    this.save()
+    return true
+  }
+
+  public setActiveId(id: string): boolean {
+    return this.openConnection(id)
   }
 
   public saveConnection(input: Omit<ServerConnection, 'createdAt' | 'id'> & { id?: string }): ServerConnection {
@@ -176,8 +250,18 @@ export class ConnectionStore {
     const lenBefore = this.data.connections.length
     this.data.connections = this.data.connections.filter((c) => c.id !== id)
     if (this.data.connections.length < lenBefore) {
+      const openIdx = this.data.openIds.indexOf(id)
+      if (openIdx !== -1) {
+        this.data.openIds.splice(openIdx, 1)
+      }
+      if (this.data.openIds.length === 0) {
+        this.data.openIds.push('local')
+      }
       if (this.data.activeId === id) {
-        this.data.activeId = 'local'
+        this.data.activeId = this.data.openIds[openIdx] || this.data.openIds[openIdx - 1] || this.data.openIds[0] || 'local'
+      }
+      if (this.data.shortcutConnectionId === id) {
+        this.data.shortcutConnectionId = 'local'
       }
       this.save()
       return true

@@ -6,7 +6,6 @@ import * as stream from 'node:stream'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as url from 'node:url'
-import { app } from 'electron'
 import { ConnectionStore } from './connection-store'
 import { LocalServiceManager } from './service-manager'
 
@@ -27,56 +26,65 @@ const MIME_TYPES: Record<string, string> = {
   '.ttf': 'font/ttf',
 }
 
-export class DesktopProxy {
+export interface ProxyTarget {
+  host: string
+  port: number
+  isHttps: boolean
+  basePath: string
+  allowInsecureTls: boolean
+}
+
+function resolveDefaultWebDir(): string {
+  // 1. Packaged directory
+  const resourcesPath = typeof process !== 'undefined' && process.resourcesPath ? process.resourcesPath : ''
+  if (resourcesPath) {
+    const packagedPath = path.join(resourcesPath, 'web')
+    if (fs.existsSync(path.join(packagedPath, 'index.html'))) {
+      return packagedPath
+    }
+  }
+
+  // 2. Development directory
+  const devPath = path.resolve(__dirname, '../../../web/dist')
+  if (fs.existsSync(path.join(devPath, 'index.html'))) {
+    return devPath
+  }
+
+  const cwdPath = path.resolve(process.cwd(), 'web/dist')
+  if (fs.existsSync(path.join(cwdPath, 'index.html'))) {
+    return cwdPath
+  }
+
+  return devPath
+}
+
+export class ConnectionProxy {
   private server: http.Server
   private port: number = 0
   private webDir: string
-  // Long-lived data connections currently threaded to the active backend:
-  // SSE event streams and WebSocket upgrades. getTarget() is re-resolved per
-  // request, so a connection switch only affects future requests — these
-  // established sockets keep piping frames from the OLD backend environment
-  // until set ends. closeAllConnections() must be called on switch so clients
-  // reconnect (and their subscriptions re-establish) against the new target.
+  // Long-lived data connections currently piped to this proxy's backend target:
+  // SSE event streams and WebSocket upgrades.
   private activeConnections = new Set<{ client: stream.Duplex; target: stream.Duplex }>()
 
   constructor(
-    private connectionStore: ConnectionStore,
-    private serviceManager: LocalServiceManager,
+    private targetResolver: () => ProxyTarget | null,
     customWebDir?: string,
   ) {
-    this.webDir = customWebDir || this.resolveWebDir()
+    this.webDir = customWebDir || resolveDefaultWebDir()
     this.server = http.createServer((req, res) => this.handleHttpRequest(req, res))
     this.server.on('upgrade', (req, socket, head) => this.handleUpgrade(req, socket, head))
     // SSE frames are small and flushed per frame; leave Nagle on and the
     // renderer-visible stream stalls in multi-second batches until delayed
     // ACKs release them. Disable coalescing on every accepted connection.
-    this.server.on('connection', (socket: import('node:net').Socket) => {
+    this.server.on('connection', (socket: net.Socket) => {
       socket.setNoDelay(true)
     })
   }
 
-  private resolveWebDir(): string {
-    // 1. Packaged directory
-    const packagedPath = path.join(process.resourcesPath, 'web')
-    if (fs.existsSync(path.join(packagedPath, 'index.html'))) {
-      return packagedPath
+  public async start(preferredPort: number = 0): Promise<number> {
+    if (this.port > 0 && this.server.listening) {
+      return this.port
     }
-
-    // 2. Development directory
-    const devPath = path.resolve(__dirname, '../../../web/dist')
-    if (fs.existsSync(path.join(devPath, 'index.html'))) {
-      return devPath
-    }
-
-    const cwdPath = path.resolve(process.cwd(), 'web/dist')
-    if (fs.existsSync(path.join(cwdPath, 'index.html'))) {
-      return cwdPath
-    }
-
-    return devPath
-  }
-
-  public async start(preferredPort: number = 27182): Promise<number> {
     return new Promise((resolve, reject) => {
       const tryListen = (port: number) => {
         const onError = (err: any) => {
@@ -105,10 +113,8 @@ export class DesktopProxy {
   }
 
   /**
-   * Hard-cut every long-lived connection piped to the current backend target.
-   * Called on connection switch: without it, established SSE/WS streams keep
-   * delivering events from the previous environment while new subscriptions
-   * reach the new one (lost or cross-environment events).
+   * Hard-cut every long-lived connection piped to the backend target.
+   * Used when editing a connection's endpoint/TLS settings or shutting down.
    */
   public closeAllConnections(): void {
     for (const { client, target } of [...this.activeConnections]) {
@@ -120,42 +126,16 @@ export class DesktopProxy {
 
   public async stop(): Promise<void> {
     this.closeAllConnections()
+    if (!this.server.listening) {
+      this.port = 0
+      return
+    }
     return new Promise((resolve) => {
-      this.server.close(() => resolve())
+      this.server.close(() => {
+        this.port = 0
+        resolve()
+      })
     })
-  }
-
-  private getTarget(): {
-    host: string
-    port: number
-    isHttps: boolean
-    basePath: string
-    allowInsecureTls: boolean
-  } | null {
-    const active = this.connectionStore.getActiveConnection()
-    if (active.type === 'local') {
-      const localPort = this.serviceManager.getPort()
-      if (!localPort) return null
-      return { host: '127.0.0.1', port: localPort, isHttps: false, basePath: '', allowInsecureTls: false }
-    }
-
-    if (active.type === 'remote' && active.url) {
-      try {
-        const parsed = new url.URL(active.url)
-        const isHttps = parsed.protocol === 'https:'
-        const port = parsed.port ? parseInt(parsed.port, 10) : (isHttps ? 443 : 80)
-        return {
-          host: parsed.hostname,
-          port,
-          isHttps,
-          basePath: parsed.pathname.replace(/\/+$/, ''),
-          allowInsecureTls: Boolean(active.allowInsecureTls),
-        }
-      } catch (e) {
-        console.error('[DesktopProxy] Invalid remote URL:', active.url, e)
-      }
-    }
-    return null
   }
 
   private handleHttpRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
@@ -163,7 +143,7 @@ export class DesktopProxy {
     const parsedUrl = url.parse(reqUrl)
     const pathname = parsedUrl.pathname || '/'
 
-    // Pass through API, Service Proxy, and MCP gateway requests to the active backend
+    // Pass through API, Service Proxy, and MCP gateway requests to the backend
     if (
       pathname.startsWith('/api') ||
       pathname.startsWith('/proxy') ||
@@ -228,7 +208,7 @@ export class DesktopProxy {
     pathname: string,
     search: string,
   ): void {
-    const target = this.getTarget()
+    const target = this.targetResolver()
     if (!target) {
       res.writeHead(503, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: 'service_unavailable', message: 'Backend service is not running or not configured' }))
@@ -265,9 +245,6 @@ export class DesktopProxy {
         if (targetRes.headers['content-type']?.includes('text/event-stream')) {
           res.flushHeaders()
         }
-        // Stream response body (works for JSON, SSE, binaries)
-        // SSE responses stay alive across a possible backend switch later:
-        // register the piped pair so closeAllConnections() can cut it.
         const isEventStream = (targetRes.headers['content-type'] || '').includes('text/event-stream')
         if (isEventStream && res.socket && targetRes.socket) {
           const entry = { client: res.socket, target: targetRes.socket }
@@ -287,7 +264,7 @@ export class DesktopProxy {
     )
 
     proxyReq.on('error', (err) => {
-      console.error('[DesktopProxy] HTTP proxy error:', err.message)
+      console.error('[ConnectionProxy] HTTP proxy error:', err.message)
       if (!res.headersSent) {
         res.writeHead(502, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: 'bad_gateway', message: `Failed to connect to backend: ${err.message}` }))
@@ -304,7 +281,7 @@ export class DesktopProxy {
   }
 
   private handleUpgrade(req: http.IncomingMessage, socket: stream.Duplex, head: Buffer): void {
-    const target = this.getTarget()
+    const target = this.targetResolver()
     if (!target) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n')
       socket.destroy()
@@ -339,8 +316,6 @@ export class DesktopProxy {
       if (head && head.length > 0) {
         targetSocket.write(head)
       }
-      // Register the piped pair so closeAllConnections() can cut the tunnel
-      // on a backend switch.
       const wsEntry = { client: socket, target: targetSocket }
       const wsCleanup = () => {
         this.activeConnections.delete(wsEntry)
@@ -363,7 +338,7 @@ export class DesktopProxy {
     // Bind error listener synchronously before connect completes so a refused
     // or failed upstream dial never crashes the main process.
     targetSocket.on('error', (err: Error) => {
-      console.error('[DesktopProxy] WebSocket target socket error:', err.message)
+      console.error('[ConnectionProxy] WebSocket target socket error:', err.message)
       if (!socket.destroyed) {
         if (socket.writable && !targetSocket.writableEnded) {
           try {
@@ -377,8 +352,110 @@ export class DesktopProxy {
     })
 
     socket.on('error', (err: Error) => {
-      console.error('[DesktopProxy] WebSocket client socket error:', err.message)
+      console.error('[ConnectionProxy] WebSocket client socket error:', err.message)
       targetSocket.destroy()
     })
+  }
+}
+
+export class ProxyManager {
+  private proxies = new Map<string, ConnectionProxy>()
+  private pendingStarts = new Map<string, Promise<number>>()
+  private webDir: string
+
+  constructor(
+    private connectionStore: ConnectionStore,
+    private serviceManager: LocalServiceManager,
+    customWebDir?: string,
+  ) {
+    this.webDir = customWebDir || resolveDefaultWebDir()
+  }
+
+  private resolveTarget(connId: string): ProxyTarget | null {
+    const conn = this.connectionStore.getRawConnection(connId)
+    if (!conn) {
+      return null
+    }
+    if (conn.type === 'local') {
+      const localPort = this.serviceManager.getPort()
+      if (!localPort) return null
+      return { host: '127.0.0.1', port: localPort, isHttps: false, basePath: '', allowInsecureTls: false }
+    }
+    if (conn.type === 'remote' && conn.url) {
+      try {
+        const parsed = new url.URL(conn.url)
+        const isHttps = parsed.protocol === 'https:'
+        const port = parsed.port ? parseInt(parsed.port, 10) : (isHttps ? 443 : 80)
+        return {
+          host: parsed.hostname,
+          port,
+          isHttps,
+          basePath: parsed.pathname.replace(/\/+$/, ''),
+          allowInsecureTls: Boolean(conn.allowInsecureTls),
+        }
+      } catch (e) {
+        console.error(`[ProxyManager] Invalid remote URL for ${connId}:`, conn.url, e)
+      }
+    }
+    return null
+  }
+
+  public async ensureProxy(connId: string): Promise<number> {
+    const existing = this.proxies.get(connId)
+    if (existing && existing.getPort() > 0) {
+      return existing.getPort()
+    }
+
+    const pending = this.pendingStarts.get(connId)
+    if (pending) {
+      return pending
+    }
+
+    const proxy = existing || new ConnectionProxy(() => this.resolveTarget(connId), this.webDir)
+    this.proxies.set(connId, proxy)
+
+    const startPromise = proxy.start(0).finally(() => {
+      this.pendingStarts.delete(connId)
+    })
+    this.pendingStarts.set(connId, startPromise)
+    return startPromise
+  }
+
+  public getPort(connId: string): number | null {
+    const port = this.proxies.get(connId)?.getPort()
+    return port && port > 0 ? port : null
+  }
+
+  public async restartProxy(connId: string): Promise<number> {
+    const existing = this.proxies.get(connId)
+    if (existing) {
+      // Keep the same loopback origin/port so partition cookies/localStorage stay valid,
+      // while cutting established SSE/WS tunnels so new requests pick up updated config.
+      existing.closeAllConnections()
+      if (existing.getPort() > 0) {
+        return existing.getPort()
+      }
+    }
+    return this.ensureProxy(connId)
+  }
+
+  public async closeProxy(connId: string): Promise<void> {
+    const pending = this.pendingStarts.get(connId)
+    if (pending) {
+      try {
+        await pending
+      } catch {
+        // Ignore startup errors during close
+      }
+    }
+    const existing = this.proxies.get(connId)
+    if (!existing) return
+    this.proxies.delete(connId)
+    await existing.stop()
+  }
+
+  public async stopAll(): Promise<void> {
+    const ids = [...new Set([...this.proxies.keys(), ...this.pendingStarts.keys()])]
+    await Promise.all(ids.map((id) => this.closeProxy(id)))
   }
 }

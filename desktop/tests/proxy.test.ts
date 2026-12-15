@@ -5,37 +5,22 @@ import * as net from 'node:net'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as os from 'node:os'
-import { DesktopProxy } from '../src/main/proxy'
+import { ConnectionProxy, ProxyManager } from '../src/main/proxy'
 import { ConnectionStore } from '../src/main/connection-store'
 import { LocalServiceManager } from '../src/main/service-manager'
 
-describe('DesktopProxy', () => {
-  let tempUserDataDir: string
-  let tempWebDir: string
-  let mockRemoteServer: http.Server
-  let mockRemotePort: number = 0
-  let proxy: DesktopProxy
-  let store: ConnectionStore
-  let serviceManager: LocalServiceManager
-
-  before(async () => {
-    tempUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-test-proxy-user-'))
-    tempWebDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-test-proxy-web-'))
-
-    // Prepare mock web assets
-    fs.writeFileSync(path.join(tempWebDir, 'index.html'), '<!DOCTYPE html><html><body>Test UI</body></html>', 'utf-8')
-    fs.writeFileSync(path.join(tempWebDir, 'test.js'), 'console.log("hello test");', 'utf-8')
-
-    // Start a mock remote server
-    mockRemoteServer = http.createServer((req, res) => {
+function createMockServer(versionTag: string): Promise<{ server: http.Server; port: number; sseSockets: Set<net.Socket> }> {
+  return new Promise((resolve) => {
+    const sseSockets = new Set<net.Socket>()
+    const server = http.createServer((req, res) => {
       if (req.url === '/api/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ status: 'ok', version: '2.0.0-remote' }))
+        res.end(JSON.stringify({ status: 'ok', version: versionTag }))
         return
       }
       if (req.url === '/mcp') {
         res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ jsonrpc: '2.0', result: { ok: true } }))
+        res.end(JSON.stringify({ jsonrpc: '2.0', result: { ok: true, target: versionTag } }))
         return
       }
       if (req.url === '/api/sse') {
@@ -44,7 +29,13 @@ describe('DesktopProxy', () => {
           'Cache-Control': 'no-cache',
           Connection: 'keep-alive',
         })
-        res.write(':keep-alive\n\n')
+        res.write(`data: ${versionTag}\n\n`)
+        if (res.socket) {
+          sseSockets.add(res.socket)
+          res.on('close', () => {
+            if (res.socket) sseSockets.delete(res.socket)
+          })
+        }
         return
       }
       if (req.url === '/api/echo' && req.method === 'POST') {
@@ -56,7 +47,7 @@ describe('DesktopProxy', () => {
             'X-Echo-Host': req.headers.host || '',
             'X-Echo-Origin': (req.headers.origin as string) || '',
           })
-          res.end(JSON.stringify({ received: body }))
+          res.end(JSON.stringify({ received: body, target: versionTag }))
         })
         return
       }
@@ -64,106 +55,145 @@ describe('DesktopProxy', () => {
       res.end('Not Found')
     })
 
-    await new Promise<void>((resolve) => {
-      mockRemoteServer.listen(0, '127.0.0.1', () => {
-        const addr = mockRemoteServer.address() as any
-        mockRemotePort = addr.port
-        resolve()
-      })
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address() as net.AddressInfo
+      resolve({ server, port: addr.port, sseSockets })
     })
+  })
+}
+
+function httpGet(targetUrl: string): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    http.get(targetUrl, (res) => {
+      let body = ''
+      res.on('data', (c) => (body += c))
+      res.on('end', () => resolve({ status: res.statusCode || 0, headers: res.headers, body }))
+    }).on('error', reject)
+  })
+}
+
+describe('ProxyManager & ConnectionProxy', () => {
+  let tempUserDataDir: string
+  let tempWebDir: string
+  let mockServerA: http.Server
+  let mockPortA = 0
+  let mockServerB: http.Server
+  let mockPortB = 0
+  let proxyManager: ProxyManager
+  let store: ConnectionStore
+  let serviceManager: LocalServiceManager
+
+  before(async () => {
+    tempUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-test-proxy-user-'))
+    tempWebDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-test-proxy-web-'))
+
+    fs.writeFileSync(path.join(tempWebDir, 'index.html'), '<!DOCTYPE html><html><body>Test UI</body></html>', 'utf-8')
+    fs.writeFileSync(path.join(tempWebDir, 'test.js'), 'console.log("hello test");', 'utf-8')
+
+    const srvA = await createMockServer('2.0.0-remote-a')
+    mockServerA = srvA.server
+    mockPortA = srvA.port
+
+    const srvB = await createMockServer('2.0.0-remote-b')
+    mockServerB = srvB.server
+    mockPortB = srvB.port
 
     store = new ConnectionStore(tempUserDataDir)
     serviceManager = new LocalServiceManager()
-    proxy = new DesktopProxy(store, serviceManager, tempWebDir)
-    await proxy.start()
+    proxyManager = new ProxyManager(store, serviceManager, tempWebDir)
   })
 
   after(async () => {
-    await proxy.stop()
-    await new Promise<void>((resolve) => mockRemoteServer.close(() => resolve()))
+    await proxyManager.stopAll()
+    await new Promise<void>((resolve) => mockServerA.close(() => resolve()))
+    await new Promise<void>((resolve) => mockServerB.close(() => resolve()))
     try {
       fs.rmSync(tempUserDataDir, { recursive: true, force: true })
       fs.rmSync(tempWebDir, { recursive: true, force: true })
     } catch {}
   })
 
-  it('serves static assets from webDir', async () => {
-    const proxyPort = proxy.getPort()
-    assert.ok(proxyPort > 0)
+  it('serves static assets from webDir and blocks path traversal', async () => {
+    const localPort = await proxyManager.ensureProxy('local')
+    assert.ok(localPort > 0)
 
-    // Request test.js
-    const jsContent = await new Promise<string>((resolve, reject) => {
-      http.get(`http://127.0.0.1:${proxyPort}/test.js`, (res) => {
-        assert.strictEqual(res.statusCode, 200)
-        assert.ok(res.headers['content-type']?.includes('application/javascript'))
-        let body = ''
-        res.on('data', (c) => (body += c))
-        res.on('end', () => resolve(body))
-      }).on('error', reject)
-    })
-    assert.strictEqual(jsContent, 'console.log("hello test");')
+    const jsRes = await httpGet(`http://127.0.0.1:${localPort}/test.js`)
+    assert.strictEqual(jsRes.status, 200)
+    assert.ok(jsRes.headers['content-type']?.includes('application/javascript'))
+    assert.strictEqual(jsRes.body, 'console.log("hello test");')
 
-    // Request non-existent asset route -> falls back to index.html (SPA Fallback)
-    const spaContent = await new Promise<string>((resolve, reject) => {
-      http.get(`http://127.0.0.1:${proxyPort}/projects/123/sessions`, (res) => {
-        assert.strictEqual(res.statusCode, 200)
-        assert.ok(res.headers['content-type']?.includes('text/html'))
-        let body = ''
-        res.on('data', (c) => (body += c))
-        res.on('end', () => resolve(body))
-      }).on('error', reject)
+    const spaRes = await httpGet(`http://127.0.0.1:${localPort}/projects/123/sessions`)
+    assert.strictEqual(spaRes.status, 200)
+    assert.ok(spaRes.headers['content-type']?.includes('text/html'))
+    assert.ok(spaRes.body.includes('Test UI'))
+
+    const traversalRes = await new Promise<{ status: number }>((resolve, reject) => {
+      const req = http.request(
+        { host: '127.0.0.1', port: localPort, path: '/..%2f..%2fetc%2fpasswd', method: 'GET' },
+        (res) => {
+          res.resume()
+          res.on('end', () => resolve({ status: res.statusCode || 0 }))
+        },
+      )
+      req.on('error', reject)
+      req.end()
     })
-    assert.ok(spaContent.includes('Test UI'))
+    assert.strictEqual(traversalRes.status, 403)
   })
 
-  it('returns 503 when local service is not running and active is local', async () => {
-    const proxyPort = proxy.getPort()
-    const resData = await new Promise<{ status: number; body: string }>((resolve, reject) => {
-      http.get(`http://127.0.0.1:${proxyPort}/api/health`, (res) => {
-        let body = ''
-        res.on('data', (c) => (body += c))
-        res.on('end', () => resolve({ status: res.statusCode || 0, body }))
-      }).on('error', reject)
-    })
-
-    assert.strictEqual(resData.status, 503)
-    const parsed = JSON.parse(resData.body)
+  it('returns 503 when local service is not running', async () => {
+    const localPort = await proxyManager.ensureProxy('local')
+    const res = await httpGet(`http://127.0.0.1:${localPort}/api/health`)
+    assert.strictEqual(res.status, 503)
+    const parsed = JSON.parse(res.body)
     assert.strictEqual(parsed.error, 'service_unavailable')
   })
 
-  it('transparently proxies API calls to remote server and rewrites Host/Origin', async () => {
-    // Register and switch to remote server
-    const remote = store.saveConnection({
-      name: '测试远程服',
+  it('forwards API and /mcp calls concurrently to distinct remote targets without cross-talk', async () => {
+    const remA = store.saveConnection({
+      name: '远程服 A',
       type: 'remote',
-      url: `http://127.0.0.1:${mockRemotePort}`,
+      url: `http://127.0.0.1:${mockPortA}`,
     })
-    store.setActiveId(remote.id)
-
-    const proxyPort = proxy.getPort()
-
-    // Test GET /api/health through proxy
-    const health = await new Promise<any>((resolve, reject) => {
-      http.get(`http://127.0.0.1:${proxyPort}/api/health`, (res) => {
-        assert.strictEqual(res.statusCode, 200)
-        let body = ''
-        res.on('data', (c) => (body += c))
-        res.on('end', () => resolve(JSON.parse(body)))
-      }).on('error', reject)
+    const remB = store.saveConnection({
+      name: '远程服 B',
+      type: 'remote',
+      url: `http://127.0.0.1:${mockPortB}`,
     })
 
-    assert.strictEqual(health.status, 'ok')
-    assert.strictEqual(health.version, '2.0.0-remote')
+    const [portA, portB] = await Promise.all([
+      proxyManager.ensureProxy(remA.id),
+      proxyManager.ensureProxy(remB.id),
+    ])
 
-    // Test POST /api/echo with custom Origin header
+    assert.ok(portA > 0)
+    assert.ok(portB > 0)
+    assert.notStrictEqual(portA, portB)
+    assert.strictEqual(proxyManager.getPort(remA.id), portA)
+    assert.strictEqual(proxyManager.getPort(remB.id), portB)
+
+    // Verify both proxies route independently and concurrently
+    const [healthA, healthB, mcpA, mcpB] = await Promise.all([
+      httpGet(`http://127.0.0.1:${portA}/api/health`),
+      httpGet(`http://127.0.0.1:${portB}/api/health`),
+      httpGet(`http://127.0.0.1:${portA}/mcp`),
+      httpGet(`http://127.0.0.1:${portB}/mcp`),
+    ])
+
+    assert.strictEqual(JSON.parse(healthA.body).version, '2.0.0-remote-a')
+    assert.strictEqual(JSON.parse(healthB.body).version, '2.0.0-remote-b')
+    assert.strictEqual(JSON.parse(mcpA.body).result.target, '2.0.0-remote-a')
+    assert.strictEqual(JSON.parse(mcpB.body).result.target, '2.0.0-remote-b')
+
+    // Verify Host and Origin header rewriting
     const postRes = await new Promise<{ headers: http.IncomingHttpHeaders; body: any }>((resolve, reject) => {
       const req = http.request(
-        `http://127.0.0.1:${proxyPort}/api/echo`,
+        `http://127.0.0.1:${portA}/api/echo`,
         {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Origin: `http://127.0.0.1:${proxyPort}`,
+            Origin: `http://127.0.0.1:${portA}`,
           },
         },
         (res) => {
@@ -173,39 +203,77 @@ describe('DesktopProxy', () => {
         },
       )
       req.on('error', reject)
-      req.write(JSON.stringify({ message: 'ping from desktop' }))
+      req.write(JSON.stringify({ message: 'ping' }))
       req.end()
     })
 
-    assert.strictEqual(postRes.body.received, JSON.stringify({ message: 'ping from desktop' }))
-    // Verify Host and Origin headers were rewritten to match target
-    assert.strictEqual(postRes.headers['x-echo-host'], `127.0.0.1:${mockRemotePort}`)
-    assert.strictEqual(postRes.headers['x-echo-origin'], `http://127.0.0.1:${mockRemotePort}`)
+    assert.strictEqual(postRes.body.target, '2.0.0-remote-a')
+    assert.strictEqual(postRes.headers['x-echo-host'], `127.0.0.1:${mockPortA}`)
+    assert.strictEqual(postRes.headers['x-echo-origin'], `http://127.0.0.1:${mockPortA}`)
+
+    // Keep SSE open on both A and B, close A, and verify B stays alive
+    let sseAClosed = false
+    let sseBClosed = false
+    await new Promise<void>((resolve) => {
+      const reqA = http.get(`http://127.0.0.1:${portA}/api/sse`, (res) => {
+        res.on('close', () => { sseAClosed = true })
+        res.once('data', () => resolve())
+      })
+      reqA.on('error', () => { sseAClosed = true })
+    })
+    await new Promise<void>((resolve) => {
+      const reqB = http.get(`http://127.0.0.1:${portB}/api/sse`, (res) => {
+        res.on('close', () => { sseBClosed = true })
+        res.once('data', () => resolve())
+      })
+      reqB.on('error', () => { sseBClosed = true })
+    })
+
+    await proxyManager.closeProxy(remA.id)
+    assert.strictEqual(proxyManager.getPort(remA.id), null)
+    assert.strictEqual(proxyManager.getPort(remB.id), portB)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.strictEqual(sseAClosed, true)
+    assert.strictEqual(sseBClosed, false)
+
+    // B still serves requests cleanly
+    const healthBAfter = await httpGet(`http://127.0.0.1:${portB}/api/health`)
+    assert.strictEqual(JSON.parse(healthBAfter.body).version, '2.0.0-remote-b')
   })
 
-  it('blocks static path traversal attempts outside webDir', async () => {
-    const proxyPort = proxy.getPort()
-    const resData = await new Promise<{ status: number }>((resolve, reject) => {
-      const req = http.request(
-        {
-          host: '127.0.0.1',
-          port: proxyPort,
-          path: '/..%2f..%2fetc%2fpasswd',
-          method: 'GET',
-        },
-        (res) => {
-          res.resume()
-          res.on('end', () => resolve({ status: res.statusCode || 0 }))
-        },
-      )
-      req.on('error', reject)
-      req.end()
+  it('restarts proxy connections when remote URL is updated without affecting other connections', async () => {
+    const rem = store.saveConnection({
+      name: '可编辑远程服',
+      type: 'remote',
+      url: `http://127.0.0.1:${mockPortA}`,
     })
-    assert.strictEqual(resData.status, 403)
+    const port = await proxyManager.ensureProxy(rem.id)
+
+    let sseClosed = false
+    await new Promise<void>((resolve) => {
+      const req = http.get(`http://127.0.0.1:${port}/api/sse`, (res) => {
+        res.on('close', () => { sseClosed = true })
+        res.once('data', () => resolve())
+      })
+      req.on('error', () => { sseClosed = true })
+    })
+
+    store.saveConnection({
+      id: rem.id,
+      name: rem.name,
+      type: 'remote',
+      url: `http://127.0.0.1:${mockPortB}`,
+    })
+    const newPort = await proxyManager.restartProxy(rem.id)
+    assert.strictEqual(newPort, port)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.strictEqual(sseClosed, true)
+
+    const health = await httpGet(`http://127.0.0.1:${newPort}/api/health`)
+    assert.strictEqual(JSON.parse(health.body).version, '2.0.0-remote-b')
   })
 
   it('returns 502 instead of crashing when WebSocket upgrade upstream is unreachable', async () => {
-    // Grab an unused port by listening and closing immediately.
     const unusedPort = await new Promise<number>((resolve) => {
       const s = net.createServer()
       s.listen(0, '127.0.0.1', () => {
@@ -219,19 +287,16 @@ describe('DesktopProxy', () => {
       type: 'remote',
       url: `http://127.0.0.1:${unusedPort}`,
     })
-    store.setActiveId(deadRemote.id)
+    const port = await proxyManager.ensureProxy(deadRemote.id)
 
-    const proxyPort = proxy.getPort()
     const statusLine = await new Promise<string>((resolve, reject) => {
-      const client = net.connect({ host: '127.0.0.1', port: proxyPort }, () => {
+      const client = net.connect({ host: '127.0.0.1', port }, () => {
         client.write(
-          `GET /api/terminal/ws/1 HTTP/1.1\r\nHost: 127.0.0.1:${proxyPort}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+          `GET /api/terminal/ws/1 HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`,
         )
       })
       let data = ''
-      client.on('data', (chunk) => {
-        data += chunk.toString('utf-8')
-      })
+      client.on('data', (chunk) => { data += chunk.toString('utf-8') })
       client.on('end', () => resolve(data))
       client.on('close', () => resolve(data))
       client.on('error', reject)
@@ -240,28 +305,14 @@ describe('DesktopProxy', () => {
     assert.ok(statusLine.startsWith('HTTP/1.1 502'), `expected 502 response, got: ${statusLine}`)
   })
 
-  it('forwards /mcp requests and closes cleanly even with active SSE streams', async () => {
-    const remote = store.saveConnection({
-      name: 'MCP 测试远程服',
-      type: 'remote',
-      url: `http://127.0.0.1:${mockRemotePort}`,
-    })
-    store.setActiveId(remote.id)
-
-    const dedicatedProxy = new DesktopProxy(store, serviceManager, tempWebDir)
+  it('ConnectionProxy closes cleanly even with active SSE streams', async () => {
+    const dedicatedProxy = new ConnectionProxy(
+      () => ({ host: '127.0.0.1', port: mockPortA, isHttps: false, basePath: '', allowInsecureTls: false }),
+      tempWebDir,
+    )
     const port = await dedicatedProxy.start(0)
 
-    const mcpRes = await new Promise<any>((resolve, reject) => {
-      http.get(`http://127.0.0.1:${port}/mcp`, (res) => {
-        assert.strictEqual(res.statusCode, 200)
-        let body = ''
-        res.on('data', (c) => (body += c))
-        res.on('end', () => resolve(JSON.parse(body)))
-      }).on('error', reject)
-    })
-    assert.strictEqual(mcpRes.result?.ok, true)
-
-    await new Promise<void>((resolve, reject) => {
+    await new Promise<void>((resolve) => {
       const req = http.get(`http://127.0.0.1:${port}/api/sse`, (res) => {
         assert.strictEqual(res.statusCode, 200)
         res.once('data', () => resolve())

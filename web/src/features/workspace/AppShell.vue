@@ -20,8 +20,10 @@ import { useOpenTabsStore, tabKey, type OpenTab } from '../../stores/openTabs'
 import { useSettingsStore } from '../../stores/settings'
 import { useTasksStore } from '../../stores/tasks'
 import { useDraftsStore } from '../../stores/drafts'
+import { useInteractionsStore } from '../../stores/interactions'
 import { setOpenTabsTrimGuard } from '../../stores/openTabs'
 import { useFileTreeStateStore } from '../../stores/fileTreeState'
+import { isDesktopApp, isStandaloneWindow } from '../../shared/desktop'
 import CategoryRail from './CategoryRail.vue'
 import ProjectManageDialog from '../projects/ProjectManageDialog.vue'
 import ProjectsManagementDialog from '../projects/ProjectsManagementDialog.vue'
@@ -52,6 +54,7 @@ const fileTreeState = useFileTreeStateStore()
 const settings = useSettingsStore()
 const tasksStore = useTasksStore()
 const drafts = useDraftsStore()
+const interactions = useInteractionsStore()
 const workspaceDock = useWorkspaceDockStore()
 
 function onAddCodeCommentFromDock(card: any) {
@@ -436,8 +439,57 @@ function onAppShellKeydown(e: KeyboardEvent) {
   }
 }
 
+let desktopActivityTimer: ReturnType<typeof setTimeout> | null = null
+let removeDesktopNavigateListener: (() => void) | null = null
+
+function computeDesktopActivity() {
+  const runningSessions = sessions.runningSessionIds.length
+  const pendingPermissions = Object.values(interactions.permissions).reduce(
+    (sum, list) => sum + list.length,
+    0,
+  )
+  const pendingForms = Object.values(interactions.forms).reduce(
+    (sum, list) => sum + list.length,
+    0,
+  )
+  return {
+    runningSessions,
+    pendingInteractions: pendingPermissions + pendingForms,
+  }
+}
+
+function scheduleDesktopActivityReport() {
+  if (!(isDesktopApp || (typeof window !== 'undefined' && Boolean(window.desktopAPI))) || isStandaloneWindow()) {
+    return
+  }
+  if (desktopActivityTimer) {
+    clearTimeout(desktopActivityTimer)
+  }
+  desktopActivityTimer = setTimeout(() => {
+    desktopActivityTimer = null
+    window.desktopAPI?.reportActivity?.(computeDesktopActivity())
+  }, 300)
+}
+
+watch(
+  computeDesktopActivity,
+  () => {
+    scheduleDesktopActivityReport()
+  },
+)
+
 onMounted(async () => {
   window.addEventListener('keydown', onAppShellKeydown, true)
+  if ((isDesktopApp || (typeof window !== 'undefined' && Boolean(window.desktopAPI))) && !isStandaloneWindow()) {
+    window.desktopAPI?.reportActivity?.(computeDesktopActivity())
+    if (window.desktopAPI?.onNavigate) {
+      removeDesktopNavigateListener = window.desktopAPI.onNavigate((routePath) => {
+        if (routePath) {
+          void router.push(routePath)
+        }
+      })
+    }
+  }
   // The backend catalog facts (labels, order, service support) are read by
   // every session tag and session row, so they load with the shell, once.
   void agents.loadBackends()
@@ -467,6 +519,14 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onAppShellKeydown, true)
+  if (desktopActivityTimer) {
+    clearTimeout(desktopActivityTimer)
+    desktopActivityTimer = null
+  }
+  if (removeDesktopNavigateListener) {
+    removeDesktopNavigateListener()
+    removeDesktopNavigateListener = null
+  }
 })
 
 function syncWorkspaceScope() {

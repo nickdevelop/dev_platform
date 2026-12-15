@@ -20,12 +20,39 @@ export interface LocalServiceStatus {
   error?: string
 }
 
+export interface ConnectionActivity {
+  runningSessions: number
+  pendingInteractions: number
+}
+
+export interface ConnectionRuntimeInfo {
+  id: string
+  state: ConnectionState
+  loaded: boolean
+  proxyPort?: number
+  runningSessions: number
+  pendingInteractions: number
+  statusMessage?: string
+}
+
 export interface DesktopStatus {
   activeConnectionId: string
+  selfConnectionId: string
+  openConnectionIds: string[]
+  shortcutConnectionId: string
   connectionState: ConnectionState
   statusMessage?: string
   localService: LocalServiceStatus
   proxyPort: number
+  runtimes: Record<string, ConnectionRuntimeInfo>
+}
+
+export interface ShellState {
+  connections: ServerConnection[]
+  activeConnectionId: string
+  openConnectionIds: string[]
+  shortcutConnectionId: string
+  runtimes: Record<string, ConnectionRuntimeInfo>
 }
 
 export interface TestConnectionResult {
@@ -60,10 +87,15 @@ export interface DesktopIpcApi {
   saveConnection: (connection: Omit<ServerConnection, 'createdAt' | 'id'> & { id?: string }) => Promise<ServerConnection>
   removeConnection: (id: string) => Promise<boolean>
   switchConnection: (id: string) => Promise<DesktopStatus>
+  openConnection: (id: string) => Promise<DesktopStatus>
+  closeConnection: (id: string) => Promise<DesktopStatus>
+  setShortcutConnection: (id: string) => Promise<DesktopStatus>
+  reportActivity: (activity: ConnectionActivity) => void
   getStatus: () => Promise<DesktopStatus>
   testConnection: (url: string, token?: string, allowInsecureTls?: boolean) => Promise<TestConnectionResult>
   openDirectoryDialog: (defaultPath?: string) => Promise<string | null>
   onStatusChanged: (callback: (status: DesktopStatus) => void) => () => void
+  onNavigate: (callback: (routePath: string) => void) => () => void
   getShortcuts: () => Promise<ShortcutConfig>
   saveShortcuts: (config: ShortcutConfig) => Promise<SaveShortcutsResult>
   resetShortcuts: () => Promise<SaveShortcutsResult>
@@ -72,4 +104,13 @@ export interface DesktopIpcApi {
   onTerminalTabAppend: (callback: (payload: OpenTerminalTabPayload) => void) => () => void
   onTerminalCheckClose: (callback: () => void) => () => void
   respondTerminalClose: (allowClose: boolean) => void
+}
+
+export interface ShellIpcApi {
+  getState: () => Promise<ShellState>
+  onStateChanged: (callback: (state: ShellState) => void) => () => void
+  activateConnection: (id: string) => Promise<void>
+  closeConnection: (id: string) => Promise<void>
+  showTabContextMenu: (id: string) => Promise<void>
+  showAddConnectionMenu: () => Promise<void>
 }

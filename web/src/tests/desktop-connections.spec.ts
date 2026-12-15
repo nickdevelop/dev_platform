@@ -3,13 +3,14 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import ConnectionSettings from '../features/settings/ConnectionSettings.vue'
-import { useDesktopConnection, resetDesktopStateForTesting, type DesktopIpcApi } from '../shared/desktop'
-
-vi.mock('vue-router', () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-  }),
-}))
+import {
+  useDesktopConnection,
+  resetDesktopStateForTesting,
+  type DesktopIpcApi,
+  type DesktopStatus,
+} from '../shared/desktop'
+import { useOpenTabsStore } from '../stores/openTabs'
+import { useAuthStore } from '../stores/auth'
 
 describe('Desktop Connections & ConnectionSettings', () => {
   beforeEach(() => {
@@ -26,33 +27,103 @@ describe('Desktop Connections & ConnectionSettings', () => {
     expect(wrapper.text()).toContain('当前处于 Web 浏览器直连模式')
   })
 
-  it('loads connections and switches target in desktop environment', async () => {
+  it('computes isLocal strictly from selfConnectionId even when activeConnectionId differs', async () => {
     const mockConnections = [
-      { id: 'local', name: '本地内置服务', type: 'local', createdAt: 1000 },
-      { id: 'rem-1', name: '团队开发服', type: 'remote', url: 'http://192.168.1.100:8080', createdAt: 2000 },
+      { id: 'local', name: '本地内置服务', type: 'local' as const, createdAt: 1000 },
+      { id: 'rem-1', name: '团队开发服', type: 'remote' as const, url: 'http://192.168.1.100:8080', createdAt: 2000 },
     ]
 
-    const mockStatus = {
+    const remoteSelfStatus: DesktopStatus = {
       activeConnectionId: 'local',
-      connectionState: 'connected' as const,
+      selfConnectionId: 'rem-1',
+      openConnectionIds: ['local', 'rem-1'],
+      shortcutConnectionId: 'local',
+      connectionState: 'connected',
+      localService: { running: true, port: 18080 },
+      proxyPort: 34568,
+      runtimes: {
+        local: { id: 'local', state: 'connected', loaded: true, proxyPort: 34567, runningSessions: 0, pendingInteractions: 0 },
+        'rem-1': { id: 'rem-1', state: 'connected', loaded: true, proxyPort: 34568, runningSessions: 0, pendingInteractions: 0 },
+      },
+    }
+
+    ;(window as any).desktopAPI = {
+      getStatus: vi.fn().mockResolvedValue(remoteSelfStatus),
+      getConnections: vi.fn().mockResolvedValue(mockConnections),
+      onStatusChanged: vi.fn().mockReturnValue(() => {}),
+    }
+
+    const desktop = useDesktopConnection()
+    await desktop.refresh()
+
+    expect(desktop.activeConnection.value?.id).toBe('local')
+    expect(desktop.selfConnection.value?.id).toBe('rem-1')
+    expect(desktop.isLocal.value).toBe(false)
+
+    // Flip: selfConnection is local while activeConnection is remote
+    desktop.status.value = {
+      ...remoteSelfStatus,
+      activeConnectionId: 'rem-1',
+      selfConnectionId: 'local',
+    }
+    expect(desktop.selfConnection.value?.id).toBe('local')
+    expect(desktop.isLocal.value).toBe(true)
+  })
+
+  it('displays multi-connection runtimes and triggers open/close/shortcut without resetting stores', async () => {
+    const mockConnections = [
+      { id: 'local', name: '本地内置服务', type: 'local' as const, createdAt: 1000 },
+      { id: 'rem-1', name: '团队开发服', type: 'remote' as const, url: 'http://192.168.1.100:8080', createdAt: 2000 },
+      { id: 'rem-2', name: '预发测试服', type: 'remote' as const, url: 'http://192.168.1.101:8080', createdAt: 3000 },
+      { id: 'rem-3', name: '备用服务器', type: 'remote' as const, url: 'http://192.168.1.102:8080', createdAt: 4000 },
+    ]
+
+    const baseStatus: DesktopStatus = {
+      activeConnectionId: 'local',
+      selfConnectionId: 'local',
+      openConnectionIds: ['local', 'rem-1', 'rem-2'],
+      shortcutConnectionId: 'local',
+      connectionState: 'connected',
       localService: { running: true, port: 18080 },
       proxyPort: 34567,
+      runtimes: {
+        local: { id: 'local', state: 'connected', loaded: true, proxyPort: 34567, runningSessions: 0, pendingInteractions: 0 },
+        'rem-1': { id: 'rem-1', state: 'connected', loaded: true, proxyPort: 34568, runningSessions: 2, pendingInteractions: 0 },
+        'rem-2': { id: 'rem-2', state: 'idle', loaded: false, runningSessions: 0, pendingInteractions: 0 },
+        'rem-3': { id: 'rem-3', state: 'idle', loaded: false, runningSessions: 0, pendingInteractions: 0 },
+      },
     }
 
     const mockApi: Partial<DesktopIpcApi> = {
-      getStatus: vi.fn().mockResolvedValue(mockStatus),
+      getStatus: vi.fn().mockResolvedValue(baseStatus),
       getConnections: vi.fn().mockResolvedValue(mockConnections),
-      switchConnection: vi.fn().mockResolvedValue({
-        ...mockStatus,
-        activeConnectionId: 'rem-1',
+      openConnection: vi.fn().mockResolvedValue({
+        ...baseStatus,
+        activeConnectionId: 'rem-3',
+        openConnectionIds: ['local', 'rem-1', 'rem-2', 'rem-3'],
       }),
-      saveConnection: vi.fn().mockImplementation((conn) => Promise.resolve({ ...conn, id: 'rem-new', createdAt: 3000 })),
+      closeConnection: vi.fn().mockResolvedValue({
+        ...baseStatus,
+        openConnectionIds: ['local', 'rem-2'],
+      }),
+      setShortcutConnection: vi.fn().mockResolvedValue({
+        ...baseStatus,
+        shortcutConnectionId: 'rem-1',
+      }),
+      switchConnection: vi.fn(),
+      saveConnection: vi.fn().mockImplementation((conn) => Promise.resolve({ ...conn, id: 'rem-new', createdAt: 5000 })),
       removeConnection: vi.fn().mockResolvedValue(true),
       testConnection: vi.fn().mockResolvedValue({ ok: true, latencyMs: 15, version: '1.0.0' }),
       onStatusChanged: vi.fn().mockReturnValue(() => {}),
     }
 
     ;(window as any).desktopAPI = mockApi
+
+    // Seed openTabs and auth stores to verify opening/switching no longer wipes them
+    const openTabsStore = useOpenTabsStore()
+    openTabsStore.openTab(1, 'sess-local-1', '本地会话', 'builtin')
+    const authStore = useAuthStore()
+    authStore.authenticated = true
 
     const desktop = useDesktopConnection()
     await desktop.refresh()
@@ -62,26 +133,42 @@ describe('Desktop Connections & ConnectionSettings', () => {
     await nextTick()
     await nextTick()
 
-    expect(wrapper.text()).toContain('本地内置服务')
-    expect(wrapper.text()).toContain('团队开发服')
-    expect(wrapper.text()).toContain('当前激活')
+    expect(wrapper.text()).toContain('当前聚焦')
+    expect(wrapper.text()).toContain('后台运行中 (2)')
+    expect(wrapper.text()).toContain('已打开（待加载）')
+    expect(wrapper.text()).toContain('未打开')
+    expect(wrapper.text()).toContain('快捷默认')
 
-    // Find the connect button for the remote server
-    const connectButtons = wrapper.findAll('button').filter((b) => b.text() === '连接')
-    expect(connectButtons.length).toBeGreaterThan(0)
+    // Local sole-or-active cannot be closed while others exist? Actually local CAN be closed when others are open;
+    // test opening rem-3 (unopened)
+    await wrapper.find('[data-test="btn-open-rem-3"]').trigger('click')
+    await nextTick()
+    expect(mockApi.openConnection).toHaveBeenCalledWith('rem-3')
+    expect(openTabsStore.tabs.length).toBe(1)
+    expect(authStore.authenticated).toBe(true)
 
-    // Trigger switch
-    await connectButtons[0].trigger('click')
-    expect(mockApi.switchConnection).toHaveBeenCalledWith('rem-1')
+    // Test closing rem-1
+    await wrapper.find('[data-test="btn-close-rem-1"]').trigger('click')
+    await nextTick()
+    expect(mockApi.closeConnection).toHaveBeenCalledWith('rem-1')
+
+    // Test setting rem-1 as shortcut default
+    await wrapper.find('[data-test="btn-shortcut-rem-1"]').trigger('click')
+    await nextTick()
+    expect(mockApi.setShortcutConnection).toHaveBeenCalledWith('rem-1')
   })
 
   it('validates URL before testing or saving a remote server', async () => {
     const mockApi: Partial<DesktopIpcApi> = {
       getStatus: vi.fn().mockResolvedValue({
         activeConnectionId: 'local',
+        selfConnectionId: 'local',
+        openConnectionIds: ['local'],
+        shortcutConnectionId: 'local',
         connectionState: 'connected' as const,
         localService: { running: true },
         proxyPort: 1234,
+        runtimes: {},
       }),
       getConnections: vi.fn().mockResolvedValue([]),
       onStatusChanged: vi.fn().mockReturnValue(() => {}),
@@ -97,7 +184,6 @@ describe('Desktop Connections & ConnectionSettings', () => {
     await nextTick()
     await nextTick()
 
-    // Click "添加远程服务"
     const addBtn = wrapper.findAll('button').find((b) => b.text().includes('添加远程服务'))
     expect(addBtn).toBeDefined()
     await addBtn!.trigger('click')
@@ -105,8 +191,6 @@ describe('Desktop Connections & ConnectionSettings', () => {
     await nextTick()
     expect(wrapper.text()).toContain('添加远程服务器')
 
-    // 不填名称直接确认：字段级校验拦下（jsdom 下 transition-group 是 stub，
-    // 校验文案节点不会渲染，断言落在库的稳定结构类 `.is-error` 上）。
     const saveBtn = wrapper.find('[data-test="btn-save-connection"]')
     expect(saveBtn.exists()).toBe(true)
     await saveBtn.trigger('click')
