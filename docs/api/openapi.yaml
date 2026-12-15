@@ -6885,6 +6885,204 @@ paths:
           description: MCP server not found.
         '409':
           description: Tool alias conflict.
+  /knowledge/workspace:
+    get:
+      summary: Get knowledge workspace context
+      operationId: getKnowledgeWorkspace
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Knowledge workspace organizer project and backend metadata.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /knowledge/bases:
+    get:
+      summary: List knowledge bases
+      operationId: listKnowledgeBases
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: List of knowledge bases with inbox pinned first.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Create a custom knowledge base
+      operationId: createKnowledgeBase
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '201':
+          description: Created knowledge base.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /knowledge/bases/{slug}:
+    put:
+      summary: Update a custom knowledge base
+      operationId: updateKnowledgeBase
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Updated knowledge base.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+    delete:
+      summary: Delete a custom knowledge base
+      operationId: deleteKnowledgeBase
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /knowledge/bases/{slug}/tree:
+    get:
+      summary: Get knowledge base folder and Markdown document tree
+      operationId: getKnowledgeBaseTree
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Directory tree for the knowledge base.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /knowledge/bases/{slug}/doc:
+    get:
+      summary: Read a Markdown document from a knowledge base
+      operationId: readKnowledgeDoc
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Document detail and frontmatter.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      summary: Create or update a Markdown document in a knowledge base
+      operationId: saveKnowledgeDoc
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Saved document detail.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /knowledge/bases/{slug}/dirs:
+    post:
+      summary: Create a directory in a knowledge base
+      operationId: createKnowledgeDir
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '201':
+          description: Created directory node.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /knowledge/nodes/rename:
+    post:
+      summary: Rename a file or directory within a knowledge base
+      operationId: renameKnowledgeNode
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Rename result.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /knowledge/nodes/move:
+    post:
+      summary: Move or archive a file or directory across knowledge bases
+      operationId: moveKnowledgeNode
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Move result.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
+  /knowledge/bases/{slug}/nodes:
+    delete:
+      summary: Delete a file or directory inside a knowledge base
+      operationId: deleteKnowledgeNode
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CSRFRejected'
   /memories:
     get:
       summary: List agent memories

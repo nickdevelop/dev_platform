@@ -117,6 +117,8 @@ func respondServiceError(c *gin.Context, err error) {
 		respondError(c, http.StatusBadRequest, "invalid_target")
 	case errors.Is(err, ErrInvalidName):
 		respondError(c, http.StatusBadRequest, "invalid_name")
+	case errors.Is(err, ErrSystemProjectProtected):
+		respondError(c, http.StatusForbidden, "system_project_protected")
 	case errors.Is(err, ErrConfirmationMismatch):
 		respondError(c, http.StatusBadRequest, "confirmation_mismatch")
 	case errors.Is(err, ErrInstanceStop):

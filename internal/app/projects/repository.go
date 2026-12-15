@@ -24,6 +24,8 @@ type DisplayConfig struct {
 type Repository interface {
 	List() ([]Project, error)
 	Get(id uint) (Project, error)
+	GetBySystemKey(systemKey string) (Project, error)
+	UpsertSystemProject(systemKey, name, path string) (Project, error)
 	Create(name, path string) (Project, error)
 	Update(id uint, name, path string) (Project, error)
 	RemoveProject(id uint) error
@@ -47,7 +49,7 @@ func NewGORMRepository(db *gorm.DB) Repository {
 
 func (r *gormRepository) List() ([]Project, error) {
 	var rows []database.Project
-	if err := r.db.Order("id ASC").Find(&rows).Error; err != nil {
+	if err := r.db.Where("system_key = ''").Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("projects: list projects: %w", err)
 	}
 	out := make([]Project, 0, len(rows))
@@ -55,6 +57,69 @@ func (r *gormRepository) List() ([]Project, error) {
 		out = append(out, projectFromModel(row))
 	}
 	return out, nil
+}
+
+func (r *gormRepository) GetBySystemKey(systemKey string) (Project, error) {
+	var row database.Project
+	if err := r.db.Where("system_key = ?", systemKey).First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return Project{}, ErrProjectNotFound
+		}
+		return Project{}, fmt.Errorf("projects: load system project %q: %w", systemKey, err)
+	}
+	return projectFromModel(row), nil
+}
+
+func (r *gormRepository) UpsertSystemProject(systemKey, name, path string) (Project, error) {
+	var out database.Project
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		var row database.Project
+		err := tx.Where("system_key = ?", systemKey).First(&row).Error
+		if err == nil {
+			if row.Name != name || row.Path != path {
+				row.Name = name
+				row.Path = path
+				if err := tx.Save(&row).Error; err != nil {
+					return err
+				}
+			}
+			out = row
+			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+
+		// Attach system_key if a row with the same canonical path already exists.
+		err = tx.Where("path = ?", path).First(&row).Error
+		if err == nil {
+			row.SystemKey = systemKey
+			row.Name = name
+			if err := tx.Save(&row).Error; err != nil {
+				return err
+			}
+			out = row
+			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+
+		row = database.Project{
+			Name:      name,
+			Path:      path,
+			SystemKey: systemKey,
+		}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		out = row
+		return nil
+	})
+	if err != nil {
+		return Project{}, fmt.Errorf("projects: upsert system project %q: %w", systemKey, err)
+	}
+	return projectFromModel(out), nil
 }
 
 func (r *gormRepository) Get(id uint) (Project, error) {
@@ -107,6 +172,9 @@ func (r *gormRepository) RemoveProject(id uint) error {
 			}
 			return fmt.Errorf("projects: load project %d: %w", id, err)
 		}
+		if row.SystemKey != "" {
+			return ErrSystemProjectProtected
+		}
 
 		var live int64
 		if err := tx.Model(&database.AgentInstance{}).
@@ -147,7 +215,7 @@ func (r *gormRepository) RemoveProject(id uint) error {
 
 // projectFromModel maps the persistence model to the JSON-stable DTO.
 func projectFromModel(row database.Project) Project {
-	return Project{ID: row.ID, Name: row.Name, Path: row.Path}
+	return Project{ID: row.ID, Name: row.Name, Path: row.Path, SystemKey: row.SystemKey}
 }
 
 func (r *gormRepository) ListWorktrees(projectID uint) ([]Worktree, error) {

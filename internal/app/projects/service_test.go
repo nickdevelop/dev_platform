@@ -739,3 +739,58 @@ func TestDisplayConfigPersistence(t *testing.T) {
 		t.Errorf("loaded.Hidden = %v, want [1]", loaded.Hidden)
 	}
 }
+
+func TestSystemProjectIsolationAndProtection(t *testing.T) {
+	svc, _, root, _ := newTestService(t)
+
+	normal, err := svc.Create(root, "normal-proj")
+	if err != nil {
+		t.Fatalf("Create normal: %v", err)
+	}
+	sysDir := filepath.Join(root, "knowledge-sys")
+	sysProj, err := svc.EnsureSystemProject("knowledge", "知识库工作区", sysDir)
+	if err != nil {
+		t.Fatalf("EnsureSystemProject: %v", err)
+	}
+	if sysProj.SystemKey != "knowledge" {
+		t.Fatalf("SystemKey = %q, want knowledge", sysProj.SystemKey)
+	}
+
+	// Idempotent second call keeps the same ID.
+	sysProj2, err := svc.EnsureSystemProject("knowledge", "知识库工作区", sysDir)
+	if err != nil {
+		t.Fatalf("EnsureSystemProject second: %v", err)
+	}
+	if sysProj2.ID != sysProj.ID {
+		t.Fatalf("EnsureSystemProject created duplicate ID %d != %d", sysProj2.ID, sysProj.ID)
+	}
+
+	// Regular List() must exclude system projects, while Get() and ResolveDirectory() succeed.
+	listed, err := svc.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(listed) != 1 || listed[0].ID != normal.ID {
+		t.Fatalf("List() = %+v, want only normal project %d", listed, normal.ID)
+	}
+	if got, err := svc.Get(sysProj.ID); err != nil || got.ID != sysProj.ID {
+		t.Fatalf("Get(sysProj) = (%+v, %v), want ID %d", got, err, sysProj.ID)
+	}
+	if dir, err := svc.ResolveDirectory(sysProj.ID); err != nil || dir != sysProj.Path {
+		t.Fatalf("ResolveDirectory(sysProj) = (%q, %v), want %q", dir, err, sysProj.Path)
+	}
+
+	// Mutations on system project must be rejected with ErrSystemProjectProtected.
+	if _, err := svc.UpdateName(sysProj.ID, "other"); !errors.Is(err, ErrSystemProjectProtected) {
+		t.Errorf("UpdateName error = %v, want ErrSystemProjectProtected", err)
+	}
+	if _, err := svc.Rename(sysProj.ID, "other", sysProj.Name); !errors.Is(err, ErrSystemProjectProtected) {
+		t.Errorf("Rename error = %v, want ErrSystemProjectProtected", err)
+	}
+	if _, err := svc.Move(sysProj.ID, filepath.Join(root, "moved-sys"), sysProj.Name); !errors.Is(err, ErrSystemProjectProtected) {
+		t.Errorf("Move error = %v, want ErrSystemProjectProtected", err)
+	}
+	if err := svc.Unregister(context.Background(), sysProj.ID); !errors.Is(err, ErrSystemProjectProtected) {
+		t.Errorf("Unregister error = %v, want ErrSystemProjectProtected", err)
+	}
+}

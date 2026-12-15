@@ -88,14 +88,18 @@ var (
 	ErrGitOperationFailed = errors.New("projects: git operation failed")
 	// ErrInvalidBranchName reports an invalid git branch name.
 	ErrInvalidBranchName = errors.New("projects: invalid branch name")
+	// ErrSystemProjectProtected reports an attempt to modify or remove a
+	// platform-managed system project.
+	ErrSystemProjectProtected = errors.New("projects: system project cannot be modified or removed")
 )
 
 // Project is the JSON-stable API representation of a managed project. GORM
 // models are never serialized directly.
 type Project struct {
-	ID   uint   `json:"id"`
-	Name string `json:"name"`
-	Path string `json:"path"`
+	ID        uint   `json:"id"`
+	Name      string `json:"name"`
+	Path      string `json:"path"`
+	SystemKey string `json:"systemKey,omitempty"`
 	// IsGit reports that the project root carries git metadata (a .git
 	// directory or the .git file of a linked worktree). It is a cheap
 	// marker; GitInfo carries the detailed branch/dirty state.
@@ -159,6 +163,48 @@ func (s *Service) SetInstanceStopper(stopper InstanceStopper) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stopper = stopper
+}
+
+// EnsureSystemProject idempotently creates the backing directory and ensures
+// a hidden platform-managed system project row exists for systemKey.
+func (s *Service) EnsureSystemProject(systemKey, name, dir string) (Project, error) {
+	systemKey = strings.TrimSpace(systemKey)
+	name = strings.TrimSpace(name)
+	if systemKey == "" {
+		return Project{}, fmt.Errorf("%w: system key is empty", ErrInvalidName)
+	}
+	if err := validateName(name); err != nil {
+		return Project{}, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return Project{}, fmt.Errorf("projects: create system project directory %q: %w", dir, err)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	resolved, err := s.resolveExistingDirectory(dir)
+	if err != nil {
+		return Project{}, err
+	}
+	proj, err := s.repo.UpsertSystemProject(systemKey, name, resolved)
+	if err != nil {
+		return Project{}, err
+	}
+	proj.IsGit = isGitProject(proj.Path)
+	return proj, nil
+}
+
+// GetSystemProject returns the system project identified by systemKey.
+func (s *Service) GetSystemProject(systemKey string) (Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	proj, err := s.repo.GetBySystemKey(strings.TrimSpace(systemKey))
+	if err != nil {
+		return Project{}, err
+	}
+	proj.IsGit = isGitProject(proj.Path)
+	return proj, nil
 }
 
 // List returns the registered projects in creation order.
@@ -247,6 +293,9 @@ func (s *Service) Rename(id uint, name, confirmName string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
+	if row.SystemKey != "" {
+		return Project{}, ErrSystemProjectProtected
+	}
 	if err := confirmNameMatches(row, confirmName); err != nil {
 		return Project{}, err
 	}
@@ -284,6 +333,9 @@ func (s *Service) UpdateName(id uint, name string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
+	if row.SystemKey != "" {
+		return Project{}, ErrSystemProjectProtected
+	}
 	if row.Name == name {
 		return row, nil
 	}
@@ -305,6 +357,9 @@ func (s *Service) Move(id uint, destinationInput, confirmName string) (Project, 
 	row, err := s.load(id)
 	if err != nil {
 		return Project{}, err
+	}
+	if row.SystemKey != "" {
+		return Project{}, ErrSystemProjectProtected
 	}
 	if err := confirmNameMatches(row, confirmName); err != nil {
 		return Project{}, err
@@ -367,8 +422,12 @@ func (s *Service) Unregister(ctx context.Context, id uint) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, err := s.load(id); err != nil {
+	row, err := s.load(id)
+	if err != nil {
 		return err
+	}
+	if row.SystemKey != "" {
+		return ErrSystemProjectProtected
 	}
 	if s.stopper == nil {
 		return fmt.Errorf("%w: no instance stopper is configured", ErrInstanceStop)

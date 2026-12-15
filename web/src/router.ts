@@ -35,6 +35,7 @@ import TeamListView from './features/organization/teams/TeamListView.vue'
 import ChannelListView from './features/organization/channels/ChannelListView.vue'
 import MemoryListView from './features/organization/memories/MemoryListView.vue'
 import TasksView from './features/tasks/TasksView.vue'
+import KnowledgeView from './features/knowledge/KnowledgeView.vue'
 import ProxySettings from './features/settings/ProxySettings.vue'
 import ConnectionSettings from './features/settings/ConnectionSettings.vue'
 import TerminalSettingsView from './features/settings/TerminalSettingsView.vue'
@@ -222,6 +223,18 @@ export function createAppRouter() {
             name: 'task-detail',
             component: TasksView,
             meta: { tasks: true, fullHeight: true },
+          },
+          {
+            path: 'knowledge',
+            name: 'knowledge',
+            component: KnowledgeView,
+            meta: { knowledge: true, fullHeight: true },
+          },
+          {
+            path: 'knowledge/:kbSlug',
+            name: 'knowledge-base',
+            component: KnowledgeView,
+            meta: { knowledge: true, fullHeight: true },
           },
           {
             path: 'prompts',

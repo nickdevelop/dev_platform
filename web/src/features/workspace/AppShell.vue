@@ -34,6 +34,7 @@ import WorkspaceFileTreePanel from './WorkspaceFileTreePanel.vue'
 import { useWorkspaceDockStore } from '../../stores/workspaceDock'
 import SessionTabs from './SessionTabs.vue'
 import TasksSidebar from '../tasks/TasksSidebar.vue'
+import KnowledgeSidebar from '../knowledge/KnowledgeSidebar.vue'
 import OrgSidebar from '../organization/OrgSidebar.vue'
 import SettingsNav from '../settings/SettingsNav.vue'
 import EnginesSidebar from '../engines/EnginesSidebar.vue'
@@ -314,6 +315,8 @@ const agentsMode = computed(() => route.meta.agents === true || route.path.start
 const enginesMode = computed(() => route.meta.engines === true || route.path.startsWith('/engines'))
 // The tasks center manages tasks with their own list column and detail pane.
 const tasksMode = computed(() => route.meta.tasks === true)
+// The knowledge center manages Markdown knowledge bases and AI organization.
+const knowledgeMode = computed(() => route.meta.knowledge === true || route.path.startsWith('/knowledge'))
 // The organization center manages AI assistants, AI employees, and AI teams.
 const orgMode = computed(() => route.meta.org === true || route.path.startsWith('/org') || route.path.startsWith('/groups'))
 // The workspace area is the default when no other center is open.
@@ -325,7 +328,8 @@ const projectActive = computed(
     !agentsMode.value &&
     !enginesMode.value &&
     !orgMode.value &&
-    !tasksMode.value,
+    !tasksMode.value &&
+    !knowledgeMode.value,
 )
 
 // Tabs belong strictly to the project workspace: sessions and
@@ -366,7 +370,9 @@ const columnLabel = computed(() =>
             ? '组织架构列表'
             : tasksMode.value
               ? '任务列表'
-              : '项目导航',
+              : knowledgeMode.value
+                ? '知识库列表'
+                : '项目导航',
 )
 // The sidebar's top row (title + dock controls) is owned by the shell, so
 // whichever column content mounts below the same head always starts aligned.
@@ -385,7 +391,9 @@ const columnTitle = computed(() =>
               ? '组织'
               : tasksMode.value
                 ? '任务'
-                : '项目',
+                : knowledgeMode.value
+                  ? '知识库'
+                  : '项目',
 )
 
 const { previewCollapsed, setPreviewCollapsed } = useActivityPane()
@@ -910,6 +918,7 @@ watch(
            tasks' task list, the prompts' prompt list, the settings' categories, or the project tree. -->
       <OrgSidebar v-if="orgMode" />
       <TasksSidebar v-else-if="tasksMode" />
+      <KnowledgeSidebar v-else-if="knowledgeMode" />
       <ModelsSidebar v-else-if="modelsMode" />
       <McpSidebar v-else-if="mcpMode" />
       <AgentsSidebar v-else-if="agentsMode" />

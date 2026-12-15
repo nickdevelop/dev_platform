@@ -29,6 +29,7 @@ import (
 	"devplatform/internal/app/events"
 	"devplatform/internal/app/groups"
 	"devplatform/internal/app/instances"
+	"devplatform/internal/app/knowledge"
 	"devplatform/internal/app/mcp"
 	"devplatform/internal/app/memory"
 	"devplatform/internal/app/modelconfig"
@@ -363,6 +364,21 @@ func runServer(args []string) error {
 		},
 	})
 	seedMemorySkill(dataDir)
+	knowledgeService := knowledge.NewService(
+		knowledge.NewRepository(db),
+		dataDir,
+		knowledge.WithProjectEnsurer(projectService),
+		knowledge.WithOrganizerBackend(agents.BackendBuiltin),
+	)
+	if err := knowledgeService.Bootstrap(); err != nil {
+		return fmt.Errorf("bootstrap knowledge base: %w", err)
+	}
+	mcpService.RegisterBuiltin(mcp.BuiltinRegistration{
+		Slug:        knowledge.BuiltinMCPProviderSlug,
+		Name:        "知识库",
+		Description: "平台内置知识库收集箱写入服务（按指令将报告/结论保存为 Markdown）",
+		Provider:    knowledge.NewMCPProvider(knowledgeService),
+	})
 	// Register the installed backends. Registration only constructs the
 	// adapter; it never probes or starts a backend, so a missing binary is
 	// reported when an instance is started, not at boot.
@@ -675,6 +691,7 @@ func runServer(args []string) error {
 		Bot:         botService,
 		Memory:      memoryService,
 		MCP:         mcpService,
+		Knowledge:   knowledgeService,
 		WebDir:      webDir,
 	})
 
@@ -781,6 +798,21 @@ func runMCPStdio(args []string) error {
 			cfg, err := memoryService.GetPolicy()
 			return err == nil && cfg.Enabled
 		},
+	})
+	knowledgeService := knowledge.NewService(
+		knowledge.NewRepository(db),
+		dataDir,
+		knowledge.WithProjectEnsurer(projectService),
+		knowledge.WithOrganizerBackend(agents.BackendBuiltin),
+	)
+	if err := knowledgeService.Bootstrap(); err != nil {
+		return fmt.Errorf("bootstrap knowledge base: %w", err)
+	}
+	mcpService.RegisterBuiltin(mcp.BuiltinRegistration{
+		Slug:        knowledge.BuiltinMCPProviderSlug,
+		Name:        "知识库",
+		Description: "平台内置知识库收集箱写入服务（按指令将报告/结论保存为 Markdown）",
+		Provider:    knowledge.NewMCPProvider(knowledgeService),
 	})
 
 	return mcpService.ServeStdio(ctx, os.Stdin, os.Stdout)

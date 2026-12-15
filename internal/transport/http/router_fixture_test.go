@@ -23,6 +23,7 @@ import (
 	"devplatform/internal/app/events"
 	"devplatform/internal/app/groups"
 	"devplatform/internal/app/instances"
+	"devplatform/internal/app/knowledge"
 	"devplatform/internal/app/mcp"
 	"devplatform/internal/app/memory"
 	"devplatform/internal/app/modelconfig"
@@ -89,6 +90,10 @@ func newFullDependencies(t *testing.T) Dependencies {
 	t.Cleanup(memorySvc.Close)
 	mcpSvc := mcp.NewService(db, nil)
 	t.Cleanup(mcpSvc.Close)
+	kbSvc := knowledge.NewService(knowledge.NewRepository(db), t.TempDir(), knowledge.WithProjectEnsurer(projSvc), knowledge.WithOrganizerBackend(agents.BackendBuiltin))
+	if err := kbSvc.Bootstrap(); err != nil {
+		t.Fatalf("kbSvc.Bootstrap: %v", err)
+	}
 	botSvc := bot.NewService(
 		bot.NewRepository(db),
 		channels.NewRegistry(),
@@ -127,6 +132,7 @@ func newFullDependencies(t *testing.T) Dependencies {
 		Bot:         botSvc,
 		Memory:      memorySvc,
 		MCP:         mcpSvc,
+		Knowledge:   kbSvc,
 	}
 
 	val := reflect.ValueOf(deps)

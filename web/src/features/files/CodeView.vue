@@ -16,6 +16,7 @@ const props = withDefaults(
     saving?: boolean
     saveError?: string
     readonlyReason?: string
+    hideFloatingBadges?: boolean
   }>(),
   {
     showLineNumbers: true,
@@ -23,6 +24,7 @@ const props = withDefaults(
     saving: false,
     saveError: '',
     readonlyReason: '',
+    hideFloatingBadges: false,
   },
 )
 
@@ -30,6 +32,7 @@ const emit = defineEmits<{
   'add-comment': [card: CodeCommentCard]
   save: [content: string]
   'dirty-change': [dirty: boolean]
+  'content-change': [content: string]
 }>()
 
 let settings: ReturnType<typeof useSettingsStore> | null = null
@@ -214,6 +217,7 @@ onMounted(() => {
   editorInstance.onDidChangeModelContent(() => {
     if (syncingFromProps || !modelInstance) return
     draftContent.value = modelInstance.getValue()
+    emit('content-change', draftContent.value)
   })
 
   editorInstance.onDidChangeCursorSelection((e) => {
@@ -316,13 +320,18 @@ onUnmounted(() => {
   modelInstance?.dispose()
   modelInstance = null
 })
+
+defineExpose({
+  save: saveEdits,
+  getDraftContent: () => draftContent.value,
+})
 </script>
 
 <template>
   <div class="code-view" data-test="code-view" @keydown="onContainerKeydown">
     <!-- Floating status chips (readonly / unsaved); editing is always on and
          saving goes through Ctrl+S, wrapping through Alt+Z — no buttons. -->
-    <div class="code-actions">
+    <div v-if="!props.hideFloatingBadges" class="code-actions">
       <span
         v-if="props.readonlyReason"
         class="readonly-badge"

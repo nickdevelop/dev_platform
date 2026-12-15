@@ -37,6 +37,7 @@ const draftsStore = useDraftsStore()
 // The settings routes declare `meta.settings`.
 const orgActive = computed(() => route.meta.org === true || route.path.startsWith('/org'))
 const tasksActive = computed(() => route.meta.tasks === true || route.path.startsWith('/tasks'))
+const knowledgeActive = computed(() => route.meta.knowledge === true || route.path.startsWith('/knowledge'))
 const modelsActive = computed(() => route.meta.models === true || route.path.startsWith('/models'))
 const mcpActive = computed(() => route.meta.mcp === true || route.path.startsWith('/mcp'))
 const agentsActive = computed(() => route.meta.agents === true || route.path.startsWith('/agents'))
@@ -50,7 +51,8 @@ const projectActive = computed(
     !mcpActive.value &&
     !modelsActive.value &&
     !orgActive.value &&
-    !tasksActive.value,
+    !tasksActive.value &&
+    !knowledgeActive.value,
 )
 
 const projectDestination = computed(() => {
@@ -134,6 +136,22 @@ function onCategoryClick(
             <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <span>任务</span>
+        </a>
+      </RouterLink>
+      <RouterLink v-slot="{ href, navigate }" custom :to="{ name: 'knowledge' }">
+        <a
+          class="category"
+          :class="{ active: knowledgeActive }"
+          title="知识库"
+          :aria-current="knowledgeActive ? 'page' : undefined"
+          :href="href"
+          @click="onCategoryClick(knowledgeActive, navigate, $event)"
+        >
+          <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+          </svg>
+          <span>知识库</span>
         </a>
       </RouterLink>
     </div>

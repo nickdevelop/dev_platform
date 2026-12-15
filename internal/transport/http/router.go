@@ -16,6 +16,7 @@ import (
 	"devplatform/internal/app/events"
 	"devplatform/internal/app/groups"
 	"devplatform/internal/app/instances"
+	"devplatform/internal/app/knowledge"
 	"devplatform/internal/app/mcp"
 	"devplatform/internal/app/memory"
 	"devplatform/internal/app/modelconfig"
@@ -122,6 +123,8 @@ type Dependencies struct {
 	Memory *memory.Service
 	// MCP manages external MCP integrations, unified tool aggregation and gateway.
 	MCP *mcp.Service
+	// Knowledge manages Markdown knowledge bases and the hidden organizer workspace.
+	Knowledge *knowledge.Service
 	// WebDir is the directory holding the built web UI assets (the Vite
 	// build output, typically web/dist). When non-empty, the engine serves
 	// the single-page app from it so the UI and the API share one origin in
@@ -231,6 +234,9 @@ func NewRouter(deps Dependencies) *gin.Engine {
 		}
 		if deps.MCP != nil {
 			deps.MCP.RegisterRoutes(protected)
+		}
+		if deps.Knowledge != nil {
+			deps.Knowledge.RegisterRoutes(protected)
 		}
 	}
 

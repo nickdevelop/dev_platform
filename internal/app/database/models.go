@@ -35,6 +35,7 @@ type Project struct {
 	ID        uint   `gorm:"primaryKey;column:id"`
 	Name      string `gorm:"column:name;not null"`
 	Path      string `gorm:"column:path;not null;uniqueIndex"`
+	SystemKey string `gorm:"column:system_key;size:64;not null;default:''"`
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -702,6 +703,22 @@ type MCPToolConfig struct {
 
 // TableName pins the MCP tool config table name.
 func (MCPToolConfig) TableName() string { return "mcp_tool_configs" }
+
+// KnowledgeBase stores metadata for a local Markdown knowledge base directory
+// under <dataDir>/knowledge/<slug>/. Table: knowledge_bases.
+type KnowledgeBase struct {
+	ID          uint      `gorm:"primaryKey;column:id"`
+	Slug        string    `gorm:"column:slug;size:64;not null;uniqueIndex"`
+	Name        string    `gorm:"column:name;not null"`
+	Description string    `gorm:"column:description;type:text"`
+	IsInbox     bool      `gorm:"column:is_inbox;not null;default:false"`
+	SortOrder   int       `gorm:"column:sort_order;not null;default:0"`
+	CreatedAt   time.Time `gorm:"column:created_at"`
+	UpdatedAt   time.Time `gorm:"column:updated_at"`
+}
+
+// TableName pins the knowledge base table name.
+func (KnowledgeBase) TableName() string { return "knowledge_bases" }
 
 
 

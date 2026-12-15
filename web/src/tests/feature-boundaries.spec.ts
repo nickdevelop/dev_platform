@@ -10,6 +10,8 @@ const FEATURES_DIR = path.resolve(__dirname, '../features')
 
 const ALLOWED_CROSS_FEATURE_EDGES = new Set([
   'chat->groups',
+  'knowledge->chat',
+  'knowledge->files',
   'organization->chat',
   'organization->prompts',
   'settings->proxies',

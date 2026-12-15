@@ -3,6 +3,7 @@ package database
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -718,5 +719,31 @@ func TestMigrateAddsModelTypeAndDimensions(t *testing.T) {
 	}
 	if row.ModelType != "llm" {
 		t.Fatalf("model_type = %q, want \"llm\"", row.ModelType)
+	}
+}
+
+func TestMigrateKnowledgeBaseAndSystemProjectFields(t *testing.T) {
+	db := mustOpen(t, filepath.Join(t.TempDir(), "data"))
+	mustMigrate(t, db)
+
+	if !db.Migrator().HasColumn(&Project{}, "system_key") {
+		t.Fatal("projects missing system_key column")
+	}
+	if !db.Migrator().HasTable(&KnowledgeBase{}) {
+		t.Fatal("knowledge_bases table missing")
+	}
+
+	// Multiple normal projects with empty system_key are allowed.
+	for i, path := range []string{"/tmp/proj-a", "/tmp/proj-b"} {
+		if err := db.Create(&Project{Name: fmt.Sprintf("p%d", i), Path: path}).Error; err != nil {
+			t.Fatalf("create normal project %d: %v", i, err)
+		}
+	}
+	// Duplicate non-empty system_key must fail the partial unique index.
+	if err := db.Create(&Project{Name: "kb1", Path: "/tmp/kb1", SystemKey: "knowledge"}).Error; err != nil {
+		t.Fatalf("create system project: %v", err)
+	}
+	if err := db.Create(&Project{Name: "kb2", Path: "/tmp/kb2", SystemKey: "knowledge"}).Error; err == nil {
+		t.Fatal("expected duplicate non-empty system_key to fail unique index")
 	}
 }

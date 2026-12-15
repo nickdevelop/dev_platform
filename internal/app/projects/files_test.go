@@ -49,6 +49,31 @@ func (m *memoryRepo) GetByPath(path string) (Project, error) {
 	return Project{}, ErrProjectNotFound
 }
 
+func (m *memoryRepo) GetBySystemKey(systemKey string) (Project, error) {
+	for _, p := range m.projects {
+		if p.SystemKey == systemKey {
+			return p, nil
+		}
+	}
+	return Project{}, ErrProjectNotFound
+}
+
+func (m *memoryRepo) UpsertSystemProject(systemKey, name, path string) (Project, error) {
+	for id, p := range m.projects {
+		if p.SystemKey == systemKey || p.Path == path {
+			p.SystemKey = systemKey
+			p.Name = name
+			p.Path = path
+			m.projects[id] = p
+			return p, nil
+		}
+	}
+	id := uint(len(m.projects) + 1)
+	p := Project{ID: id, Name: name, Path: path, SystemKey: systemKey}
+	m.projects[id] = p
+	return p, nil
+}
+
 func (m *memoryRepo) Create(name, path string) (Project, error) {
 	id := uint(len(m.projects) + 1)
 	p := Project{ID: id, Name: name, Path: path}

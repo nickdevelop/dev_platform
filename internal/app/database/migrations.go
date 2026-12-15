@@ -774,6 +774,24 @@ var migrationSteps = []migrationStep{
 		}
 		return nil
 	}},
+	{version: 50, name: "create_knowledge_bases_and_system_project_fields", run: func(tx *gorm.DB) error {
+		if tx.Migrator().HasTable(&Project{}) && !tx.Migrator().HasColumn(&Project{}, "system_key") {
+			if err := tx.Migrator().AddColumn(&Project{}, "system_key"); err != nil {
+				return err
+			}
+		}
+		if err := tx.Exec(`
+			CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_system_key
+			ON projects (system_key)
+			WHERE system_key != ''
+		`).Error; err != nil {
+			return err
+		}
+		if !tx.Migrator().HasTable(&KnowledgeBase{}) {
+			return tx.Migrator().CreateTable(&KnowledgeBase{})
+		}
+		return nil
+	}},
 }
 
 // Migrate brings the schema to the latest version: it creates the

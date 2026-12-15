@@ -76,11 +76,18 @@ const props = withDefaults(
     projectId: number
     sessionId: string
     hideSideRail?: boolean
+    stayOnDelete?: boolean
   }>(),
   {
     hideSideRail: false,
+    stayOnDelete: false,
   },
 )
+
+const emit = defineEmits<{
+  deleted: [sessionId: string]
+  'open-file': [path: string]
+}>()
 
 const agents = useAgentsStore()
 const projectsStore = useProjectsStore()
@@ -142,6 +149,7 @@ function onOpenFileFromMarkdown(href: string) {
 
   const resolved = resolveMarkdownFileTarget(href, candidates)
   if (resolved) {
+    emit('open-file', resolved.path)
     openFileInPreview(resolved.path, { initialLine: resolved.initialLine })
   }
 }
@@ -952,7 +960,10 @@ async function removeSession() {
   } catch {
     // Tab cleanup is best-effort; navigation still happens.
   }
-  void router.push({ name: 'home' })
+  emit('deleted', session.id)
+  if (!props.stayOnDelete) {
+    void router.push({ name: 'home' })
+  }
 }
 </script>
 
