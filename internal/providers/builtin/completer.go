@@ -102,6 +102,7 @@ type assistantResult struct {
 	Reasoning string
 	ToolCalls []wireToolCall
 	Finish    string
+	Usage     *llm.StreamUsage
 }
 
 // toolSchema is one tool schema in the OpenAI wire format.
@@ -116,20 +117,50 @@ type toolFunctionSpec struct {
 	Parameters  map[string]any `json:"parameters"`
 }
 
+type wireStreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
+}
+
 // chatRequest is the wire request; note the model is required.
 type chatRequest struct {
-	Model     string        `json:"model"`
-	Messages  []chatMessage `json:"messages"`
-	Stream    bool          `json:"stream"`
-	Tools     []toolSchema  `json:"tools,omitempty"`
-	MaxTokens int           `json:"max_tokens,omitempty"`
+	Model         string             `json:"model"`
+	Messages      []chatMessage      `json:"messages"`
+	Stream        bool               `json:"stream"`
+	StreamOptions *wireStreamOptions `json:"stream_options,omitempty"`
+	Tools         []toolSchema       `json:"tools,omitempty"`
+	MaxTokens     int                `json:"max_tokens,omitempty"`
 }
 
 // streamChat performs one streaming completion. Deltas are passed to onDelta
 // as they arrive; the return value is the fully aggregated assistant message.
 func (c *completer) streamChat(ctx context.Context, endpoint ModelEndpoint, history []contextMessage, tools []toolSchema, onDelta func(streamDelta)) (*assistantResult, error) {
 	wireMessages := toWireMessages(history, endpoint)
-	body, err := json.Marshal(chatRequest{Model: endpoint.ModelID, Messages: wireMessages, Stream: true, Tools: tools})
+	res, err := c.streamChatOnce(ctx, endpoint, wireMessages, tools, true, onDelta)
+	if err != nil && isStreamOptionsRejected(err) {
+		return c.streamChatOnce(ctx, endpoint, wireMessages, tools, false, onDelta)
+	}
+	return res, err
+}
+
+func isStreamOptionsRejected(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "400") && strings.Contains(msg, "stream_options")
+}
+
+func (c *completer) streamChatOnce(ctx context.Context, endpoint ModelEndpoint, wireMessages []chatMessage, tools []toolSchema, includeUsage bool, onDelta func(streamDelta)) (*assistantResult, error) {
+	req := chatRequest{
+		Model:    endpoint.ModelID,
+		Messages: wireMessages,
+		Stream:   true,
+		Tools:    tools,
+	}
+	if includeUsage {
+		req.StreamOptions = &wireStreamOptions{IncludeUsage: true}
+	}
+	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("builtin: encode completion request: %w", err)
 	}
@@ -146,6 +177,9 @@ func (c *completer) streamChat(ctx context.Context, endpoint ModelEndpoint, hist
 		body,
 		llm.StreamOptions{SkipMalformedChunks: true},
 		func(chunk llm.StreamChunk) error {
+			if chunk.Usage != nil {
+				result.Usage = chunk.Usage
+			}
 			delta := streamDelta{
 				Text:         chunk.Text,
 				Reasoning:    chunk.Reasoning,

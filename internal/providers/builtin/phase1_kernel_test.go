@@ -13,61 +13,119 @@ import (
 	"time"
 
 	"devplatform/internal/core/agents"
+	"devplatform/internal/providers/builtin/tools"
 )
 
-func TestMicroCompactPrunesOnlyStaleBulkyResults(t *testing.T) {
-	bulky := strings.Repeat("line of file content\n", 120) // > 1500 chars
-	short := "short ok"
+type externalToolStub struct {
+	out string
+}
 
+func (s externalToolStub) ListTools(context.Context) ([]ExternalToolDef, error) {
+	return []ExternalToolDef{{Name: "mcp_dump", Description: "dump"}}, nil
+}
+
+func (s externalToolStub) CallTool(context.Context, string, string, string, string) (string, error) {
+	return s.out, nil
+}
+
+func TestPrepareStepMessagesPreservesPrefixVerbatim(t *testing.T) {
+	bulky := strings.Repeat("line of file content\n", 120)
 	msgs := []contextMessage{
+		textContextMessage("system", "sys"),
 		textContextMessage("user", "start"),
-		{Role: "assistant", ToolCalls: []contextToolCall{
-			{ID: "c1", Name: "read", Arguments: `{"path":"old.go"}`},
-			{ID: "c2", Name: "todo_write", Arguments: `{"todos":[]}`},
-			{ID: "c3", Name: "bash", Arguments: `{"command":"echo ok"}`},
-		}},
-		{Role: "tool", ToolCallID: "c1", ToolName: "read", ToolArgs: `{"path":"old.go"}`, Text: bulky},
-		{Role: "tool", ToolCallID: "c2", ToolName: "todo_write", ToolArgs: `{"todos":[]}`, Text: bulky},
-		{Role: "tool", ToolCallID: "c3", ToolName: "bash", ToolArgs: `{"command":"echo ok"}`, Text: short},
-		{Role: "assistant", ToolCalls: []contextToolCall{
-			{ID: "c4", Name: "read", Arguments: `{"path":"recent1.go"}`},
-			{ID: "c5", Name: "read", Arguments: `{"path":"recent2.go"}`},
-			{ID: "c6", Name: "read", Arguments: `{"path":"recent3.go"}`},
-			{ID: "c7", Name: "read", Arguments: `{"path":"recent4.go"}`},
-			{ID: "c8", Name: "read", Arguments: `{"path":"recent5.go"}`},
-			{ID: "c9", Name: "read", Arguments: `{"path":"recent6.go"}`},
-		}},
-		{Role: "tool", ToolCallID: "c4", ToolName: "read", ToolArgs: `{"path":"recent1.go"}`, Text: bulky},
-		{Role: "tool", ToolCallID: "c5", ToolName: "read", ToolArgs: `{"path":"recent2.go"}`, Text: bulky},
-		{Role: "tool", ToolCallID: "c6", ToolName: "read", ToolArgs: `{"path":"recent3.go"}`, Text: bulky},
-		{Role: "tool", ToolCallID: "c7", ToolName: "read", ToolArgs: `{"path":"recent4.go"}`, Text: bulky},
-		{Role: "tool", ToolCallID: "c8", ToolName: "read", ToolArgs: `{"path":"recent5.go"}`, Text: bulky},
-		{Role: "tool", ToolCallID: "c9", ToolName: "read", ToolArgs: `{"path":"recent6.go"}`, Text: bulky},
+	}
+	var calls []contextToolCall
+	for i := 1; i <= 10; i++ {
+		calls = append(calls, contextToolCall{
+			ID:        "c" + string(rune('0'+i)),
+			Name:      "read",
+			Arguments: `{"path":"f.go"}`,
+		})
+	}
+	msgs = append(msgs, contextMessage{Role: "assistant", ToolCalls: calls})
+	for _, tc := range calls {
+		msgs = append(msgs, contextMessage{
+			Role:       "tool",
+			ToolCallID: tc.ID,
+			ToolName:   tc.Name,
+			ToolArgs:   tc.Arguments,
+			Text:       bulky,
+		})
 	}
 
-	pruned := microCompactMessages(msgs, defaultMicroCompactConfig())
-
-	// Original slice must not be mutated.
-	if msgs[2].Text != bulky {
-		t.Fatalf("input slice mutated")
+	adapter := New(Options{
+		TranscriptStore: newTranscriptMemory(),
+		ModelResolver:   modelStub{endpoint: ModelEndpoint{ModelID: "m1"}},
+	})
+	state := &sessionState{
+		plan: &planState{PlanSummary: "keep anchor"},
 	}
-	// c1 (older bulky read) must be pruned with target info.
-	if !strings.Contains(pruned[2].Text, "已微压缩") || !strings.Contains(pruned[2].Text, "old.go") {
-		t.Fatalf("c1 should be micro-compacted, got: %q", pruned[2].Text)
+	reqMsgs, updatedMsgs, err := adapter.prepareStepMessages(
+		context.Background(),
+		agents.SessionRef{SessionID: "s1"},
+		state,
+		"build",
+		t.TempDir(),
+		ModelEndpoint{ModelID: "m1", ContextWindow: 200000},
+		msgs,
+		textContextMessage("user", "start"),
+		nil,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("prepareStepMessages error: %v", err)
 	}
-	// c2 (protected todo_write) must stay untouched.
-	if pruned[3].Text != bulky {
-		t.Fatalf("todo_write should never be micro-compacted")
+	if len(updatedMsgs) != len(msgs) {
+		t.Fatalf("updatedMsgs len = %d, want %d", len(updatedMsgs), len(msgs))
 	}
-	// c3 (short output) must stay untouched.
-	if pruned[4].Text != short {
-		t.Fatalf("short output should stay untouched, got %q", pruned[4].Text)
-	}
-	// Latest 6 tool outputs (c4..c9) must remain verbatim.
-	for idx := 6; idx <= 11; idx++ {
-		if pruned[idx].Text != bulky {
-			t.Fatalf("recent tool output at %d should stay intact, got %q", idx, pruned[idx].Text)
+	// Historical prefix must remain byte-for-byte identical.
+	for i := range msgs {
+		if reqMsgs[i].Text != msgs[i].Text {
+			t.Fatalf("message[%d] text mutated: got %d bytes, want %d bytes", i, len(reqMsgs[i].Text), len(msgs[i].Text))
 		}
+	}
+	// Plan anchor is appended as a trailing message, and reqMsgs must not share backing array with msgs.
+	if len(reqMsgs) != len(msgs)+1 {
+		t.Fatalf("reqMsgs len = %d, want %d", len(reqMsgs), len(msgs)+1)
+	}
+	reqMsgs[0].Text = "mutated"
+	if msgs[0].Text != "sys" {
+		t.Fatalf("msgs[0] backing array mutated via reqMsgs")
+	}
+}
+
+func TestInvokeToolWithHooksCapsOversizedExternalOutput(t *testing.T) {
+	oversized := strings.Repeat("A", maxToolOutputBytes+4096)
+	adapter := New(Options{
+		TranscriptStore: newTranscriptMemory(),
+		ModelResolver:   modelStub{endpoint: ModelEndpoint{ModelID: "m1"}},
+		ExternalTools:   externalToolStub{out: oversized},
+	})
+	sc := tools.NewSessionContext()
+	defer sc.Close()
+	state := &sessionState{toolCtx: sc}
+	inst := &instance{directory: t.TempDir()}
+
+	out, isErr, cancelled := adapter.invokeToolWithHooks(
+		context.Background(),
+		inst,
+		agents.SessionRef{SessionID: "s-cap"},
+		state,
+		ModelEndpoint{ModelID: "m1"},
+		"mcp_dump",
+		`{}`,
+		&ExternalToolDef{Name: "mcp_dump"},
+		map[string]*toolSchema{},
+		nil,
+	)
+	if isErr || cancelled {
+		t.Fatalf("unexpected error/cancelled: isErr=%v cancelled=%v out=%q", isErr, cancelled, out)
+	}
+	if len(out) >= len(oversized) {
+		t.Fatalf("expected oversized output to be capped, got %d bytes", len(out))
+	}
+	if !strings.Contains(out, "已落盘至") || !strings.Contains(out, "read") {
+		t.Fatalf("expected spilled temp file hint in capped output, got %q", out)
 	}
 }
 
@@ -108,25 +166,10 @@ func TestTodoWriteAnchorAndBeforeTurnEndCompletionGate(t *testing.T) {
 				},
 			}})
 		case 2:
-			// Step 2: attempt to finish early while todos remain open.
+			// Step 2: finish directly even while todos remain open (planNudges removed).
 			sseTextResponse(w, "我已经改完了核心逻辑。")
-		case 3:
-			// Step 3 (after BeforeTurnEnd nudge): mark all todos completed.
-			sseToolCallResponse(w, []wireToolCall{{
-				ID:   "call-todo-2",
-				Type: "function",
-				Function: wireFunctionCall{
-					Name: toolTodoWrite,
-					Arguments: `{
-						"todos": [
-							{"id": "step-1", "content": "修改重试逻辑", "status": "completed"},
-							{"id": "step-2", "content": "补充单测", "status": "completed"}
-						]
-					}`,
-				},
-			}})
 		default:
-			sseTextResponse(w, "全部步骤已完成并验证通过。")
+			sseTextResponse(w, "unexpected extra step")
 		}
 	}))
 	defer srv.Close()
@@ -175,24 +218,19 @@ func TestTodoWriteAnchorAndBeforeTurnEndCompletionGate(t *testing.T) {
 	if outcome != agents.TurnCompleted {
 		t.Fatalf("outcome = %q, want TurnCompleted", outcome)
 	}
-	if !strings.Contains(finalText, "全部步骤已完成") {
+	if !strings.Contains(finalText, "我已经改完了核心逻辑") {
 		t.Fatalf("unexpected finalText = %q", finalText)
 	}
 
 	mu.Lock()
 	defer mu.Unlock()
-	if callCount != 4 {
-		t.Fatalf("expected 4 LLM calls (todo -> early finish -> todo complete -> final), got %d", callCount)
+	if callCount != 2 {
+		t.Fatalf("expected 2 LLM calls (todo -> direct finish without planNudge), got %d", callCount)
 	}
 	// Step 2 request must contain the injected plan anchor at the tail.
 	step2Encoded, _ := json.Marshal(capturedBodies[1])
 	if !strings.Contains(string(step2Encoded), "最多重试3次") || !strings.Contains(string(step2Encoded), "修改重试逻辑") {
 		t.Fatalf("step 2 missing plan anchor: %s", string(step2Encoded))
-	}
-	// Step 3 request must contain the open-todo nudge from BeforeTurnEnd.
-	step3Encoded, _ := json.Marshal(capturedBodies[2])
-	if !strings.Contains(string(step3Encoded), "仍有未完成的步骤") {
-		t.Fatalf("step 3 missing BeforeTurnEnd todo nudge: %s", string(step3Encoded))
 	}
 
 	// Internal TranscriptPlanState must not leak into UI history replay.
@@ -212,7 +250,7 @@ func TestTodoWriteAnchorAndBeforeTurnEndCompletionGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	restored := loadLatestPlanState(records)
-	if restored == nil || len(restored.Constraints) != 2 || len(openTodoItems(restored)) != 0 {
+	if restored == nil || len(restored.Constraints) != 2 || len(openTodoItems(restored)) != 2 {
 		t.Fatalf("unexpected restored plan state: %+v", restored)
 	}
 }
@@ -273,5 +311,100 @@ func TestParallelReadOnlyBatchPreservesOrderAndPairs(t *testing.T) {
 		if frames[i] != want[i] {
 			t.Fatalf("frames[%d] = %q, want %q (all=%v)", i, frames[i], want[i], frames)
 		}
+	}
+}
+
+type memoryHookStub struct {
+	recall string
+}
+
+func (m memoryHookStub) RecallContext(context.Context, string, string) (string, error) {
+	return m.recall, nil
+}
+
+func (m memoryHookStub) OnTurnCompleted(string, string, string, string) {}
+
+func TestCrossTurnPrefixConsistencyAndCleanHistory(t *testing.T) {
+	dir := t.TempDir()
+	var mu sync.Mutex
+	var capturedReqs []chatRequest
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req chatRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		capturedReqs = append(capturedReqs, req)
+		step := len(capturedReqs)
+		mu.Unlock()
+
+		if step == 1 {
+			sseTextResponse(w, "第一轮回复")
+			return
+		}
+		sseTextResponse(w, "第二轮回复")
+	}))
+	defer srv.Close()
+
+	adapter := New(Options{
+		TranscriptStore: newTranscriptMemory(),
+		ModelResolver:   modelStub{endpoint: ModelEndpoint{BaseURL: srv.URL, ModelID: "m1"}},
+		TurnMemoryHook:  memoryHookStub{recall: "记忆片段：用户偏好 Go 1.24"},
+		DataDir:         dir,
+		HTTPClient:      srv.Client(),
+	})
+	inst, err := adapter.StartInstance(context.Background(), agents.StartInstanceRequest{Directory: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer adapter.StopInstance(context.Background(), inst.ID)
+	stream, _ := adapter.Subscribe(context.Background(), inst.ID)
+	ref, _ := adapter.CreateSession(context.Background(), inst.ID, agents.CreateSessionOptions{})
+
+	if err := adapter.SendMessage(context.Background(), *ref, agents.SendMessageRequest{Text: "你好"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = drainUntilTurnEnd(t, stream)
+
+	if err := adapter.SendMessage(context.Background(), *ref, agents.SendMessageRequest{Text: "继续"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = drainUntilTurnEnd(t, stream)
+
+	mu.Lock()
+	if len(capturedReqs) != 2 {
+		mu.Unlock()
+		t.Fatalf("expected 2 requests, got %d", len(capturedReqs))
+	}
+	turn1Msgs := capturedReqs[0].Messages
+	turn2Msgs := capturedReqs[1].Messages
+	mu.Unlock()
+
+	if len(turn2Msgs) <= len(turn1Msgs) {
+		t.Fatalf("expected turn2 to have more messages than turn1: %d <= %d", len(turn2Msgs), len(turn1Msgs))
+	}
+	for i := range turn1Msgs {
+		b1, _ := json.Marshal(turn1Msgs[i])
+		b2, _ := json.Marshal(turn2Msgs[i])
+		if string(b1) != string(b2) {
+			t.Fatalf("cross-turn prefix mismatch at msg[%d]:\nturn1: %s\nturn2: %s", i, string(b1), string(b2))
+		}
+	}
+
+	// User-visible history must keep original user text without injected [当前轮次上下文].
+	history, err := adapter.ListHistory(context.Background(), agents.ListHistoryRequest{Directory: dir, SessionID: ref.SessionID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var userTexts []string
+	for _, ev := range history.Events {
+		if ev.Type == agents.EventMessage && ev.Message != nil && ev.Message.Role == "user" {
+			userTexts = append(userTexts, ev.Message.Text)
+		}
+	}
+	if len(userTexts) != 2 || userTexts[0] != "你好" || userTexts[1] != "继续" {
+		t.Fatalf("unexpected visible user history: %+v", userTexts)
 	}
 }

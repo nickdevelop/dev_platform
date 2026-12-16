@@ -99,9 +99,11 @@ type compactionRecord struct {
 // their text only.
 const maxStoredImageBytes = 2 * 1024 * 1024
 
-// userRecord is the stored payload of one user message that carries images.
+// userRecord is the stored payload of one user message (images and optional
+// model-facing enriched context text for cross-turn prompt cache stability).
 type userRecord struct {
-	Images []agentsImage `json:"images,omitempty"`
+	Images      []agentsImage `json:"images,omitempty"`
+	ContextText string        `json:"contextText,omitempty"`
 }
 
 // agentsImage mirrors agents.ImageAttachment for the stored payload. Data is

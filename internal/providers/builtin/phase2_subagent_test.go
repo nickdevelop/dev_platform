@@ -333,7 +333,7 @@ func TestExploreSubagentForcesSummaryAtStepLimit(t *testing.T) {
 			subResult = ev.ToolResult.Output
 		}
 	}
-	if !strings.Contains(subResult, "已达步数上限 2 步，已强制收口汇总") || !strings.Contains(subResult, "Alpha()") || !strings.Contains(subResult, "Beta()") {
+	if !strings.Contains(subResult, "已强制收口汇总") || !strings.Contains(subResult, "Alpha()") || !strings.Contains(subResult, "Beta()") {
 		t.Fatalf("unexpected forced summary output: %q", subResult)
 	}
 	mu.Lock()
@@ -343,5 +343,96 @@ func TestExploreSubagentForcesSummaryAtStepLimit(t *testing.T) {
 	}
 	if lastSubToolsCount != 0 || !lastSubSawLimitNotice {
 		t.Fatalf("final synthesis call must omit tools (%d) and carry closure notice (%v)", lastSubToolsCount, lastSubSawLimitNotice)
+	}
+}
+
+func TestSubagentStopsEarlyOnDoomLoop(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "dup.go"), []byte("package main\nfunc Dup() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	subCalls := 0
+	var lastSubToolsCount int
+
+	mainSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req chatRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if len(req.Messages) <= 2 {
+			sseToolCallResponse(w, []wireToolCall{{
+				ID:       "sub-doom",
+				Type:     "function",
+				Function: wireFunctionCall{Name: toolSubagent, Arguments: `{"description":"重复调用测试","prompt":"查看 dup.go"}`},
+			}})
+			return
+		}
+		sseTextResponse(w, "主代理已收到熔断汇总结论。")
+	}))
+	defer mainSrv.Close()
+
+	subSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req chatRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		subCalls++
+		cur := subCalls
+		lastSubToolsCount = len(req.Tools)
+		mu.Unlock()
+
+		// First 3 steps repeat identical read call; max steps is 10 so it must trip early at step 3.
+		if cur <= 3 {
+			sseToolCallResponse(w, []wireToolCall{{
+				ID:       "sr-dup",
+				Type:     "function",
+				Function: wireFunctionCall{Name: "read", Arguments: `{"path":"dup.go"}`},
+			}})
+			return
+		}
+		sseTextResponse(w, "已熔断汇总：dup.go 包含 Dup()。")
+	}))
+	defer subSrv.Close()
+
+	resolver := &multiModelResolver{
+		endpoints: map[string]ModelEndpoint{
+			"main-model": {BaseURL: mainSrv.URL, ModelID: "main-model"},
+			"sub-model":  {BaseURL: subSrv.URL, ModelID: "sub-model"},
+		},
+	}
+
+	adapter := New(Options{
+		TranscriptStore:         newTranscriptMemory(),
+		ModelResolver:           resolver,
+		DataDir:                 dir,
+		HTTPClient:              mainSrv.Client(),
+		ResolveSubagentModel:    func(string) string { return "sub-model" },
+		ResolveSubagentMaxSteps: func() int { return 10 },
+	})
+	inst, _ := adapter.StartInstance(context.Background(), agents.StartInstanceRequest{Directory: dir})
+	defer adapter.StopInstance(context.Background(), inst.ID)
+	stream, _ := adapter.Subscribe(context.Background(), inst.ID)
+	ref, _ := adapter.CreateSession(context.Background(), inst.ID, agents.CreateSessionOptions{Model: "main-model"})
+
+	if err := adapter.SendMessage(context.Background(), *ref, agents.SendMessageRequest{Text: "测试熔断", Model: "main-model"}); err != nil {
+		t.Fatal(err)
+	}
+
+	events := drainUntilTurnEnd(t, stream)
+	var subResult string
+	for _, ev := range events {
+		if ev.Type == agents.EventToolResult && ev.ToolResult != nil && ev.ToolResult.CallID == "sub-doom" {
+			subResult = ev.ToolResult.Output
+		}
+	}
+	if !strings.Contains(subResult, "防重复熔断") || !strings.Contains(subResult, "Dup()") {
+		t.Fatalf("unexpected doom-loop summary output: %q", subResult)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if subCalls != 4 {
+		t.Fatalf("expected 4 subagent LLM calls (3 repeated steps + 1 forced summary), got %d", subCalls)
+	}
+	if lastSubToolsCount != 0 {
+		t.Fatalf("final synthesis call must omit tools, got %d", lastSubToolsCount)
 	}
 }

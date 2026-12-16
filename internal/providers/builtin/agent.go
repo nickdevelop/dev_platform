@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
 	"devplatform/internal/core/agents"
+	"devplatform/internal/core/llm"
 	"devplatform/internal/providers/builtin/tools"
 )
 
@@ -71,9 +73,12 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		return
 	}
 
+	enabledPlugins := a.loadEnabledPlugins(ctx)
+	currentUserMsg := a.buildTurnUserMessage(ctx, ref.SessionID, inst.directory, message, ModelEndpoint{SupportsImage: true}, enabledPlugins)
+
 	// Record and publish the user message, then open the turn.
 	a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
-		return []TranscriptRecord{buildUserRecord(seq, message, now)}, nil
+		return []TranscriptRecord{buildUserRecordWithContext(seq, message, currentUserMsg.Text, now)}, nil
 	})
 	inst.publish(agents.NormalizedEvent{
 		Type:      agents.EventMessage,
@@ -93,12 +98,16 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		a.failTurn(inst, ref, current, "model_unavailable", err.Error())
 		return
 	}
+	if !endpoint.SupportsImage {
+		currentUserMsg.Images = nil
+	}
 	_ = a.store.SetModel(ctx, ref.SessionID, endpoint.ModelID)
 
 	// Rebuild the conversation context from the pre-turn snapshot (so a
 	// session survives restarts) and add the fresh user message exactly once.
 	// Keep systemPrompt static for prompt cache stability; per-turn volatile
-	// context (clock, recalled memory) rides on the current user message.
+	// context (clock, recalled memory) rides on the current user message and
+	// is persisted in ContextText so future turns keep an identical prefix.
 	staticPrompt := a.systemPrompt(ctx, inst.directory)
 	rebuildMessages := func(currentUserMsg contextMessage) ([]contextMessage, error) {
 		latestRecords, lerr := a.loadTranscriptRecords(ctx, ref.SessionID)
@@ -111,13 +120,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 			out = append(out, textContextMessage("system", staticPrompt))
 		}
 		out = append(out, history...)
-		// Only append currentUserMsg if not already persisted in latestRecords;
-		// since buildTurnUserMessage is only used for the active turn, latestRecords
-		// after recordSession already includes the raw user record, so replace the
-		// trailing plain user message with the dynamically enriched one when needed.
-		if len(out) > 0 && out[len(out)-1].Role == "user" {
-			out[len(out)-1] = currentUserMsg
-		} else {
+		if len(out) == 0 || out[len(out)-1].Role != "user" {
 			out = append(out, currentUserMsg)
 		}
 		return out, nil
@@ -131,8 +134,6 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 		a.mu.Unlock()
 	}
 
-	enabledPlugins := a.loadEnabledPlugins(ctx)
-	currentUserMsg := a.buildTurnUserMessage(ctx, ref.SessionID, inst.directory, message, endpoint, enabledPlugins)
 	messages := make([]contextMessage, 0, len(records)+2)
 	if staticPrompt != "" {
 		messages = append(messages, textContextMessage("system", staticPrompt))
@@ -157,13 +158,12 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 	doom := &doomLoopTracker{}
 	verifyState := &turnVerifyState{editedFiles: make(map[string]bool)}
 	overflowRetries := 0
-	planNudges := 0
 	firedEndPlugins := make(map[string]bool)
 	endHookFired := false
 	for steps := 1; ctx.Err() == nil; steps++ {
 		if limit > 0 && steps > limit {
 			a.failTurn(inst, ref, current, "step_limit",
-				fmt.Sprintf("单轮工具调用步数超过上限（%d 步），回合已终止。", limit))
+				fmt.Sprintf("单轮工具调用已达安全上限（%d 步），回合已自动终止。", limit))
 			return
 		}
 
@@ -245,6 +245,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 			a.failTurn(inst, ref, current, "model_error", streamErr.Error())
 			return
 		}
+		logStepUsage(ref.SessionID, "main", steps, endpoint.ModelID, result.Usage, time.Since(stepStartTime))
 
 		// Reasoning closes with a full-snapshot final per completion call when not
 		// already flushed prior to streamed output.
@@ -257,7 +258,7 @@ func (a *Adapter) runTurn(inst *instance, ref agents.SessionRef, state *sessionS
 				a.applySteeringMessages(ctx, inst, ref, state, endpoint, &messages, steerMsgs, enabledPlugins)
 				continue
 			}
-			if endPrompt := a.collectBeforeTurnEndPrompt(ctx, ref.SessionID, inst.directory, current.id, state, execMode, verifyState, result.Text, enabledPlugins, firedEndPlugins, &endHookFired, &planNudges); endPrompt != "" {
+			if endPrompt := a.collectBeforeTurnEndPrompt(ctx, ref.SessionID, inst.directory, current.id, state, execMode, verifyState, result.Text, enabledPlugins, firedEndPlugins, &endHookFired); endPrompt != "" {
 				// Record the assistant's interim reply into context so the next
 				// completion sees what it was about to finish with, then inject
 				// the internal self-check prompt without emitting a user bubble.
@@ -771,16 +772,15 @@ func (a *Adapter) prepareStepMessages(
 	rebuildMessages func(contextMessage) ([]contextMessage, error),
 	enabledPlugins []CoderPlugin,
 ) ([]contextMessage, []contextMessage, error) {
-	reqMessages := microCompactMessages(messages, defaultMicroCompactConfig())
+	reqMessages := append([]contextMessage(nil), messages...)
 
-	// Proactive context compaction when still approaching the model context window
-	// after lightweight micro-compaction of stale tool outputs.
+	// Proactive context compaction when approaching the model context window.
 	if shouldCompactProactively(reqMessages, endpoint) {
 		keepTokens := contextWindowFor(endpoint) / compactionKeepFraction
 		if compacted, cerr := a.tryCompact(ctx, ref, state, directory, endpoint, keepTokens, false, enabledPlugins); cerr == nil && compacted {
 			if rebuilt, rerr := rebuildMessages(currentUserMsg); rerr == nil {
 				messages = rebuilt
-				reqMessages = microCompactMessages(messages, defaultMicroCompactConfig())
+				reqMessages = append([]contextMessage(nil), messages...)
 			}
 		}
 	}
@@ -902,7 +902,60 @@ func (a *Adapter) invokeToolWithHooks(
 	if pluginNotes := collectPluginToolNotes(toolName, enabledPlugins); pluginNotes != "" {
 		output += "\n\n" + pluginNotes
 	}
+	output = capToolOutput(state, toolName, output)
 	return output, isErr, false
+}
+
+const (
+	maxToolOutputBytes     = 50 * 1024
+	spilledPreviewMaxBytes = 8 * 1024
+)
+
+func capToolOutput(state *sessionState, toolName, output string) string {
+	if len(output) <= maxToolOutputBytes {
+		return output
+	}
+	switch toolName {
+	case toolTodoWrite, "ask_user":
+		return output
+	}
+	if state != nil && state.toolCtx != nil {
+		if path, err := state.toolCtx.WriteTempOutput(toolName, output); err == nil && path != "" {
+			preview := truncateUTF8Prefix(output, spilledPreviewMaxBytes)
+			return fmt.Sprintf("%s\n\n[输出过长（共 %d 字节），完整内容已落盘至 %s；如需细节请使用 read 分段查看]", preview, len(output), path)
+		}
+	}
+	headBytes := 24 * 1024
+	tailBytes := 24 * 1024
+	head := truncateUTF8Prefix(output, headBytes)
+	tail := truncateUTF8Suffix(output, tailBytes)
+	omitted := len(output) - len(head) - len(tail)
+	if omitted < 0 {
+		omitted = 0
+	}
+	return fmt.Sprintf("%s\n\n... [中间省略 %d 字节（原始输出共 %d 字节）] ...\n\n%s", head, omitted, len(output), tail)
+}
+
+func truncateUTF8Prefix(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	i := maxBytes
+	for i > 0 && (s[i]&0xC0) == 0x80 {
+		i--
+	}
+	return s[:i]
+}
+
+func truncateUTF8Suffix(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	start := len(s) - maxBytes
+	for start < len(s) && (s[start]&0xC0) == 0x80 {
+		start++
+	}
+	return s[start:]
 }
 
 func (a *Adapter) executeKernelTool(
@@ -1274,8 +1327,9 @@ func (a *Adapter) applySteeringMessages(
 ) {
 	for _, steer := range steerings {
 		now := a.now()
+		enrichedMsg := a.buildTurnUserMessage(ctx, ref.SessionID, inst.directory, steer, endpoint, plugins)
 		a.recordSession(ref, state, func(seq int) ([]TranscriptRecord, error) {
-			return []TranscriptRecord{buildUserRecord(seq, steer, now)}, nil
+			return []TranscriptRecord{buildUserRecordWithContext(seq, steer, enrichedMsg.Text, now)}, nil
 		})
 		inst.publish(agents.NormalizedEvent{
 			Type:      agents.EventMessage,
@@ -1283,8 +1337,23 @@ func (a *Adapter) applySteeringMessages(
 			Timestamp: now,
 			Message:   &agents.MessagePayload{Role: "user", Text: steer.Text, Images: steer.Images, Final: true},
 		})
-		*messages = append(*messages, a.buildTurnUserMessage(ctx, ref.SessionID, inst.directory, steer, endpoint, plugins))
+		*messages = append(*messages, enrichedMsg)
 	}
+}
+
+func logStepUsage(sessionID, role string, step int, model string, usage *llm.StreamUsage, elapsed time.Duration) {
+	promptTokens, completionTokens, cachedTokens := 0, 0, 0
+	hitRate := 0.0
+	if usage != nil {
+		promptTokens = usage.PromptTokens
+		completionTokens = usage.CompletionTokens
+		cachedTokens = usage.CachedTokens
+		if promptTokens > 0 {
+			hitRate = float64(cachedTokens) / float64(promptTokens)
+		}
+	}
+	log.Printf("[builtin/usage] session_id=%s role=%s step=%d model=%s prompt_tokens=%d cached_tokens=%d cache_hit_rate=%.3f completion_tokens=%d duration_ms=%d",
+		sessionID, role, step, model, promptTokens, cachedTokens, hitRate, completionTokens, elapsed.Milliseconds())
 }
 
 func collectPluginToolNotes(toolName string, plugins []CoderPlugin) string {
@@ -1316,23 +1385,9 @@ func (a *Adapter) collectBeforeTurnEndPrompt(
 	plugins []CoderPlugin,
 	firedEndPlugins map[string]bool,
 	endHookFired *bool,
-	planNudges *int,
 ) string {
 	var prompts []string
 	if execMode != "plan" {
-		if state != nil && planNudges != nil && *planNudges < maxPlanNudges {
-			a.mu.Lock()
-			open := openTodoItems(state.plan)
-			a.mu.Unlock()
-			if len(open) > 0 {
-				*planNudges++
-				var items []string
-				for _, item := range open {
-					items = append(items, fmt.Sprintf("- (%s) [%s] %s", item.ID, item.Status, item.Content))
-				}
-				prompts = append(prompts, "系统提示：当前任务清单中仍有未完成的步骤，请继续完成，或若某步骤已完成/无需继续，请先调用 `todo_write` 更新状态后再向用户汇报：\n"+strings.Join(items, "\n"))
-			}
-		}
 		if pendingFiles := verifyState.pendingVerifyFiles(); len(pendingFiles) > 0 {
 			verifyState.verifyNudged = true
 			prompts = append(prompts, fmt.Sprintf("系统提示：你在本回合修改了代码文件（%s），但之后尚未运行编译、类型检查或测试命令进行验证。请先通过 `bash` 运行最小范围的关联验证命令（若受环境限制无法验证则如实说明），再输出最终结案汇报。", strings.Join(pendingFiles, "、")))

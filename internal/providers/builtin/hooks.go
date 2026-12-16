@@ -270,18 +270,26 @@ func matchesJSONType(val any, expected string) bool {
 
 const doomLoopFailureThreshold = 3
 
-// doomLoopTracker detects repeated identical failing tool invocations within a turn.
+// doomLoopTracker detects repeated identical tool invocations within a turn.
+// By default it tracks consecutive failing calls; when detectRepeat is true,
+// consecutive identical calls are treated as no-progress loops regardless of isErr.
 type doomLoopTracker struct {
-	lastSig string
-	count   int
+	detectRepeat bool
+	lastSig      string
+	count        int
 }
 
-// observe records one tool call outcome and returns true when the failure threshold is hit.
+// observe records one tool call outcome and returns true when the threshold is hit.
 func (d *doomLoopTracker) observe(toolName, inputJSON string, isErr bool) bool {
-	if !isErr {
+	tripped, _ := d.observeWithReason(toolName, inputJSON, isErr)
+	return tripped
+}
+
+func (d *doomLoopTracker) observeWithReason(toolName, inputJSON string, isErr bool) (bool, string) {
+	if !isErr && !d.detectRepeat {
 		d.lastSig = ""
 		d.count = 0
-		return false
+		return false, ""
 	}
 	sig := toolName + "|" + normalizeToolArguments(inputJSON)
 	if sig == d.lastSig {
@@ -292,9 +300,12 @@ func (d *doomLoopTracker) observe(toolName, inputJSON string, isErr bool) bool {
 	}
 	if d.count >= doomLoopFailureThreshold {
 		d.count = 0
-		return true
+		if isErr {
+			return true, "连续失败"
+		}
+		return true, "连续重复相同调用"
 	}
-	return false
+	return false, ""
 }
 
 func isRetryableStreamError(err error) bool {

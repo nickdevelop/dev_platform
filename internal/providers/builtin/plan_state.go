@@ -9,7 +9,6 @@ import (
 
 const (
 	toolTodoWrite = "todo_write"
-	maxPlanNudges = 2
 )
 
 // TodoStatus values match common agent checklist lifecycles.
@@ -67,8 +66,7 @@ func todoWriteSchema() toolSchema {
 		Function: toolFunctionSpec{
 			Name: toolTodoWrite,
 			Description: "记录并更新当前任务的「已确认约束条件」与「结构化步骤清单（Todo）」。" +
-				"用于中大型需求开发时锚定用户确认过的关键要求、防止上下文变长后遗忘目标与跑偏；" +
-				"每完成一个阶段或新增约束时及时调用更新。",
+				"常规 3~5 步以内的局部改动或简单问答不要调用此工具；仅在跨多文件、多阶段或约束条件容易遗漏的复杂任务中按需启用。",
 			Parameters: mustRawObject(json.RawMessage(`{
 				"type": "object",
 				"properties": {
@@ -83,7 +81,7 @@ func todoWriteSchema() toolSchema {
 					},
 					"todos": {
 						"type": "array",
-						"description": "完整的工作步骤清单（全量覆盖当前清单）",
+						"description": "完整的工作步骤清单（全量覆盖当前清单；传入空数组 [] 可清空当前清单）",
 						"items": {
 							"type": "object",
 							"properties": {
@@ -204,6 +202,7 @@ func formatPlanAnchor(state *planState) string {
 			sb.WriteString(fmt.Sprintf("- %s (%s) %s\n", marker, item.ID, item.Content))
 		}
 	}
+	sb.WriteString("（注：若上述任务已完结或用户已开启新的独立话题，可直接忽略旧清单，或调用 todo_write 传入空列表清空）")
 	return strings.TrimSpace(sb.String())
 }
 

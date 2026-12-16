@@ -14,7 +14,16 @@ import (
 // buildUserRecord stores one user message with its images (identity and the
 // base64 body, bounded per image, so a rebuilt history keeps the attachments).
 func buildUserRecord(seq int, message agents.SendMessageRequest, now time.Time) TranscriptRecord {
+	return buildUserRecordWithContext(seq, message, "", now)
+}
+
+// buildUserRecordWithContext stores one user message while preserving raw
+// message.Text in Content and optional model-facing contextText in Payload.
+func buildUserRecordWithContext(seq int, message agents.SendMessageRequest, contextText string, now time.Time) TranscriptRecord {
 	payload := userRecord{}
+	if contextText != "" && contextText != message.Text {
+		payload.ContextText = contextText
+	}
 	for _, image := range message.Images {
 		stored := agentsImage{ID: image.ID, Name: image.Name, MediaType: image.MediaType}
 		if len(image.Data) <= maxStoredImageBytes {

@@ -77,3 +77,51 @@ func TestStreamChatCompletions_RedactsSecretOnHTTPError(t *testing.T) {
 		t.Fatalf("error leaked secret: %v", err)
 	}
 }
+
+func TestStreamChatCompletions_ParsesCachedTokens(t *testing.T) {
+	t.Run("openai prompt_tokens_details", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+			_, _ = io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":50,\"prompt_tokens_details\":{\"cached_tokens\":800}}}\n\n")
+			_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		}))
+		defer server.Close()
+
+		var got *StreamUsage
+		err := StreamChatCompletions(context.Background(), NewStreamingHTTPClient(), server.URL, "k", []byte(`{}`), StreamOptions{}, func(c StreamChunk) error {
+			if c.Usage != nil {
+				got = c.Usage
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if got == nil || got.PromptTokens != 1000 || got.CompletionTokens != 50 || got.CachedTokens != 800 {
+			t.Fatalf("unexpected usage: %+v", got)
+		}
+	})
+
+	t.Run("deepseek prompt_cache_hit_tokens", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":500,"completion_tokens":20,"prompt_cache_hit_tokens":320}}`)
+		}))
+		defer server.Close()
+
+		var got *StreamUsage
+		err := StreamChatCompletions(context.Background(), NewStreamingHTTPClient(), server.URL, "k", []byte(`{}`), StreamOptions{}, func(c StreamChunk) error {
+			if c.Usage != nil {
+				got = c.Usage
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if got == nil || got.PromptTokens != 500 || got.CompletionTokens != 20 || got.CachedTokens != 320 {
+			t.Fatalf("unexpected usage: %+v", got)
+		}
+	})
+}

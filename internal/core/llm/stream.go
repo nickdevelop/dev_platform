@@ -47,6 +47,7 @@ type StreamToolCallDelta struct {
 type StreamUsage struct {
 	PromptTokens     int
 	CompletionTokens int
+	CachedTokens     int
 }
 
 // StreamChunk is one normalized delta emitted while reading an OpenAI-compatible
@@ -93,10 +94,7 @@ type wireStreamChunk struct {
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
-	Usage *struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-	} `json:"usage"`
+	Usage *wireStreamUsage `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -232,10 +230,7 @@ func ParseCompletionDocument(payload string) (StreamChunk, error) {
 		out.ToolCalls = normalizeToolCallFragments(calls)
 	}
 	if raw.Usage != nil {
-		out.Usage = &StreamUsage{
-			PromptTokens:     raw.Usage.PromptTokens,
-			CompletionTokens: raw.Usage.CompletionTokens,
-		}
+		out.Usage = extractStreamUsage(raw.Usage)
 	}
 	return out, nil
 }
@@ -257,12 +252,35 @@ func parseStreamChunk(payload string) (StreamChunk, error) {
 		out.ToolCalls = normalizeToolCallFragments(choice.Delta.ToolCalls)
 	}
 	if raw.Usage != nil {
-		out.Usage = &StreamUsage{
-			PromptTokens:     raw.Usage.PromptTokens,
-			CompletionTokens: raw.Usage.CompletionTokens,
-		}
+		out.Usage = extractStreamUsage(raw.Usage)
 	}
 	return out, nil
+}
+
+type wireStreamUsage struct {
+	PromptTokens         int `json:"prompt_tokens"`
+	CompletionTokens     int `json:"completion_tokens"`
+	PromptCacheHitTokens int `json:"prompt_cache_hit_tokens"`
+	PromptTokensDetails  *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+}
+
+func extractStreamUsage(u *wireStreamUsage) *StreamUsage {
+	if u == nil {
+		return nil
+	}
+	cached := 0
+	if u.PromptTokensDetails != nil && u.PromptTokensDetails.CachedTokens > 0 {
+		cached = u.PromptTokensDetails.CachedTokens
+	} else if u.PromptCacheHitTokens > 0 {
+		cached = u.PromptCacheHitTokens
+	}
+	return &StreamUsage{
+		PromptTokens:     u.PromptTokens,
+		CompletionTokens: u.CompletionTokens,
+		CachedTokens:     cached,
+	}
 }
 
 func normalizeToolCallFragments(calls []wireToolCallFragment) []StreamToolCallDelta {

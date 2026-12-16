@@ -22,9 +22,8 @@ type contextMessage struct {
 	Images     []agents.ImageAttachment
 	ToolCalls  []contextToolCall
 	ToolCallID string
-	// ToolName and ToolArgs are populated on Role == "tool" messages so context
-	// optimizers (such as micro-compaction) can inspect tool identity/target
-	// without re-scanning earlier assistant messages.
+	// ToolName and ToolArgs are populated on Role == "tool" messages to preserve
+	// tool identity and arguments for diagnostics and transcript inspection.
 	ToolName string
 	ToolArgs string
 }

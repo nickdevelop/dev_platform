@@ -102,7 +102,11 @@ func renderHistoryMessages(records []TranscriptRecord, endpoint ModelEndpoint) [
 		case TranscriptUser:
 			var payload userRecord
 			_ = json.Unmarshal(record.Payload, &payload)
-			message := textContextMessage("user", record.Content)
+			userText := record.Content
+			if payload.ContextText != "" {
+				userText = payload.ContextText
+			}
+			message := textContextMessage("user", userText)
 			if len(payload.Images) > 0 && endpoint.SupportsImage {
 				for _, image := range payload.Images {
 					if image.Data == "" {

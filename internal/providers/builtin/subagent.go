@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"devplatform/internal/providers/builtin/tools"
 )
@@ -22,8 +23,8 @@ const subagentExploreSystemPrompt = `你是 dev_platform 内置编码 Agent 的�
 
 工作守则：
 1. 你只有只读工具（read / ls / find / grep），严禁臆测未实际读取过的文件内容、函数名或行号。
-2. 高效并行检索：可以单步同时发起多个互不依赖的 find / grep / read 调用，减少步数消耗。
-3. 控制探索节奏：聚焦问题直接定位核心文件，避免在无关目录漫游；在步数预算耗尽前收敛总结。
+2. 高效并行检索：可以单步同时发起多个互不依赖的 find / grep / read 调用，减少往返轮次。
+3. 最小事实收敛：聚焦上级提出的具体问题，拿到足以回答问题的核心文件路径、符号与关键逻辑后立即收口汇报，避免顺着无关调用链无限发散或通读整个模块。
 4. 汇报格式要求精炼、信息密度高，尽量按以下结构输出：
    - **相关文件与职责**：列出关键文件路径及作用
    - **核心符号与调用链**：关键结构体/函数/接口及行号定位
@@ -35,9 +36,9 @@ func subagentSchema() toolSchema {
 		Type: "function",
 		Function: toolFunctionSpec{
 			Name: toolSubagent,
-			Description: "派生一个上下文隔离的只读探索子代理（Explore Subagent）去批量检索文件、追踪跨模块调用链或摸底项目结构，" +
-				"仅将精炼的调研结论带回当前对话，避免主上下文被大量源码读取污染。" +
-				"当需要探索超过 3 个陌生文件或跨模块梳理链路时，优先使用此工具（可单步并行派发多个独立探索任务）。",
+			Description: "派生一个上下文隔离的只读探索子代理（Explore Subagent），仅适用于需要跨多个陌生子系统做大范围摸底" +
+				"（通常涉及 8~10 个以上文件且当前主上下文已较长），或用户明确要求全面调研的场景。" +
+				"常规 3~5 个文件的局部定位请直接在主对话中并行调用 find / grep / read 完成，避免重复读取开销。",
 			Parameters: mustRawObject(json.RawMessage(`{
 				"type": "object",
 				"properties": {
@@ -118,9 +119,6 @@ func (a *Adapter) runSubagent(
 		sysPrompt += "\n\n" + a.prompts.workspaceBrief(workDir)
 	}
 	userPrompt := promptText
-	if limit > 0 {
-		userPrompt = fmt.Sprintf("%s\n\n[步数预算：最多 %d 步，请在单步内尽量并行调用只读工具，并在预算耗尽前给出结论]", promptText, limit)
-	}
 	messages := []contextMessage{
 		textContextMessage("system", sysPrompt),
 		textContextMessage("user", userPrompt),
@@ -129,20 +127,23 @@ func (a *Adapter) runSubagent(
 	subCtx := tools.NewSessionContext()
 	defer subCtx.Close()
 
+	doom := &doomLoopTracker{detectRepeat: true}
+	doomReason := ""
 	usedSteps := 0
 	for step := 1; limit < 0 || step <= limit; step++ {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
 		usedSteps = step
-		reqMessages := microCompactMessages(messages, defaultMicroCompactConfig())
-		res, err := a.streamWithRetry(ctx, endpoint, reqMessages, readSchemas, nil)
+		stepStart := time.Now()
+		res, err := a.streamWithRetry(ctx, endpoint, messages, readSchemas, nil)
 		if err != nil {
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}
 			return "", fmt.Errorf("subagent(%s): 模型调用失败: %w", role, err)
 		}
+		logStepUsage("", role, step, endpoint.ModelID, res.Usage, time.Since(stepStart))
 
 		if len(res.ToolCalls) == 0 {
 			summary := strings.TrimSpace(res.Text)
@@ -172,26 +173,38 @@ func (a *Adapter) runSubagent(
 				ToolName:   call.Function.Name,
 				ToolArgs:   call.Function.Arguments,
 			})
+			isErr := strings.HasPrefix(out, "工具执行失败：") || strings.HasPrefix(out, "权限拒绝：")
+			if tripped, reason := doom.observeWithReason(call.Function.Name, call.Function.Arguments, isErr); tripped {
+				doomReason = reason
+			}
+		}
+		if doomReason != "" {
+			break
 		}
 	}
 
-	// Reached the bounded step limit with tool calls still running: run one
+	// Reached safety limit or doom-loop fuse with tool calls still running: run one
 	// tool-free synthesis turn so all gathered files and findings are preserved
 	// instead of discarded.
-	messages = append(messages, textContextMessage("user",
-		fmt.Sprintf("注意：你已达到本次探索步数上限（%d 步），工具调用已关闭。请严格基于以上对话中已实际读取到的文件内容与检索结果，立即整理并返回精炼的调研结论（包括已确认的文件路径、符号、行号及尚未探索到的盲区），严禁编造未读取过的内容。", limit)))
-	reqMessages := microCompactMessages(messages, defaultMicroCompactConfig())
-	if sumRes, sumErr := a.streamWithRetry(ctx, endpoint, reqMessages, nil, nil); sumErr == nil {
+	closurePrompt := "当前只读探索已达安全上限，工具调用已关闭，请严格基于已读取的事实立即整理并返回精炼结论（包括已确认的文件路径、符号、行号及尚未探索到的盲区），严禁编造未读取过的内容。"
+	closureHeader := fmt.Sprintf("[Explore Subagent · 模型: %s · 已达安全上限（%d 步），已强制收口汇总]%s", endpoint.ModelID, limit, fallbackNote)
+	if doomReason != "" {
+		closurePrompt = fmt.Sprintf("检测到%s且无进展，工具调用已关闭。请严格基于已读取的事实立即整理并返回精炼结论，严禁编造未读取过的内容。", doomReason)
+		closureHeader = fmt.Sprintf("[Explore Subagent · 模型: %s · 已触发防重复熔断，已强制收口汇总]%s", endpoint.ModelID, fallbackNote)
+	}
+	messages = append(messages, textContextMessage("user", closurePrompt))
+	sumStart := time.Now()
+	if sumRes, sumErr := a.streamWithRetry(ctx, endpoint, messages, nil, nil); sumErr == nil {
+		logStepUsage("", role, usedSteps+1, endpoint.ModelID, sumRes.Usage, time.Since(sumStart))
 		if summary := strings.TrimSpace(sumRes.Text); summary != "" {
-			header := fmt.Sprintf("[Explore Subagent · 模型: %s · 已达步数上限 %d 步，已强制收口汇总]%s", endpoint.ModelID, limit, fallbackNote)
-			return header + "\n\n" + summary, nil
+			return closureHeader + "\n\n" + summary, nil
 		}
 	} else if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
 
-	return fmt.Sprintf("[Explore Subagent · 模型: %s · 达到最大步数 %d 步]%s\n\n未能得出最终结论，请缩小探索范围或直接读取已定位到的关键文件。",
-		endpoint.ModelID, limit, fallbackNote), nil
+	return fmt.Sprintf("[Explore Subagent · 模型: %s · 已终止]%s\n\n未能得出最终结论，请缩小探索范围或直接读取已定位到的关键文件。",
+		endpoint.ModelID, fallbackNote), nil
 }
 
 func subagentReadOnlySchemas(registry *tools.Registry) []toolSchema {
