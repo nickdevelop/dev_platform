@@ -359,6 +359,9 @@ type SendMessageRequest struct {
 	// ExecutionMode optionally switches the execution mode for this session/turn
 	// ("build" or "plan") when the backend declares Capabilities.PlanMode.
 	ExecutionMode string `json:"executionMode,omitempty"`
+	// FormPolicy controls interactive elicitation/form handling for this session/turn
+	// ("disabled", "interactive", or "delegated").
+	FormPolicy string `json:"formPolicy,omitempty"`
 	// Images carries optional image attachments sent with this turn.
 	Images []ImageAttachment `json:"images,omitempty"`
 	// OnNativeSessionBound is set when the session's native id may only be

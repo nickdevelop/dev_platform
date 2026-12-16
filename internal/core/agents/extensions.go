@@ -28,6 +28,42 @@ type PermissionRequest struct {
 	Message   string   `json:"message,omitempty"`
 }
 
+// FormPolicy constants control whether a session can pause for interactive
+// elicitation/question forms.
+const (
+	FormPolicyDisabled    = "disabled"
+	FormPolicyInteractive = "interactive"
+	FormPolicyDelegated   = "delegated"
+)
+
+// FormAction constants define how a pending form interaction is resolved.
+const (
+	FormActionAccept  = "accept"
+	FormActionDecline = "decline"
+	FormActionCancel  = "cancel"
+)
+
+// FormOption represents a selectable choice in a form field.
+type FormOption struct {
+	Value       string `json:"value"`
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// FormField represents a single normalized question/input field in FormInfo.Fields.
+type FormField struct {
+	Key         string       `json:"key"`
+	Type        string       `json:"type"`
+	Title       string       `json:"title,omitempty"`
+	Description string       `json:"description,omitempty"`
+	Required    bool         `json:"required,omitempty"`
+	Hidden      bool         `json:"hidden,omitempty"`
+	Options     []FormOption `json:"options,omitempty"`
+	Custom      bool         `json:"custom,omitempty"`
+	URL         string       `json:"url,omitempty"`
+	Default     any          `json:"default,omitempty"`
+}
+
 // FormInfo is a pending question form the backend is waiting on. Its fields
 // stay opaque to the platform, which only relays them to the workbench.
 type FormInfo struct {
@@ -45,7 +81,7 @@ type PermissionReplier interface {
 	ListPermissions(ctx context.Context, ref SessionRef) ([]PermissionRequest, error)
 	ReplyPermission(ctx context.Context, ref SessionRef, requestID, decision, message string) error
 	ListForms(ctx context.Context, ref SessionRef) ([]FormInfo, error)
-	ReplyForm(ctx context.Context, ref SessionRef, formID string, answer map[string]any) error
+	ReplyForm(ctx context.Context, ref SessionRef, formID string, answer map[string]any, action string) error
 }
 
 // CommandCategory describes the nature of a platform-advertised slash command.

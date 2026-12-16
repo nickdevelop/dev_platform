@@ -27,6 +27,16 @@ type UpdateHookContext struct {
 // the default normalized events with the returned slice.
 type NormalizeUpdateHook func(ctx UpdateHookContext) (events []agents.NormalizedEvent, handled bool)
 
+type toolCallMeta struct {
+	name  string
+	input json.RawMessage
+}
+
+func hasMeaningfulJSONInput(raw json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	return trimmed != "" && trimmed != "null" && trimmed != "{}"
+}
+
 // EventNormalizer translates ACP SessionUpdate notifications into platform
 // NormalizedEvents admitted by agents.DeliveryGate.
 type EventNormalizer struct {
@@ -43,6 +53,7 @@ type EventNormalizer struct {
 	accumulatedThinking strings.Builder
 	thinkingStartedAt   time.Time
 	latestTitle         string
+	toolCalls           map[string]toolCallMeta
 	gate                *agents.DeliveryGate
 }
 
@@ -57,6 +68,7 @@ func NewEventNormalizer(backend agents.BackendID, instanceID, sessionID string, 
 		backend:    backend,
 		now:        now,
 		hook:       hook,
+		toolCalls:  make(map[string]toolCallMeta),
 		gate:       agents.NewDeliveryGate(),
 	}
 }
@@ -155,6 +167,8 @@ func (n *EventNormalizer) NormalizeUpdate(update acpsdk.SessionUpdate) []agents.
 		if name == "" {
 			name = tc.Title
 		}
+		callID := string(tc.ToolCallId)
+		n.toolCalls[callID] = toolCallMeta{name: name, input: tc.RawInput}
 		events = append(events, agents.NormalizedEvent{
 			InstanceID: n.instanceID,
 			SessionID:  n.sessionID,
@@ -162,7 +176,7 @@ func (n *EventNormalizer) NormalizeUpdate(update acpsdk.SessionUpdate) []agents.
 			Timestamp:  ts,
 			Type:       agents.EventToolCall,
 			ToolCall: &agents.ToolCallPayload{
-				CallID: string(tc.ToolCallId),
+				CallID: callID,
 				Name:   name,
 				Input:  tc.RawInput,
 			},
@@ -170,9 +184,36 @@ func (n *EventNormalizer) NormalizeUpdate(update acpsdk.SessionUpdate) []agents.
 
 	case update.ToolCallUpdate != nil:
 		tc := update.ToolCallUpdate
+		callID := string(tc.ToolCallId)
+		meta := n.toolCalls[callID]
+		if name, ok := tc.Name.Value(); ok && name != "" {
+			meta.name = name
+		} else if meta.name == "" {
+			if title, ok := tc.Title.Value(); ok && title != "" {
+				meta.name = title
+			}
+		}
+		if rawIn, ok := tc.RawInput.Value(); ok && hasMeaningfulJSONInput(rawIn) {
+			if string(rawIn) != string(meta.input) {
+				meta.input = rawIn
+				events = append(events, agents.NormalizedEvent{
+					InstanceID: n.instanceID,
+					SessionID:  n.sessionID,
+					Backend:    n.backend,
+					Timestamp:  ts,
+					Type:       agents.EventToolCall,
+					ToolCall: &agents.ToolCallPayload{
+						CallID: callID,
+						Name:   meta.name,
+						Input:  rawIn,
+					},
+				})
+			}
+		}
+		n.toolCalls[callID] = meta
+
 		status, ok := tc.Status.Value()
 		if !ok || (status != acpsdk.ToolCallStatusCompleted && status != acpsdk.ToolCallStatusFailed) {
-			events = nil
 			break
 		}
 		output := extractToolUpdateOutput(tc)
@@ -183,7 +224,7 @@ func (n *EventNormalizer) NormalizeUpdate(update acpsdk.SessionUpdate) []agents.
 			Timestamp:  ts,
 			Type:       agents.EventToolResult,
 			ToolResult: &agents.ToolResultPayload{
-				CallID:  string(tc.ToolCallId),
+				CallID:  callID,
 				Output:  output,
 				IsError: status == acpsdk.ToolCallStatusFailed,
 			},
@@ -328,7 +369,8 @@ type ReplayCollector struct {
 	assistantText strings.Builder
 	assistantImgs []agents.ImageAttachment
 
-	events []agents.NormalizedEvent
+	toolCallIndex map[string]int
+	events        []agents.NormalizedEvent
 }
 
 // NewReplayCollector constructs a collector for one session/load RPC replay.
@@ -337,11 +379,12 @@ func NewReplayCollector(backend agents.BackendID, instanceID, sessionID string, 
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	return &ReplayCollector{
-		backend:    backend,
-		instanceID: instanceID,
-		sessionID:  sessionID,
-		now:        now,
-		baseTS:     now(),
+		backend:       backend,
+		instanceID:    instanceID,
+		sessionID:     sessionID,
+		now:           now,
+		baseTS:        now(),
+		toolCallIndex: make(map[string]int),
 	}
 }
 
@@ -459,6 +502,8 @@ func (c *ReplayCollector) Collect(update acpsdk.SessionUpdate) {
 		if name == "" {
 			name = tc.Title
 		}
+		callID := string(tc.ToolCallId)
+		c.toolCallIndex[callID] = len(c.events)
 		c.events = append(c.events, agents.NormalizedEvent{
 			InstanceID: c.instanceID,
 			SessionID:  c.sessionID,
@@ -467,7 +512,7 @@ func (c *ReplayCollector) Collect(update acpsdk.SessionUpdate) {
 			Timestamp:  c.nextTS(),
 			Type:       agents.EventToolCall,
 			ToolCall: &agents.ToolCallPayload{
-				CallID: string(tc.ToolCallId),
+				CallID: callID,
 				Name:   name,
 				Input:  tc.RawInput,
 			},
@@ -475,6 +520,15 @@ func (c *ReplayCollector) Collect(update acpsdk.SessionUpdate) {
 
 	case update.ToolCallUpdate != nil:
 		tc := update.ToolCallUpdate
+		callID := string(tc.ToolCallId)
+		if idx, found := c.toolCallIndex[callID]; found && c.events[idx].ToolCall != nil {
+			if rawIn, ok := tc.RawInput.Value(); ok && hasMeaningfulJSONInput(rawIn) {
+				c.events[idx].ToolCall.Input = rawIn
+			}
+			if name, ok := tc.Name.Value(); ok && name != "" && c.events[idx].ToolCall.Name == "" {
+				c.events[idx].ToolCall.Name = name
+			}
+		}
 		status, ok := tc.Status.Value()
 		if !ok || (status != acpsdk.ToolCallStatusCompleted && status != acpsdk.ToolCallStatusFailed) {
 			return

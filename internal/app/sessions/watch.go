@@ -28,7 +28,7 @@ type StreamSubscriber interface {
 // InteractionAutoReplier resolves pending forms and permission requests on
 // headless / automated turns so execution does not hang indefinitely.
 type InteractionAutoReplier interface {
-	ReplyForm(ctx context.Context, projectID uint, sessionID, formID string, answer map[string]any) error
+	ReplyForm(ctx context.Context, projectID uint, sessionID, formID string, answer map[string]any, action string) error
 	ReplyPermissionRequest(ctx context.Context, projectID uint, sessionID, requestID, decision, message string) error
 	ListForms(ctx context.Context, projectID uint, sessionID string) ([]FormInfo, error)
 	ListPermissionRequests(ctx context.Context, projectID uint, sessionID string) ([]PermissionRequest, error)
@@ -230,7 +230,7 @@ func AutoResolvePendingInteractions(
 		for _, f := range forms {
 			_ = replier.ReplyForm(ctx, projectID, sessionID, f.ID, map[string]any{
 				"answer": formAnswer,
-			})
+			}, "")
 		}
 	}
 	if perms, err := replier.ListPermissionRequests(ctx, projectID, sessionID); err == nil {
@@ -264,7 +264,7 @@ func AutoResolveStreamInteraction(
 	case agents.InteractionForm:
 		_ = replier.ReplyForm(ctx, projectID, sessionID, ev.Interaction.ID, map[string]any{
 			"answer": formAnswer,
-		})
+		}, "")
 	case agents.InteractionPermission:
 		_ = replier.ReplyPermissionRequest(ctx, projectID, sessionID, ev.Interaction.ID, "once", permReason)
 	}

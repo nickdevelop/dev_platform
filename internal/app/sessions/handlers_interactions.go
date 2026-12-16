@@ -31,6 +31,7 @@ type formListResponse struct {
 
 type formReplyRequest struct {
 	Answer map[string]any `json:"answer"`
+	Action string         `json:"action,omitempty"`
 }
 
 func (s *Service) handlePermissionList(c *gin.Context) {
@@ -108,7 +109,7 @@ func (s *Service) handleFormReply(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	if err := s.ReplyForm(c.Request.Context(), id, sessionID, formID, req.Answer); err != nil {
+	if err := s.ReplyForm(c.Request.Context(), id, sessionID, formID, req.Answer, req.Action); err != nil {
 		respondServiceError(c, err)
 		return
 	}

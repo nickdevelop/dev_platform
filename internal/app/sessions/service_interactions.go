@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"devplatform/internal/app/instances"
 	"devplatform/internal/core/agents"
@@ -142,20 +143,29 @@ func (s *Service) ListForms(ctx context.Context, projectID uint, sessionID strin
 	return forms, nil
 }
 
-// ReplyForm submits an answer to a pending form.
-func (s *Service) ReplyForm(ctx context.Context, projectID uint, sessionID, formID string, answer map[string]any) error {
+// ReplyForm submits an answer or action (accept/decline/cancel) to a pending form.
+func (s *Service) ReplyForm(ctx context.Context, projectID uint, sessionID, formID string, answer map[string]any, action string) error {
 	ref, _, err := s.nativeRef(projectID, sessionID)
 	if err != nil {
 		return err
 	}
-	if formID == "" || len(answer) == 0 {
+	normalizedAction := strings.ToLower(strings.TrimSpace(action))
+	if normalizedAction == "" {
+		normalizedAction = agents.FormActionAccept
+	}
+	switch normalizedAction {
+	case agents.FormActionAccept, agents.FormActionDecline, agents.FormActionCancel:
+	default:
+		return fmt.Errorf("%w: invalid form action %q", ErrInvalidRequest, action)
+	}
+	if formID == "" || (normalizedAction == agents.FormActionAccept && len(answer) == 0) {
 		return fmt.Errorf("%w: form id and answer are required", ErrInvalidRequest)
 	}
 	replier, err := s.replierFor(ref.Backend, "forms")
 	if err != nil {
 		return err
 	}
-	if err := replier.ReplyForm(ctx, ref, formID, answer); err != nil {
+	if err := replier.ReplyForm(ctx, ref, formID, answer, normalizedAction); err != nil {
 		if errors.Is(err, agents.ErrReplyExpired) {
 			return fmt.Errorf("%w: form %q is gone: %w", ErrFormExpired, formID, err)
 		}

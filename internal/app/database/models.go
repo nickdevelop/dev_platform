@@ -107,6 +107,7 @@ type AgentSession struct {
 	BotChannelID    uint   `gorm:"column:bot_channel_id;not null;default:0;index"`
 	PermissionMode  string `gorm:"column:permission_mode;size:32;not null;default:''"`
 	ExecutionMode   string `gorm:"column:execution_mode;size:32;not null;default:''"`
+	FormPolicy      string `gorm:"column:form_policy;size:32;not null;default:''"`
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }

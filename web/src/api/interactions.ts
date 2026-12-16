@@ -7,6 +7,7 @@
 import { get, mutate } from './client'
 
 export type PermissionDecision = 'once' | 'always' | 'reject'
+export type FormReplyAction = 'accept' | 'decline' | 'cancel'
 
 // Mirrors sessions.PermissionRequest: a pending tool approval.
 export interface PermissionRequest {
@@ -70,7 +71,7 @@ export function replyFormInfo(
   projectId: number,
   sessionId: string,
   formId: string,
-  body: { answer: Record<string, unknown> },
+  body: { answer: Record<string, unknown>; action?: FormReplyAction },
 ): Promise<void> {
   return mutate<void>(
     'POST',

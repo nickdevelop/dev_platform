@@ -444,7 +444,7 @@ func TestAdapterListAndReplyForm(t *testing.T) {
 		t.Errorf("expected error for non-existent instance, got forms: %+v", forms)
 	}
 
-	err = adapter.ReplyForm(context.Background(), ref, "f1", map[string]any{"q": "a"})
+	err = adapter.ReplyForm(context.Background(), ref, "f1", map[string]any{"q": "a"}, "")
 	if err == nil {
 		t.Error("expected error for non-existent instance")
 	}

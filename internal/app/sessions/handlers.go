@@ -273,6 +273,7 @@ func (s *Service) handleCreate(c *gin.Context) {
 		Message:       req.Message,
 		Model:         req.Model,
 		ExecutionMode: req.ExecutionMode,
+		FormPolicy:    agents.FormPolicyInteractive,
 		Images:        req.Images,
 		DraftID:       req.DraftID,
 	})

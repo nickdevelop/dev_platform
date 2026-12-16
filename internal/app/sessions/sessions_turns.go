@@ -457,6 +457,7 @@ func (s *Service) SendWithOptions(ctx context.Context, projectID uint, sessionID
 		Model:                model,
 		PermissionMode:       row.PermissionMode,
 		ExecutionMode:        execMode,
+		FormPolicy:           row.FormPolicy,
 		Images:               attachedImages,
 		OnNativeSessionBound: onBound,
 	}); err != nil {

@@ -5,6 +5,7 @@
 // so the layer never polls and never opens a second channel.
 
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import type { FormReplyAction } from '../../../api/interactions'
 import type { AgentSession } from '../../../api/sessions'
 import type { ChatEntry } from '../state/sessionLog'
 import { useInteractionsStore } from '../../../stores/interactions'
@@ -83,12 +84,12 @@ export function useSessionInteractions(options: SessionInteractionOptions) {
 
   // Submits one question-form answer. A settled/expired form drops its card
   // with the server's message instead of leaving an unanswerable question.
-  async function answerForm(formId: string, answer: Record<string, unknown>) {
+  async function answerForm(formId: string, answer: Record<string, unknown>, action?: FormReplyAction) {
     if (answeringForm.value) return
     answeringForm.value = true
     toolNotice.value = ''
     try {
-      const ok = await interactions.replyForm(options.projectId.value, options.sessionId.value, formId, answer)
+      const ok = await interactions.replyForm(options.projectId.value, options.sessionId.value, formId, answer, action)
       if (!ok) toolNotice.value = interactions.error || '提交失败，请重试。'
       else options.afterFormAnswer()
     } finally {

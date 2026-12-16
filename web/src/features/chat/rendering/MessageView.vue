@@ -169,6 +169,34 @@ const rawQuestionAnswerText = (entry: ChatEntry) => {
   return res.text.replace(/^已回答[:：]\s*/, '').trim() || res.text
 }
 
+const parseQuestionErrorText = (raw?: string): string => {
+  if (!raw) return ''
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('{')) return ''
+  try {
+    const parsed = JSON.parse(trimmed) as { error?: unknown }
+    if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+      return parsed.error.trim()
+    }
+  } catch {
+    // Ignore non-JSON output
+  }
+  return ''
+}
+
+const isQuestionResultError = (entry: ChatEntry): boolean => {
+  const res = resultForCall(entry)
+  if (!res) return false
+  if (res.isError) return true
+  return parseQuestionErrorText(res.text) !== ''
+}
+
+const questionResultErrorText = (entry: ChatEntry): string => {
+  const res = resultForCall(entry)
+  if (!res) return ''
+  return parseQuestionErrorText(res.text) || res.text.trim() || '提问未能展示给用户'
+}
+
 const displayMode = computed(() => props.display ?? 'all')
 const runningAction = computed(() => log.deriveRunningAction(props.messages))
 // Manually opened blocks stay open while the turn streams. A native <details>
@@ -636,9 +664,27 @@ async function copyMessage(entry: ChatEntry) {
                   </ul>
                 </div>
 
-                <!-- 2. 所有问题输出完成后，在后面输出答案区域 -->
+                <!-- 2. 所有问题输出完成后，在后面输出答案区域（或错误/跳过提示） -->
                 <div
-                  v-if="resultForCall(block.entry)"
+                  v-if="resultForCall(block.entry) && isQuestionResultError(block.entry)"
+                  class="question-answer-section is-error"
+                  data-test="question-error-section"
+                >
+                  <div class="question-answer-header">
+                    <span class="answer-badge is-error">
+                      <svg class="glyph-svg inline-block mr-1" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="4" y1="4" x2="12" y2="12" />
+                        <line x1="12" y1="4" x2="4" y2="12" />
+                      </svg>未回答：
+                    </span>
+                  </div>
+                  <div class="question-answer-line fallback-answer" data-test="question-answer">
+                    <span class="answer-text">{{ questionResultErrorText(block.entry) }}</span>
+                  </div>
+                </div>
+
+                <div
+                  v-else-if="resultForCall(block.entry)"
                   class="question-answer-section"
                   data-test="question-answer-section"
                 >
@@ -1739,6 +1785,11 @@ details[open] > summary > .step-caret {
   font-size: 0.85rem;
 }
 
+.question-answer-section.is-error {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.25);
+}
+
 .question-answer-header {
   display: flex;
   align-items: center;
@@ -1749,6 +1800,10 @@ details[open] > summary > .step-caret {
   white-space: nowrap;
   font-weight: 600;
   color: var(--color-success, #10b981);
+}
+
+.answer-badge.is-error {
+  color: var(--color-danger, #ef4444);
 }
 
 .question-answer-list {

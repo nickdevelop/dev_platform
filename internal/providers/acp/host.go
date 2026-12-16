@@ -19,6 +19,7 @@ type hostHooks struct {
 	backend            agents.BackendID
 	clientName         string
 	clientVersion      string
+	enableElicitation  bool
 	buildArgs          func(SessionLaunchSpec) []string
 	resolveIdleTimeout func() time.Duration
 	now                func() time.Time
@@ -135,13 +136,20 @@ func (h *sharedHost) start(ctx context.Context, executable, workDir string, env 
 
 	go h.monitorConn(stdout)
 
+	clientCaps := acpsdk.ClientCapabilities{}
+	if h.hooks.enableElicitation {
+		clientCaps.Elicitation = &acpsdk.ElicitationCapabilities{
+			Form: &acpsdk.ElicitationFormCapabilities{},
+		}
+	}
+
 	initRes, err := acpsdk.SendRequest[acpsdk.InitializeResponse](conn, ctx, acpsdk.AgentMethodInitialize, acpsdk.InitializeRequest{
 		ProtocolVersion: acpsdk.ProtocolVersionNumber,
 		ClientInfo: &acpsdk.Implementation{
 			Name:    h.hooks.clientName,
 			Version: h.hooks.clientVersion,
 		},
-		ClientCapabilities: acpsdk.ClientCapabilities{},
+		ClientCapabilities: clientCaps,
 	})
 	if err != nil {
 		h.closeAndWait()
@@ -385,8 +393,42 @@ func (h *sharedHost) handleInbound(ctx context.Context, method string, params js
 		}
 		return nil, nil
 
+	case acpsdk.ClientMethodElicitationCreate:
+		var req acpsdk.CreateElicitationRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
+		}
+		if err := req.Validate(); err != nil {
+			return nil, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
+		}
+		if req.Form == nil || (req.Form.Mode != "" && req.Form.Mode != "form") {
+			return nil, acpsdk.NewInvalidParams(map[string]any{"error": "only form elicitation mode is supported"})
+		}
+		if !h.hooks.enableElicitation || req.Form.Session == nil || req.Form.Session.SessionId == "" {
+			return acpsdk.CreateElicitationResponse{
+				Cancel: &acpsdk.CreateElicitationCancel{Action: agents.FormActionCancel},
+			}, nil
+		}
+		sess := h.getSession(string(req.Form.Session.SessionId))
+		if sess == nil {
+			return acpsdk.CreateElicitationResponse{
+				Cancel: &acpsdk.CreateElicitationCancel{Action: agents.FormActionCancel},
+			}, nil
+		}
+		resp, err := sess.handleElicitationCreate(ctx, req.Form)
+		if err != nil {
+			if re, ok := err.(*acpsdk.RequestError); ok {
+				return nil, re
+			}
+			return nil, acpsdk.NewInternalError(map[string]any{"error": err.Error()})
+		}
+		return resp, nil
+
+	case acpsdk.ClientMethodElicitationComplete:
+		return nil, nil
+
 	default:
-		// Client-side FS, terminal, and elicitation capabilities are explicitly disabled.
+		// Client-side FS and terminal capabilities are explicitly disabled.
 		return nil, acpsdk.NewMethodNotFound(method)
 	}
 }

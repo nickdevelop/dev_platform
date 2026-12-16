@@ -16,12 +16,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   submit: [formId: string, answer: Record<string, unknown>]
+  cancel: [formId: string]
 }>()
 
 const activeIndex = ref(0)
 const stepIndex = ref(0)
 const collapsed = ref(false)
 const values = reactive<Record<string, Record<string, unknown>>>({})
+const customValues = reactive<Record<string, Record<string, string>>>({})
 
 function fieldsOf(form: FormInfo): FormField[] {
   if (!Array.isArray(form.fields)) return []
@@ -66,9 +68,21 @@ function fieldTitle(field: FormField): string {
   return field.title || field.key
 }
 
-function isAnswered(field: FormField, bucket: Record<string, unknown>): boolean {
+function customValuesFor(formId: string): Record<string, string> {
+  if (!customValues[formId]) customValues[formId] = {}
+  return customValues[formId]
+}
+
+function isAnswered(field: FormField, bucket: Record<string, unknown>, formId?: string): boolean {
   const value = bucket[field.key]
-  if (Array.isArray(value)) return value.length > 0
+  if (Array.isArray(value)) {
+    if (value.length > 0) return true
+    if (field.custom && formId) {
+      const custom = (customValues[formId]?.[field.key] ?? '').trim()
+      if (custom !== '') return true
+    }
+    return false
+  }
   return value !== '' && value !== null && value !== undefined
 }
 
@@ -78,7 +92,7 @@ const canAdvance = computed(() => {
   if (!form || !field) return false
   if (props.busy) return false
   const bucket = valuesFor(form.id)
-  return !field.required || isAnswered(field, bucket)
+  return !field.required || isAnswered(field, bucket, form.id)
 })
 
 const isLastStep = computed(() => stepIndex.value >= activeFields.value.length - 1)
@@ -90,7 +104,7 @@ const canSubmit = computed(() => {
   if (fields.length === 0) return false
   const bucket = valuesFor(form.id)
   if (!isLastStep.value) return false
-  return fields.every((field) => !field.required || isAnswered(field, bucket))
+  return fields.every((field) => !field.required || isAnswered(field, bucket, form.id))
 })
 
 function toggleMultiselect(formId: string, field: FormField, value: string) {
@@ -116,9 +130,18 @@ function submit() {
   const form = activeForm.value
   if (!form || !canSubmit.value) return
   const bucket = valuesFor(form.id)
+  const customBucket = customValuesFor(form.id)
   const answer: Record<string, unknown> = {}
   for (const field of activeFields.value) {
     const value = bucket[field.key]
+    if (field.type === 'multiselect') {
+      const list = Array.isArray(value) ? [...(value as unknown[])] : []
+      const custom = field.custom ? (customBucket[field.key] ?? '').trim() : ''
+      if (custom !== '') list.push(custom)
+      if (list.length === 0) continue
+      answer[field.key] = list
+      continue
+    }
     if (value === '' || value === null || value === undefined) continue
     if (Array.isArray(value) && value.length === 0) continue
     if (field.type === 'number' || field.type === 'integer') {
@@ -130,6 +153,12 @@ function submit() {
     answer[field.key] = value
   }
   emit('submit', form.id, answer)
+}
+
+function cancelForm() {
+  const form = activeForm.value
+  if (!form || props.busy) return
+  emit('cancel', form.id)
 }
 
 // When the pending list changes (answered, expired, new question), clamp the
@@ -258,6 +287,14 @@ watch(activeForm, () => {
               />
               <span class="option-label">{{ option.label }}</span>
             </label>
+            <input
+              v-if="stepField.custom"
+              v-model="customValuesFor(activeForm.id)[stepField.key]"
+              class="text-input"
+              type="text"
+              placeholder="或自定义输入…"
+              :disabled="props.busy"
+            />
           </div>
 
           <input
@@ -277,6 +314,15 @@ watch(activeForm, () => {
       </div>
 
       <div class="queue-actions">
+        <button
+          type="button"
+          class="nav-button"
+          data-test="cancel-answer"
+          :disabled="props.busy"
+          @click="cancelForm"
+        >
+          取消
+        </button>
         <button
           type="button"
           class="nav-button"

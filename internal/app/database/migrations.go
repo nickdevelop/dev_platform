@@ -792,6 +792,12 @@ var migrationSteps = []migrationStep{
 		}
 		return nil
 	}},
+	{version: 51, name: "add_form_policy_to_agent_sessions", run: func(tx *gorm.DB) error {
+		if tx.Migrator().HasTable(&AgentSession{}) && !tx.Migrator().HasColumn(&AgentSession{}, "form_policy") {
+			return tx.Migrator().AddColumn(&AgentSession{}, "form_policy")
+		}
+		return nil
+	}},
 }
 
 // Migrate brings the schema to the latest version: it creates the

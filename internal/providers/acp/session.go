@@ -28,6 +28,18 @@ type pendingPermission struct {
 	replyCh     chan string
 }
 
+type formReply struct {
+	action  string
+	content map[string]acpsdk.ElicitationContentValue
+}
+
+type pendingForm struct {
+	id      string
+	info    agents.FormInfo
+	schema  acpsdk.ElicitationSchema
+	replyCh chan formReply
+}
+
 type sessionHooks struct {
 	buildMCPServers      func(context.Context, SessionLaunchSpec) ([]acpsdk.McpServer, error)
 	resolveMCPGateway    func(context.Context) (agents.MCPGatewayConfig, bool, error)
@@ -65,6 +77,9 @@ type acpSession struct {
 	permSeq              atomic.Uint64
 	permMu               sync.Mutex
 	pendingPerms         map[string]*pendingPermission
+	formSeq              atomic.Uint64
+	formMu               sync.Mutex
+	pendingForms         map[string]*pendingForm
 	cmdMu                sync.Mutex
 	commands             []agents.PlatformCommand
 	commandsReady        chan struct{}
@@ -101,6 +116,7 @@ func newACPSession(
 		normalizer:     norm,
 		done:           make(chan struct{}),
 		pendingPerms:   make(map[string]*pendingPermission),
+		pendingForms:   make(map[string]*pendingForm),
 		commandsReady:  make(chan struct{}),
 	}
 }
@@ -778,6 +794,192 @@ func (s *acpSession) listPermissions() []agents.PermissionRequest {
 	return res
 }
 
+func (s *acpSession) handleElicitationCreate(ctx context.Context, req *acpsdk.CreateElicitationForm) (acpsdk.CreateElicitationResponse, error) {
+	s.mu.Lock()
+	closed := s.closed
+	host := s.host
+	s.mu.Unlock()
+
+	if closed || host == nil || !host.hooks.enableElicitation {
+		return acpsdk.CreateElicitationResponse{
+			Cancel: &acpsdk.CreateElicitationCancel{Action: agents.FormActionCancel},
+		}, nil
+	}
+
+	formID := fmt.Sprintf("frm-%d", s.formSeq.Add(1))
+	formInfo, err := convertElicitationSchemaToForm(formID, s.sessionID, req)
+	if err != nil {
+		return acpsdk.CreateElicitationResponse{}, acpsdk.NewInvalidParams(map[string]any{"error": err.Error()})
+	}
+
+	replyCh := make(chan formReply, 1)
+	s.formMu.Lock()
+	s.pendingForms[formID] = &pendingForm{
+		id:      formID,
+		info:    formInfo,
+		schema:  req.RequestedSchema,
+		replyCh: replyCh,
+	}
+	s.formMu.Unlock()
+
+	s.inst.broadcast(agents.NormalizedEvent{
+		InstanceID: s.inst.id,
+		SessionID:  s.sessionID,
+		Backend:    s.inst.backend,
+		Timestamp:  s.now(),
+		Type:       agents.EventInteraction,
+		Interaction: &agents.InteractionPayload{
+			ID:    formID,
+			Kind:  agents.InteractionForm,
+			Phase: agents.InteractionRequested,
+			Form:  &formInfo,
+		},
+	})
+
+	select {
+	case reply := <-replyCh:
+		switch reply.action {
+		case agents.FormActionDecline:
+			return acpsdk.CreateElicitationResponse{
+				Decline: &acpsdk.CreateElicitationDecline{Action: agents.FormActionDecline},
+			}, nil
+		case agents.FormActionCancel:
+			return acpsdk.CreateElicitationResponse{
+				Cancel: &acpsdk.CreateElicitationCancel{Action: agents.FormActionCancel},
+			}, nil
+		default:
+			return acpsdk.CreateElicitationResponse{
+				Accept: &acpsdk.CreateElicitationAccept{
+					Action:  agents.FormActionAccept,
+					Content: reply.content,
+				},
+			}, nil
+		}
+	case <-ctx.Done():
+		s.removeAndResolveForm(formID)
+		return acpsdk.CreateElicitationResponse{
+			Cancel: &acpsdk.CreateElicitationCancel{Action: agents.FormActionCancel},
+		}, nil
+	case <-s.done:
+		s.removeAndResolveForm(formID)
+		return acpsdk.CreateElicitationResponse{
+			Cancel: &acpsdk.CreateElicitationCancel{Action: agents.FormActionCancel},
+		}, nil
+	}
+}
+
+func (s *acpSession) removeAndResolveForm(formID string) {
+	s.formMu.Lock()
+	_, ok := s.pendingForms[formID]
+	if ok {
+		delete(s.pendingForms, formID)
+	}
+	s.formMu.Unlock()
+	if ok {
+		s.inst.broadcast(agents.NormalizedEvent{
+			InstanceID: s.inst.id,
+			SessionID:  s.sessionID,
+			Backend:    s.inst.backend,
+			Timestamp:  s.now(),
+			Type:       agents.EventInteraction,
+			Interaction: &agents.InteractionPayload{
+				ID:    formID,
+				Kind:  agents.InteractionForm,
+				Phase: agents.InteractionResolved,
+			},
+		})
+	}
+}
+
+func (s *acpSession) cancelAllPendingForms() {
+	s.formMu.Lock()
+	pendingList := make([]*pendingForm, 0, len(s.pendingForms))
+	for _, p := range s.pendingForms {
+		pendingList = append(pendingList, p)
+	}
+	s.pendingForms = make(map[string]*pendingForm)
+	s.formMu.Unlock()
+
+	for _, p := range pendingList {
+		select {
+		case p.replyCh <- formReply{action: agents.FormActionCancel}:
+		default:
+		}
+		s.inst.broadcast(agents.NormalizedEvent{
+			InstanceID: s.inst.id,
+			SessionID:  s.sessionID,
+			Backend:    s.inst.backend,
+			Timestamp:  s.now(),
+			Type:       agents.EventInteraction,
+			Interaction: &agents.InteractionPayload{
+				ID:    p.id,
+				Kind:  agents.InteractionForm,
+				Phase: agents.InteractionResolved,
+			},
+		})
+	}
+}
+
+func (s *acpSession) replyForm(formID string, answer map[string]any, action string) error {
+	normalizedAction := strings.ToLower(strings.TrimSpace(action))
+	if normalizedAction == "" {
+		normalizedAction = agents.FormActionAccept
+	}
+	switch normalizedAction {
+	case agents.FormActionAccept, agents.FormActionDecline, agents.FormActionCancel:
+	default:
+		return fmt.Errorf("acp: invalid form action %q", action)
+	}
+
+	s.formMu.Lock()
+	pending, ok := s.pendingForms[formID]
+	if !ok {
+		s.formMu.Unlock()
+		return fmt.Errorf("%w: form %q not pending", agents.ErrReplyExpired, formID)
+	}
+	var content map[string]acpsdk.ElicitationContentValue
+	if normalizedAction == agents.FormActionAccept {
+		var err error
+		content, err = convertFormAnswerToElicitationContent(pending.schema, answer)
+		if err != nil {
+			s.formMu.Unlock()
+			return fmt.Errorf("acp: invalid form answer: %w", err)
+		}
+	}
+	delete(s.pendingForms, formID)
+	s.formMu.Unlock()
+
+	pending.replyCh <- formReply{
+		action:  normalizedAction,
+		content: content,
+	}
+
+	s.inst.broadcast(agents.NormalizedEvent{
+		InstanceID: s.inst.id,
+		SessionID:  s.sessionID,
+		Backend:    s.inst.backend,
+		Timestamp:  s.now(),
+		Type:       agents.EventInteraction,
+		Interaction: &agents.InteractionPayload{
+			ID:    formID,
+			Kind:  agents.InteractionForm,
+			Phase: agents.InteractionResolved,
+		},
+	})
+	return nil
+}
+
+func (s *acpSession) listForms() []agents.FormInfo {
+	s.formMu.Lock()
+	defer s.formMu.Unlock()
+
+	res := make([]agents.FormInfo, 0, len(s.pendingForms))
+	for _, p := range s.pendingForms {
+		res = append(res, p.info)
+	}
+	return res
+}
+
 func (s *acpSession) isTurnRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -941,6 +1143,8 @@ func (s *acpSession) interrupt(ctx context.Context) error {
 	conn := s.host.connection()
 	s.mu.Unlock()
 
+	s.cancelAllPendingForms()
+
 	if !promptDispatched || conn == nil {
 		if turnCancel != nil {
 			turnCancel()
@@ -978,6 +1182,7 @@ func (s *acpSession) closeLocalOnly() {
 	s.closeLocalLocked()
 	s.mu.Unlock()
 	s.cancelAllPendingPermissions()
+	s.cancelAllPendingForms()
 }
 
 func (s *acpSession) close() error {
@@ -992,6 +1197,7 @@ func (s *acpSession) close() error {
 		s.sendCloseBestEffort(sessionID)
 	}
 	s.cancelAllPendingPermissions()
+	s.cancelAllPendingForms()
 	return nil
 }
 

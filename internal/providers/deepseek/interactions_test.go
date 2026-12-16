@@ -343,7 +343,7 @@ func TestUserQuestionInteraction(t *testing.T) {
 	if err := adapter.ReplyForm(context.Background(), ref, "evt-q1", map[string]any{
 		"q1": "B",
 		"q2": "because it is safer",
-	}); err != nil {
+	}, ""); err != nil {
 		t.Fatalf("ReplyForm: %v", err)
 	}
 
@@ -386,7 +386,7 @@ func TestUserQuestionInteraction(t *testing.T) {
 	if forms, _ := adapter.ListForms(context.Background(), ref); len(forms) != 0 {
 		t.Fatalf("forms after reply = %+v, want none", forms)
 	}
-	if err := adapter.ReplyForm(context.Background(), ref, "evt-q1", map[string]any{"q1": "A"}); !errors.Is(err, agents.ErrReplyExpired) {
+	if err := adapter.ReplyForm(context.Background(), ref, "evt-q1", map[string]any{"q1": "A"}, ""); !errors.Is(err, agents.ErrReplyExpired) {
 		t.Fatalf("second ReplyForm error = %v, want ErrReplyExpired", err)
 	}
 }

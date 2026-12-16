@@ -1084,6 +1084,7 @@ async function removeSession() {
             :forms="pendingForms"
             :busy="answeringForm"
             @submit="(formId, answer) => onAnswerForm(formId, answer)"
+            @cancel="(formId) => onAnswerForm(formId, {}, 'cancel')"
           />
 
           <p v-if="toolNotice" class="tool-notice" role="alert">{{ toolNotice }}</p>

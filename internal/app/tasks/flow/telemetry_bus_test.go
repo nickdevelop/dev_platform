@@ -108,7 +108,7 @@ type fakeReplierManager struct {
 	eventCh      chan agents.NormalizedEvent
 }
 
-func (m *fakeReplierManager) ReplyForm(ctx context.Context, projectID uint, sessionID, formID string, answer map[string]any) error {
+func (m *fakeReplierManager) ReplyForm(ctx context.Context, projectID uint, sessionID, formID string, answer map[string]any, _ string) error {
 	m.repliedForms.Store(formID, answer)
 	m.mu.Lock()
 	var remaining []sessions.FormInfo

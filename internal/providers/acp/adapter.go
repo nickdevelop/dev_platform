@@ -163,8 +163,9 @@ type Adapter struct {
 	now     func() time.Time
 	newID   func() (string, error)
 
-	hostMu sync.Mutex
-	host   *sharedHost
+	hostMu          sync.Mutex
+	interactiveHost *sharedHost
+	headlessHost    *sharedHost
 
 	mu        sync.Mutex
 	instances map[string]*instance
@@ -298,12 +299,18 @@ func (a *Adapter) probeWorkDir(fallback string) string {
 	return os.TempDir()
 }
 
-func (a *Adapter) ensureHost(ctx context.Context, fallbackDir string) (*sharedHost, error) {
+func (a *Adapter) ensureHost(ctx context.Context, fallbackDir string, interactive bool) (*sharedHost, error) {
 	a.hostMu.Lock()
 	defer a.hostMu.Unlock()
 
-	if a.host != nil && !a.host.isClosed() {
-		return a.host, nil
+	if interactive {
+		if a.interactiveHost != nil && !a.interactiveHost.isClosed() {
+			return a.interactiveHost, nil
+		}
+	} else {
+		if a.headlessHost != nil && !a.headlessHost.isClosed() {
+			return a.headlessHost, nil
+		}
 	}
 
 	workDir := a.probeWorkDir(fallbackDir)
@@ -311,6 +318,7 @@ func (a *Adapter) ensureHost(ctx context.Context, fallbackDir string) (*sharedHo
 		backend:            a.options.Backend,
 		clientName:         a.options.ClientName,
 		clientVersion:      a.options.ClientVersion,
+		enableElicitation:  interactive,
 		buildArgs:          a.options.BuildArgs,
 		resolveIdleTimeout: a.resolveIdleTimeout,
 		now:                a.now,
@@ -326,7 +334,11 @@ func (a *Adapter) ensureHost(ctx context.Context, fallbackDir string) (*sharedHo
 	if err := host.start(startCtx, a.execPath(), workDir, env); err != nil {
 		return nil, err
 	}
-	a.host = host
+	if interactive {
+		a.interactiveHost = host
+	} else {
+		a.headlessHost = host
+	}
 	return host, nil
 }
 
@@ -397,12 +409,17 @@ func (a *Adapter) Close(ctx context.Context) error {
 	}
 
 	a.hostMu.Lock()
-	host := a.host
-	a.host = nil
+	interactiveHost := a.interactiveHost
+	headlessHost := a.headlessHost
+	a.interactiveHost = nil
+	a.headlessHost = nil
 	a.hostMu.Unlock()
 
-	if host != nil {
-		host.closeAndWait()
+	if interactiveHost != nil {
+		interactiveHost.closeAndWait()
+	}
+	if headlessHost != nil {
+		headlessHost.closeAndWait()
 	}
 	return ctx.Err()
 }
@@ -431,7 +448,7 @@ func (a *Adapter) ListModelsViaACP(ctx context.Context, directory string) ([]age
 		_ = a.options.PrepareWorkspace(ctx, dir)
 	}
 
-	host, err := a.ensureHost(ctx, dir)
+	host, err := a.ensureHost(ctx, dir, false)
 	if err != nil {
 		return nil, err
 	}
@@ -483,7 +500,7 @@ func (a *Adapter) PrewarmSession(ctx context.Context, instanceID string, options
 		_ = a.options.PrepareWorkspace(ctx, inst.directory)
 	}
 
-	host, err := a.ensureHost(inst.ctx, inst.directory)
+	host, err := a.ensureHost(inst.ctx, inst.directory, true)
 	if err != nil {
 		return nil, fmt.Errorf("%s: prewarm start host: %w", a.options.Backend, err)
 	}
@@ -573,7 +590,7 @@ func (a *Adapter) ListSessionCommands(ctx context.Context, ref agents.SessionRef
 	}
 	sess := inst.getSession(key)
 	if sess == nil || sess.isClosed() {
-		host, err := a.ensureHost(inst.ctx, inst.directory)
+		host, err := a.ensureHost(inst.ctx, inst.directory, false)
 		if err != nil {
 			return nil, err
 		}
@@ -589,7 +606,7 @@ func (a *Adapter) ListSessionCommands(ctx context.Context, ref agents.SessionRef
 		}
 		a.mu.Unlock()
 		effectivePermMode := a.effectivePermissionMode("", sessMode)
-		sess, err = a.openSession(ctx, inst, ref.SessionID, model, effectivePermMode, nil)
+		sess, err = a.openSession(ctx, inst, ref.SessionID, model, effectivePermMode, false, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -645,7 +662,7 @@ func (a *Adapter) loadHistoryWithInstance(ctx context.Context, inst *instance, s
 		return sess.reloadHistory(ctx)
 	}
 
-	host, err := a.ensureHost(inst.ctx, inst.directory)
+	host, err := a.ensureHost(inst.ctx, inst.directory, false)
 	if err != nil {
 		return nil, err
 	}
@@ -661,7 +678,7 @@ func (a *Adapter) loadHistoryWithInstance(ctx context.Context, inst *instance, s
 	}
 	a.mu.Unlock()
 	effectivePermMode := a.effectivePermissionMode("", sessMode)
-	sess, err = a.openSession(ctx, inst, sessionID, model, effectivePermMode, nil)
+	sess, err = a.openSession(ctx, inst, sessionID, model, effectivePermMode, false, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -676,7 +693,7 @@ func (a *Adapter) replayHistoryStandalone(ctx context.Context, directory, sessio
 	if a.options.PrepareWorkspace != nil {
 		_ = a.options.PrepareWorkspace(ctx, dir)
 	}
-	host, err := a.ensureHost(ctx, dir)
+	host, err := a.ensureHost(ctx, dir, false)
 	if err != nil {
 		return nil, err
 	}
@@ -849,7 +866,8 @@ func (a *Adapter) SendMessage(ctx context.Context, ref agents.SessionRef, messag
 
 	sess := inst.getSession(inst.resolve(ref.SessionID))
 	if sess == nil || sess.isClosed() {
-		sess, err = a.openSession(ctx, inst, ref.SessionID, model, effectivePermMode, message.OnNativeSessionBound)
+		interactive := strings.TrimSpace(message.FormPolicy) == agents.FormPolicyInteractive
+		sess, err = a.openSession(ctx, inst, ref.SessionID, model, effectivePermMode, interactive, message.OnNativeSessionBound)
 		if err != nil {
 			return err
 		}
@@ -864,6 +882,7 @@ func (a *Adapter) openSession(
 	sessionID string,
 	model string,
 	permMode string,
+	interactive bool,
 	bind func(nativeSessionID string) error,
 ) (*acpSession, error) {
 	inst.bindMu.Lock()
@@ -874,7 +893,7 @@ func (a *Adapter) openSession(
 		return existing, nil
 	}
 
-	host, err := a.ensureHost(inst.ctx, inst.directory)
+	host, err := a.ensureHost(inst.ctx, inst.directory, interactive)
 	if err != nil {
 		return nil, fmt.Errorf("%s: start child for session %q: %w", a.options.Backend, sessionID, err)
 	}
@@ -966,14 +985,42 @@ func (a *Adapter) ReplyPermission(ctx context.Context, ref agents.SessionRef, re
 	return sess.replyPermission(requestID, decision)
 }
 
-// ListForms returns pending question forms (none in baseline ACP).
+// ListForms returns pending question forms for the session.
 func (a *Adapter) ListForms(ctx context.Context, ref agents.SessionRef) ([]agents.FormInfo, error) {
-	return []agents.FormInfo{}, nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := ref.Validate(); err != nil {
+		return nil, err
+	}
+	inst, err := a.getInstance(ref.InstanceID)
+	if err != nil {
+		return nil, err
+	}
+	sess := inst.getSession(inst.resolve(ref.SessionID))
+	if sess == nil {
+		return []agents.FormInfo{}, nil
+	}
+	return sess.listForms(), nil
 }
 
-// ReplyForm answers a pending question form (no-op in baseline ACP).
-func (a *Adapter) ReplyForm(ctx context.Context, ref agents.SessionRef, formID string, answer map[string]any) error {
-	return nil
+// ReplyForm answers or cancels a pending question form.
+func (a *Adapter) ReplyForm(ctx context.Context, ref agents.SessionRef, formID string, answer map[string]any, action string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := ref.Validate(); err != nil {
+		return err
+	}
+	inst, err := a.getInstance(ref.InstanceID)
+	if err != nil {
+		return err
+	}
+	sess := inst.getSession(inst.resolve(ref.SessionID))
+	if sess == nil {
+		return fmt.Errorf("%w: %s: no live session %q", agents.ErrReplyExpired, a.options.Backend, ref.SessionID)
+	}
+	return sess.replyForm(formID, answer, action)
 }
 
 // Subscribe returns the normalized event channel for the instance.

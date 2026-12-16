@@ -50,10 +50,10 @@ func (f *fakeAdapter) ListForms(_ context.Context, _ agents.SessionRef) ([]FormI
 	return []FormInfo{{ID: "frm_1", SessionID: "ses-native-1", Title: "confirm"}}, nil
 }
 
-func (f *fakeAdapter) ReplyForm(_ context.Context, _ agents.SessionRef, formID string, answer map[string]any) error {
+func (f *fakeAdapter) ReplyForm(_ context.Context, _ agents.SessionRef, formID string, answer map[string]any, action string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if formID == "" || len(answer) == 0 {
+	if formID == "" || ((action == "" || action == agents.FormActionAccept) && len(answer) == 0) {
 		return errors.New("fake: form id and answer required")
 	}
 	if f.replyErr != nil {
@@ -136,8 +136,12 @@ func TestInteractionPermissionReplyHappyPath(t *testing.T) {
 	if len(forms) != 1 || forms[0].ID != "frm_1" {
 		t.Fatalf("forms = %+v, want one frm_1", forms)
 	}
-	if err := env.svc.ReplyForm(ctx, env.projectID, outcome.Session.ID, "frm_1", map[string]any{"confirm": true}); err != nil {
+	if err := env.svc.ReplyForm(ctx, env.projectID, outcome.Session.ID, "frm_1", map[string]any{"confirm": true}, ""); err != nil {
 		t.Fatalf("ReplyForm: %v", err)
+	}
+	// Cancel action must allow empty answer.
+	if err := env.svc.ReplyForm(ctx, env.projectID, outcome.Session.ID, "frm_1", nil, agents.FormActionCancel); err != nil {
+		t.Fatalf("ReplyForm cancel: %v", err)
 	}
 }
 
@@ -165,7 +169,7 @@ func TestInteractionReplyExpiredMapsTo409(t *testing.T) {
 	env.fake.mu.Lock()
 	env.fake.replyErr = fmt.Errorf("%w: settled", agents.ErrReplyExpired)
 	env.fake.mu.Unlock()
-	err = env.svc.ReplyForm(ctx, env.projectID, outcome.Session.ID, "frm_gone", map[string]any{"a": "b"})
+	err = env.svc.ReplyForm(ctx, env.projectID, outcome.Session.ID, "frm_gone", map[string]any{"a": "b"}, "")
 	if !errors.Is(err, ErrFormExpired) {
 		t.Fatalf("ReplyForm = %v, want ErrFormExpired", err)
 	}

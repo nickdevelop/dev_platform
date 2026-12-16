@@ -9,6 +9,7 @@ import {
   replyFormInfo,
   replyPermissionRequest,
   type FormInfo,
+  type FormReplyAction,
   type PermissionDecision,
   type PermissionRequest,
 } from '../api/interactions'
@@ -96,9 +97,10 @@ export const useInteractionsStore = defineStore('interactions', {
       sessionId: string,
       formId: string,
       answer: Record<string, unknown>,
+      action?: FormReplyAction,
     ): Promise<boolean> {
       try {
-        await replyFormInfo(projectId, sessionId, formId, { answer })
+        await replyFormInfo(projectId, sessionId, formId, action ? { answer, action } : { answer })
         this.forms[sessionId] = (this.forms[sessionId] ?? []).filter((entry) => entry.id !== formId)
         this.error = ''
         return true

@@ -170,7 +170,7 @@ func (a *Adapter) ListForms(ctx context.Context, ref agents.SessionRef) ([]agent
 }
 
 // ReplyForm submits answers to a pending question form.
-func (a *Adapter) ReplyForm(ctx context.Context, ref agents.SessionRef, formID string, answer map[string]any) error {
+func (a *Adapter) ReplyForm(ctx context.Context, ref agents.SessionRef, formID string, answer map[string]any, _ string) error {
 	a.permissions.mu.Lock()
 	form, exists := a.permissions.forms[formID]
 	if !exists || form.info.SessionID != ref.SessionID {

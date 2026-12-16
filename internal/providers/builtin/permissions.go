@@ -90,7 +90,7 @@ func (a *Adapter) ListForms(ctx context.Context, ref agents.SessionRef) ([]agent
 
 // ReplyForm delivers a user or automation answer to a pending ask_user form.
 // An unknown or already-completed form ID wraps agents.ErrReplyExpired.
-func (a *Adapter) ReplyForm(ctx context.Context, ref agents.SessionRef, formID string, answer map[string]any) error {
+func (a *Adapter) ReplyForm(ctx context.Context, ref agents.SessionRef, formID string, answer map[string]any, _ string) error {
 	if err := ref.Validate(); err != nil {
 		return err
 	}

@@ -238,6 +238,7 @@ type CreateOptions struct {
 	BotChannelID   uint
 	PermissionMode string
 	ExecutionMode  string
+	FormPolicy     string
 	DraftID        string
 }
 
@@ -491,6 +492,10 @@ func (s *Service) CreateWithOptions(ctx context.Context, opts CreateOptions) (Cr
 	if err != nil {
 		return CreateOutcome{}, err
 	}
+	formPolicy := strings.TrimSpace(opts.FormPolicy)
+	if formPolicy == "" {
+		formPolicy = agents.FormPolicyDisabled
+	}
 	adapter, err := s.adapter(inst.Backend)
 	if err != nil {
 		return CreateOutcome{}, err
@@ -546,6 +551,7 @@ func (s *Service) CreateWithOptions(ctx context.Context, opts CreateOptions) (Cr
 		opts.BotChannelID,
 		strings.TrimSpace(opts.PermissionMode),
 		execMode,
+		formPolicy,
 	)
 	if err != nil {
 		return CreateOutcome{}, err
@@ -581,6 +587,7 @@ func (s *Service) CreateWithOptions(ctx context.Context, opts CreateOptions) (Cr
 			Images:               opts.Images,
 			PermissionMode:       strings.TrimSpace(opts.PermissionMode),
 			ExecutionMode:        execMode,
+			FormPolicy:           formPolicy,
 			OnNativeSessionBound: onBound,
 		}); err != nil {
 			s.historyRecorder.EndUserSend(row.ID, sendToken, false, outcome.Session.NativeSessionID)
@@ -706,10 +713,10 @@ func (s *Service) Continue(ctx context.Context, projectID uint, sessionID string
 // idempotently: the already-indexed row is returned instead of surfacing a 500
 // from the unique-index violation.
 func (s *Service) indexRef(projectID uint, inst instances.Instance, ref agents.SessionRef, status SessionStatus) (Session, error) {
-	return s.indexRefWithMeta(projectID, inst, ref, status, "", 0, "", "")
+	return s.indexRefWithMeta(projectID, inst, ref, status, "", 0, "", "", agents.FormPolicyDisabled)
 }
 
-func (s *Service) indexRefWithMeta(projectID uint, inst instances.Instance, ref agents.SessionRef, status SessionStatus, source string, botChannelID uint, permissionMode string, executionMode string) (Session, error) {
+func (s *Service) indexRefWithMeta(projectID uint, inst instances.Instance, ref agents.SessionRef, status SessionStatus, source string, botChannelID uint, permissionMode string, executionMode string, formPolicy string) (Session, error) {
 	row, err := s.newSessionRow(projectID, inst, ref, status)
 	if err != nil {
 		return Session{}, err
@@ -718,6 +725,7 @@ func (s *Service) indexRefWithMeta(projectID uint, inst instances.Instance, ref 
 	row.BotChannelID = botChannelID
 	row.PermissionMode = permissionMode
 	row.ExecutionMode = executionMode
+	row.FormPolicy = formPolicy
 	if err := s.store.Create(row); err != nil {
 		if existing, getErr := s.store.GetByNative(projectID, string(inst.Backend), ref.SessionID); getErr == nil {
 			return s.sessionFromModel(existing), nil

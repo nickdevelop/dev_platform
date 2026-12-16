@@ -214,12 +214,12 @@ func TestAskUserMultiQuestionFormFlow(t *testing.T) {
 	if err := adapter.ReplyForm(context.Background(), *ref, requested.ID, map[string]any{
 		"db":       "PostgreSQL",
 		"features": []string{"审计", "导出"},
-	}); err != nil {
+	}, ""); err != nil {
 		t.Fatalf("ReplyForm: %v", err)
 	}
 
 	// Second reply must return ErrReplyExpired
-	if err := adapter.ReplyForm(context.Background(), *ref, requested.ID, map[string]any{}); !errors.Is(err, agents.ErrReplyExpired) {
+	if err := adapter.ReplyForm(context.Background(), *ref, requested.ID, map[string]any{}, ""); !errors.Is(err, agents.ErrReplyExpired) {
 		t.Fatalf("expected ErrReplyExpired on second ReplyForm, got: %v", err)
 	}
 
