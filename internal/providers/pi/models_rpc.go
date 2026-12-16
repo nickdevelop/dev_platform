@@ -17,14 +17,22 @@ import (
 // authoritative without requiring an instance or an active session, and the
 // caller falls back to `--list-models` when RPC is unavailable.
 func (a *Adapter) listModelsViaRPC(ctx context.Context) ([]agents.ModelInfo, error) {
+	// --no-session keeps this catalog probe out of pi's session store. The
+	// catalog itself is machine-wide and independent of the directory. The
+	// adapter's extensions are loaded too, so models they register appear in
+	// the probe exactly as they do in a long-lived child.
+	args := []string{"--mode", "rpc", "--no-session"}
+	for _, extension := range a.extensions {
+		if extension != "" {
+			args = append(args, "--extension", extension)
+		}
+	}
 	spec := processSpec{
 		executable: a.execPath(),
-		// --no-session keeps this catalog probe out of pi's session store. The
-		// catalog itself is machine-wide and independent of the directory.
-		args:  []string{"--mode", "rpc", "--no-session"},
-		dir:   os.TempDir(),
-		env:   a.env,
-		stdin: true,
+		args:       args,
+		dir:        os.TempDir(),
+		env:        a.env,
+		stdin:      true,
 	}
 	spec, err := a.resolveSpec(spec)
 	if err != nil {

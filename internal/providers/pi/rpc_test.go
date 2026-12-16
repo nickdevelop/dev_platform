@@ -473,10 +473,10 @@ func TestRPCFollowUpQueuesSecondPrompt(t *testing.T) {
 	}
 }
 
-// TestRPCListModelsUsesLiveChild checks ListModels asks a running child with
-// get_available_models instead of spawning a `--list-models` process.
-func TestRPCListModelsUsesLiveChild(t *testing.T) {
-	adapter := newRPCAdapter(t, t.TempDir(), "")
+// TestRPCListModelsFallsBackToLiveChild checks that when the one-shot catalog
+// probe fails, a running child still answers get_available_models.
+func TestRPCListModelsFallsBackToLiveChild(t *testing.T) {
+	adapter := newRPCAdapter(t, t.TempDir(), "probe-fails")
 	ctx := context.Background()
 	inst, _ := rpcInstance(t, adapter)
 	ref, err := adapter.CreateSession(ctx, inst.ID, agents.CreateSessionOptions{})
@@ -494,19 +494,86 @@ func TestRPCListModelsUsesLiveChild(t *testing.T) {
 		return ev.Type == agents.EventTurn && ev.Turn != nil && ev.Turn.Phase == agents.TurnEnded
 	})
 
-	// The child is live, so it answers even though the directory means nothing
-	// to pi's catalog.
+	// The probe is rejected for this scenario, so the live child answers even
+	// though the directory means nothing to pi's catalog.
 	models, err := adapter.ListModels(ctx, inst.Directory)
 	if err != nil {
 		t.Fatalf("ListModels() error = %v", err)
 	}
 	if len(models) != 1 || models[0].ID != "stub/gpt-1" {
-		t.Errorf("ListModels() = %+v, want stub/gpt-1 from get_available_models", models)
+		t.Errorf("ListModels() = %+v, want stub/gpt-1 from the live child", models)
 	}
 }
 
-// TestRPCListModelsPreservesMultiPartModel verifies live child get_available_models
-// properly preserves 3-part model IDs like occ-commandcode-o/deepseek/deepseek-v4.1-flash.
+// TestRPCListModelsPrefersFreshCatalogOverLiveChild verifies a refresh sees
+// models.json edits made while an RPC child from before the edit is still
+// running. pi loads models.json once per process, so the live child answers
+// with the old catalog; only a fresh probe sees the new one.
+func TestRPCListModelsPrefersFreshCatalogOverLiveChild(t *testing.T) {
+	catalogFile := filepath.Join(t.TempDir(), "models.json")
+	writeStubCatalog(t, catalogFile, "model-a")
+
+	argsLog := filepath.Join(t.TempDir(), "args.log")
+	adapter := newRPCAdapter(t, t.TempDir(), "file-catalog", func(o *Options) {
+		o.Env = append(o.Env,
+			"PI_RPC_STUB_CATALOG_FILE="+catalogFile,
+			"PI_RPC_STUB_ARGS="+argsLog,
+		)
+		o.Extensions = []string{"/tmp/probe-extension.ts"}
+	})
+	ctx := context.Background()
+	inst, _ := rpcInstance(t, adapter)
+	ref, err := adapter.CreateSession(ctx, inst.ID, agents.CreateSessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := adapter.Subscribe(ctx, inst.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.SendMessage(ctx, *ref, agents.SendMessageRequest{Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	drainUntil(t, events, func(ev agents.NormalizedEvent) bool {
+		return ev.Type == agents.EventTurn && ev.Turn != nil && ev.Turn.Phase == agents.TurnEnded
+	})
+	if adapter.anyChild() == nil {
+		t.Fatal("expected a live RPC child after the first turn")
+	}
+
+	// The live child still holds model-a; a fresh child must see model-b.
+	writeStubCatalog(t, catalogFile, "model-b")
+	models, err := adapter.ListModels(ctx, inst.Directory)
+	if err != nil {
+		t.Fatalf("ListModels() error = %v", err)
+	}
+	if len(models) != 1 || models[0].ID != "stub/model-b" {
+		t.Fatalf("ListModels() = %+v, want the current catalog stub/model-b", models)
+	}
+
+	// The probe is a fresh --no-session child and still loads extensions.
+	raw, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatalf("read args log: %v", err)
+	}
+	probeSeen := false
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		args := strings.Fields(line)
+		if !containsArg(args, "--no-session") {
+			continue
+		}
+		probeSeen = true
+		if !containsSequence(args, "--extension", "/tmp/probe-extension.ts") {
+			t.Errorf("probe argv = %q, want --extension /tmp/probe-extension.ts", args)
+		}
+	}
+	if !probeSeen {
+		t.Fatal("no --no-session probe was started")
+	}
+}
+
+// TestRPCListModelsPreservesMultiPartModel verifies the catalog probe properly
+// preserves 3-part model IDs like occ-commandcode-o/deepseek/deepseek-v4.1-flash.
 func TestRPCListModelsPreservesMultiPartModel(t *testing.T) {
 	adapter := newRPCAdapter(t, t.TempDir(), "multi-part-models")
 	ctx := context.Background()

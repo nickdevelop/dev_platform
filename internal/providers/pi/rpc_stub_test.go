@@ -29,6 +29,13 @@ type stubState struct {
 	sessionID  string
 	sessionDir string
 	scenario   string
+	noSession  bool
+
+	// catalog is read once at startup when PI_RPC_STUB_CATALOG_FILE is set,
+	// mirroring pi's ModelRuntime: later edits of the file are invisible to
+	// this process until it restarts.
+	catalog    []map[string]any
+	catalogSet bool
 
 	streaming bool
 	queue     []string
@@ -54,8 +61,23 @@ func runRPCStub() int {
 		sessionID:  stubArgValue(args, "--session-id"),
 		sessionDir: stubArgValue(args, "--session-dir"),
 		scenario:   os.Getenv("PI_RPC_STUB_SCENARIO"),
+		noSession:  containsArg(args, "--no-session"),
 		model:      stubArgValue(args, "--model"),
 		name:       stubArgValue(args, "--name"),
+	}
+	if path := os.Getenv("PI_RPC_STUB_CATALOG_FILE"); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return 1
+		}
+		var payload struct {
+			Models []map[string]any `json:"models"`
+		}
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return 1
+		}
+		state.catalog = payload.Models
+		state.catalogSet = true
 	}
 	if logPath := os.Getenv("PI_RPC_STUB_ARGS"); logPath != "" {
 		if file, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
@@ -125,6 +147,16 @@ func (s *stubState) handle(command map[string]any) {
 		s.name, _ = command["name"].(string)
 		s.response(id, "set_session_name", true, nil)
 	case "get_available_models":
+		// probe-fails rejects only the one-shot catalog probe, leaving a live
+		// session child as the fallback answer.
+		if s.scenario == "probe-fails" && s.noSession {
+			s.response(id, "get_available_models", false, nil)
+			return
+		}
+		if s.catalogSet {
+			s.response(id, "get_available_models", true, map[string]any{"models": s.catalog})
+			return
+		}
 		if s.scenario == "multi-part-models" {
 			s.response(id, "get_available_models", true, map[string]any{
 				"models": []map[string]any{
@@ -245,6 +277,22 @@ func (s *stubState) write(record any) {
 		return
 	}
 	os.Stdout.Write(append(data, '\n'))
+}
+
+// writeStubCatalog writes the model catalog the RPC stub caches at startup.
+func writeStubCatalog(t *testing.T, path string, ids ...string) {
+	t.Helper()
+	models := make([]map[string]any, 0, len(ids))
+	for _, id := range ids {
+		models = append(models, map[string]any{"id": id, "provider": "stub", "name": id})
+	}
+	raw, err := json.Marshal(map[string]any{"models": models})
+	if err != nil {
+		t.Fatalf("encode stub catalog: %v", err)
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatalf("write stub catalog: %v", err)
+	}
 }
 
 func containsArg(args []string, name string) bool {

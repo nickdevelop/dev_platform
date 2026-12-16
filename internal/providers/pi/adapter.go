@@ -588,17 +588,23 @@ func isStreamingRejection(message string) bool {
 }
 
 // ListModels returns pi's configured models. The catalog is pi's own
-// configuration — not a session's or an instance's property — so a caller with
-// no instance yet gets the same answer as one that has: when an RPC child is
-// already running it is asked with get_available_models (it holds the loaded
-// configuration), otherwise a short-lived RPC child answers the same command.
-// The RPC payload carries model display names, which `--list-models` does not;
-// only when RPC is unavailable does the CLI table serve as a fallback. pi's
-// catalog does not depend on the working directory, so the directory is not
-// consulted.
+// configuration — not a session's or an instance's property — so a refresh
+// must read it as it is now: a short-lived RPC child is asked first, because a
+// long-lived child keeps the catalog it loaded at startup and would report
+// models the configuration no longer has while missing newly added ones. A
+// live child remains the fallback for models registered at runtime when the
+// probe cannot start. The RPC payload carries model display names, which
+// `--list-models` does not; only when RPC is unavailable does the CLI table
+// serve as a last resort. pi's catalog does not depend on the working
+// directory, so the directory is not consulted.
 func (a *Adapter) ListModels(ctx context.Context, _ string) ([]agents.ModelInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	// A fresh child reads models.json as it is now; a running child keeps the
+	// snapshot from its startup.
+	if models, err := a.listModelsViaRPC(ctx); err == nil && len(models) > 0 {
+		return models, nil
 	}
 	if child := a.anyChild(); child != nil {
 		rpcCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -609,11 +615,6 @@ func (a *Adapter) ListModels(ctx context.Context, _ string) ([]agents.ModelInfo,
 			}
 		}
 		cancel()
-	}
-	// No live child (or it could not answer): a one-shot RPC probe is still
-	// authoritative and, unlike the CLI table, includes display names.
-	if models, err := a.listModelsViaRPC(ctx); err == nil && len(models) > 0 {
-		return models, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
