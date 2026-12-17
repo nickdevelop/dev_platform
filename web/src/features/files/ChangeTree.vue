@@ -26,6 +26,7 @@ const emit = defineEmits<{
   stage: [path: string]
   unstage: [path: string]
   discard: [path: string]
+  menu: [anchor: { path: string; x: number; y: number }]
 }>()
 
 function isExpanded(path: string): boolean {
@@ -47,6 +48,12 @@ function onDragStart(event: DragEvent, path: string) {
   }
   emit('dragstart', event, path)
 }
+
+function onNodeContextMenu(node: ChangeTreeNode, event: MouseEvent) {
+  if (node.isDir) return
+  event.preventDefault()
+  emit('menu', { path: node.path, x: event.clientX, y: event.clientY })
+}
 </script>
 
 <template>
@@ -64,6 +71,7 @@ function onDragStart(event: DragEvent, path: string) {
         :draggable="!node.isDir"
         @click="onNodeClick(node)"
         @dragstart="onDragStart($event, node.path)"
+        @contextmenu="onNodeContextMenu(node, $event)"
       >
         <span
           v-if="node.isDir"
@@ -198,6 +206,7 @@ function onDragStart(event: DragEvent, path: string) {
         @stage="emit('stage', $event)"
         @unstage="emit('unstage', $event)"
         @discard="emit('discard', $event)"
+        @menu="emit('menu', $event)"
       />
     </li>
   </ul>

@@ -23,6 +23,7 @@ const emit = defineEmits<{
   stage: [path: string]
   unstage: [path: string]
   discard: [path: string]
+  menu: [anchor: { path: string; x: number; y: number }]
 }>()
 
 function isExpanded(dirPath: string): boolean {
@@ -35,6 +36,10 @@ function onDragStart(event: DragEvent, path: string) {
     event.dataTransfer.effectAllowed = 'copy'
   }
   emit('dragstart', event, path)
+}
+
+function onFileContextMenu(path: string, event: MouseEvent) {
+  emit('menu', { path, x: event.clientX, y: event.clientY })
 }
 </script>
 
@@ -91,6 +96,7 @@ function onDragStart(event: DragEvent, path: string) {
             draggable="true"
             @click="emit('select', file.path)"
             @dragstart="onDragStart($event, file.path)"
+            @contextmenu.prevent="onFileContextMenu(file.path, $event)"
           >
             <span class="expand-arrow-spacer w-3 inline-block"></span>
 

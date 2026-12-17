@@ -16,6 +16,7 @@ import HtmlArtifactView from '../features/files/HtmlArtifactView.vue'
 import HtmlPreviewModal from '../features/files/HtmlPreviewModal.vue'
 import FileViewer from '../features/files/FileViewer.vue'
 import * as filesApi from '../api/files'
+import * as clipboardUtil from '../shared/clipboard'
 import { pickOption } from './helpers/elSelect'
 import type { FileTreeNode, GitStatusItem } from '../features/files/types'
 
@@ -476,6 +477,49 @@ describe('FileSidebar.vue', () => {
     await row.trigger('contextmenu', { clientX: 20, clientY: 20 })
     const second = document.querySelector('[data-test="context-menu"]')!
     expect(menuLabels(second)[0]).toBe('折叠')
+
+    wrapper.unmount()
+  })
+
+  it('opens copy-path context menu for changed files in both group and tree modes', async () => {
+    const copySpy = vi.spyOn(clipboardUtil, 'copyToClipboard').mockResolvedValue(true)
+    const gitApi = await import('../api/git')
+    vi.spyOn(gitApi, 'getProjectGitInfo').mockResolvedValue({ isGit: true, branch: 'main' })
+    vi.spyOn(filesApi, 'getFileTree').mockResolvedValue([])
+    vi.spyOn(filesApi, 'getGitCommits').mockResolvedValue([])
+    vi.spyOn(filesApi, 'getGitStatus').mockResolvedValue([
+      { path: 'src/app.ts', status: 'modified', staged: false },
+    ])
+
+    const wrapper = mount(FileSidebar, {
+      props: { projectId: 1, directory: '/ws/demo', viewMode: 'changes-only' },
+      attachTo: document.body,
+    })
+    await vi.waitFor(() => expect(wrapper.text()).toContain('app.ts'))
+
+    // Default group view mode
+    const groupFileRow = wrapper.findAll('.change-group-file-item .change-tree-row').find((r) => r.text().includes('app.ts'))!
+    await groupFileRow.trigger('contextmenu', { clientX: 35, clientY: 45 })
+    const groupMenu = document.querySelector('[data-test="context-menu"]')!
+    expect(menuLabels(groupMenu)).toEqual(['复制相对路径', '复制绝对路径'])
+
+    menuItems(groupMenu)[0].click()
+    await flushPromises()
+    expect(copySpy).toHaveBeenCalledWith('src/app.ts')
+
+    // Switch to tree view mode
+    const modeBtn = wrapper.find('[data-test="change-view-mode-btn"]')
+    expect(modeBtn.exists()).toBe(true)
+    await modeBtn.trigger('click')
+    await flushPromises()
+
+    const treeFileRow = wrapper.findAll('.change-tree-row').find((r) => !r.classes('is-dir') && r.text().includes('app.ts'))!
+    await treeFileRow.trigger('contextmenu', { clientX: 55, clientY: 65 })
+    const treeMenuEl = document.querySelector('[data-test="context-menu"]')!
+    expect(menuLabels(treeMenuEl)).toEqual(['复制相对路径', '复制绝对路径'])
+    menuItems(treeMenuEl)[1].click()
+    await flushPromises()
+    expect(copySpy).toHaveBeenCalledWith('/ws/demo/src/app.ts')
 
     wrapper.unmount()
   })

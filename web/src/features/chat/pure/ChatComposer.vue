@@ -264,6 +264,10 @@ function closePreview() {
           @update:model-value="emit('update:modelId', $event)"
         />
       </template>
+
+      <template v-if="$slots['bar-right']" #bar-right>
+        <slot name="bar-right" />
+      </template>
     </ChatComposerFrame>
 
     <ImagePreviewModal :image="preview" :visible="previewVisible" @close="closePreview" />

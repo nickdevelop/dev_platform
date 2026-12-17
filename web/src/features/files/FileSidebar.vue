@@ -625,7 +625,13 @@ async function confirmDelete() {
 // A tree row carries no buttons of its own: a right click reports the node and
 // the cursor, and the items below bind the very handlers the row used to expose,
 // plus opening the node and copying its path.
-const treeMenu = ref<FileTreeMenuTarget | null>(null)
+type SidebarMenuTarget = FileTreeMenuTarget & { scope?: 'tree' | 'change' }
+
+const treeMenu = ref<SidebarMenuTarget | null>(null)
+
+function openChangeMenu(anchor: { path: string; x: number; y: number }) {
+  treeMenu.value = { path: anchor.path, isDir: false, x: anchor.x, y: anchor.y, scope: 'change' }
+}
 
 // Absolute path of a tree node: the workspace directory this sidebar is scoped
 // to, joined without doubling separators. Empty when the directory is unknown,
@@ -669,6 +675,9 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
       onSelect: () => copyTreeNodePath(path, true),
     },
   ]
+  if (target.scope === 'change') {
+    return copyItems
+  }
   if (target.isDir) {
     return [
       {
@@ -1052,6 +1061,7 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
             @select="onSelectChangeFile"
             @toggle="toggleChangeDir"
             @dragstart="onDragStart"
+            @menu="openChangeMenu"
           />
           <ChangeTree
             v-else
@@ -1063,6 +1073,7 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
             @select="onSelectChangeFile"
             @toggle="toggleChangeDir"
             @dragstart="onDragStart"
+            @menu="openChangeMenu"
           />
         </div>
 
@@ -1110,6 +1121,7 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
                 @toggle="toggleChangeDir"
                 @dragstart="onDragStart"
                 @unstage="onUnstageFile"
+                @menu="openChangeMenu"
               />
               <ChangeTree
                 v-else
@@ -1122,6 +1134,7 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
                 @toggle="toggleChangeDir"
                 @dragstart="onDragStart"
                 @unstage="onUnstageFile"
+                @menu="openChangeMenu"
               />
             </div>
           </div>
@@ -1170,6 +1183,7 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
                 @dragstart="onDragStart"
                 @stage="onStageFile"
                 @discard="onDiscardFile"
+                @menu="openChangeMenu"
               />
               <ChangeTree
                 v-else
@@ -1183,6 +1197,7 @@ const treeMenuItems = computed<ContextMenuItem[]>(() => {
                 @dragstart="onDragStart"
                 @stage="onStageFile"
                 @discard="onDiscardFile"
+                @menu="openChangeMenu"
               />
             </div>
           </div>

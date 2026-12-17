@@ -8,10 +8,13 @@ import type { ChatEntry } from '../state/entry'
 import { useModelsStore } from '../../../stores/models'
 import { useChatsStore } from '../../../stores/chats'
 import { useQuickAssistantStore } from '../../../stores/quickAssistant'
+import { useSettingsStore } from '../../../stores/settings'
 import { useBottomFollow } from '../../../shared/scrollFollow'
 import { isUsableTextModel } from '../../../shared/utils/modelOptions'
 import MessageView from '../rendering/MessageView.vue'
 import ChatComposer from '../pure/ChatComposer.vue'
+import PromptPolishButton from '../composer/PromptPolishButton.vue'
+import { buildPolishConversationContext } from '../composer/polishContext'
 
 const props = withDefaults(
   defineProps<{
@@ -31,6 +34,7 @@ const emit = defineEmits<{
 const quick = useQuickAssistantStore()
 const chats = useChatsStore()
 const models = useModelsStore()
+const settings = useSettingsStore()
 
 const text = ref('')
 const images = ref<ImageAttachment[]>([])
@@ -57,6 +61,9 @@ const supportsImage = computed(() => selectedModel.value?.supportsImage === true
 const modelAvailable = computed(() => quick.modelId !== null && selectedModel.value !== null)
 const invalidModel = computed(() => hasModels.value && !modelAvailable.value)
 const messages = computed<ChatEntry[]>(() => quick.messages)
+const polishConversationContext = computed(() =>
+  buildPolishConversationContext(quick.chat?.title, messages.value),
+)
 
 const signature = computed(() => {
   let open = 0
@@ -122,6 +129,9 @@ function onWindowKeydown(event: KeyboardEvent) {
 onMounted(async () => {
   if (props.standalone) {
     window.addEventListener('keydown', onWindowKeydown)
+  }
+  if (!settings.promptPolishLoaded && !settings.promptPolishLoading) {
+    void settings.loadPromptPolish()
   }
   if (models.services.length === 0) await models.load()
   await quick.beginSession()
@@ -236,6 +246,7 @@ function hasVisibleOverlay(): boolean {
     '[role="menu"]',
     '[role="alertdialog"]',
     '[aria-modal="true"]',
+    '[data-test="prompt-polish-popover"]',
   ]
   for (const selector of selectors) {
     const els = document.querySelectorAll<HTMLElement>(selector)
@@ -250,6 +261,11 @@ function hasVisibleOverlay(): boolean {
     return true
   }
   return false
+}
+
+function onPolishConfirm(polished: string) {
+  text.value = polished
+  void focusComposer()
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -435,7 +451,15 @@ function onKeydown(event: KeyboardEvent) {
       @update:model-id="onModelChange"
       @send="submit"
       @stop="quick.stop()"
-    />
+    >
+      <template #bar-right>
+        <PromptPolishButton
+          :draft-text="text"
+          :conversation-context="polishConversationContext"
+          @confirm="onPolishConfirm"
+        />
+      </template>
+    </ChatComposer>
   </section>
 </template>
 

@@ -9,6 +9,7 @@ import { useModelsStore } from '../stores/models'
 import { useQuickAssistantStore } from '../stores/quickAssistant'
 import { useSettingsStore } from '../stores/settings'
 import { installTestCSRF } from './csrf-fixture'
+import * as chatsApi from '../api/chats'
 import type { Chat, ChatMessage, ChatSnapshot } from '../api/chats'
 import { closeChatBus, resetChatBusId } from '../features/chat/pure/ChatEventBusClient'
 
@@ -136,7 +137,7 @@ function setupModels() {
   ]
 }
 
-function stubFetch(options: { existing?: boolean; chats?: Chat[] } = {}) {
+function stubFetch(options: { existing?: boolean; chats?: Chat[]; promptPolish?: { enabled: boolean; modelId: number } } = {}) {
   const defaultChats = options.chats ?? (options.existing ? [chat()] : [])
   const calls: Array<{ url: string; init?: RequestInit }> = []
   vi.stubGlobal(
@@ -144,6 +145,12 @@ function stubFetch(options: { existing?: boolean; chats?: Chat[] } = {}) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       calls.push({ url, init })
+      if (url === '/api/settings/prompt-polish') {
+        return {
+          status: 200,
+          json: async () => options.promptPolish ?? { enabled: false, modelId: 0 },
+        } as Response
+      }
       if (url === '/api/chat-groups') {
         return { status: 200, json: async () => ({ groups: [GROUP] }) } as Response
       }
@@ -294,5 +301,29 @@ describe('standalone quick assistant', () => {
     await flushPromises()
     expect(quick.chatId).toBeNull()
     expect(wrapper.text()).toContain('你好，我是快捷助手')
+  })
+
+  it('loads prompt-polish settings and applies polished prompt into quick assistant input', async () => {
+    vi.spyOn(chatsApi, 'streamEphemeralChat').mockImplementation(async (_groupId, _messages, opts) => {
+      opts.onDelta('请帮我编写一个完整的自动化部署脚本，并附带错误处理与日志输出。')
+    })
+    stubFetch({ promptPolish: { enabled: true, modelId: 1 } })
+    const { wrapper } = await mountStandalone()
+
+    const polishBtn = wrapper.find('[data-test="prompt-polish-btn"]')
+    expect(polishBtn.exists()).toBe(true)
+
+    const input = wrapper.find<HTMLTextAreaElement>('[data-test="chat-input"]')
+    await input.setValue('写一个部署脚本')
+    await polishBtn.trigger('click')
+    await flushPromises()
+
+    const confirmBtn = document.querySelector<HTMLButtonElement>('[data-test="prompt-polish-confirm"]')
+    expect(confirmBtn).toBeTruthy()
+    confirmBtn!.click()
+    await flushPromises()
+
+    expect(input.element.value).toBe('请帮我编写一个完整的自动化部署脚本，并附带错误处理与日志输出。')
+    wrapper.unmount()
   })
 })

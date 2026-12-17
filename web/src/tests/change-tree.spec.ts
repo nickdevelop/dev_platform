@@ -117,4 +117,41 @@ describe('ChangeTree.vue', () => {
     expect(wrapper.text()).toContain('one.ts')
     expect(wrapper.text()).toContain('README.md')
   })
+
+  it('emits menu event on file row contextmenu only in ChangeTree and ChangeGroupList', async () => {
+    const items: GitStatusItem[] = [
+      { path: 'src/app.ts', status: 'modified' },
+      { path: 'README.md', status: 'added' },
+    ]
+    const { tree, allDirPaths } = buildChangeTree(items)
+    const treeWrapper = mount(ChangeTree, {
+      props: {
+        nodes: tree,
+        expandedPaths: new Set(allDirPaths),
+      },
+    })
+
+    const dirRow = treeWrapper.findAll('.change-tree-row').find((r) => r.classes('is-dir'))!
+    await dirRow.trigger('contextmenu', { clientX: 10, clientY: 20 })
+    expect(treeWrapper.emitted('menu')).toBeUndefined()
+
+    const fileRow = treeWrapper.findAll('.change-tree-row').find((r) => r.text().includes('app.ts'))!
+    await fileRow.trigger('contextmenu', { clientX: 40, clientY: 50 })
+    expect(treeWrapper.emitted('menu')).toEqual([[{ path: 'src/app.ts', x: 40, y: 50 }]])
+
+    const { groups, allGroupPaths } = buildChangeGroups(items)
+    const groupWrapper = mount(ChangeGroupList, {
+      props: {
+        groups,
+        expandedPaths: new Set(allGroupPaths),
+      },
+    })
+    const groupHeader = groupWrapper.find('[data-test="change-group-header"]')
+    await groupHeader.trigger('contextmenu', { clientX: 12, clientY: 16 })
+    expect(groupWrapper.emitted('menu')).toBeUndefined()
+
+    const groupFileRow = groupWrapper.findAll('.change-group-file-item .change-tree-row').find((r) => r.text().includes('app.ts'))!
+    await groupFileRow.trigger('contextmenu', { clientX: 60, clientY: 70 })
+    expect(groupWrapper.emitted('menu')).toEqual([[{ path: 'src/app.ts', x: 60, y: 70 }]])
+  })
 })
