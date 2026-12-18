@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { ProviderSlashSource } from '../features/chat/composer/dropdown/sources/ProviderSlashSource'
 import { PromptMentionSource } from '../features/chat/composer/dropdown/sources/PromptMentionSource'
+import { KnowledgeMentionSource } from '../features/chat/composer/dropdown/sources/KnowledgeMentionSource'
 import { useComposerDropdown } from '../features/chat/composer/dropdown/useComposerDropdown'
 import type { DropdownSource, DropdownItem } from '../features/chat/composer/dropdown/types'
 import ComposerDropdown from '../features/chat/composer/dropdown/ComposerDropdown.vue'
@@ -248,5 +249,84 @@ describe('ComposerDropdown component', () => {
     dropdown.selectItem(0)
     expect(picked).toEqual(['代码审查'])
     expect(text.value).toBe('检查 ')
+  })
+
+  it('supports @知识库 entry, flat cross-kb filtering, and multi-doc selection', async () => {
+    const picked: string[] = []
+    const knowledgeSource = new KnowledgeMentionSource(
+      (doc) => picked.push(`${doc.kbSlug}:${doc.path}`),
+      async () => ({
+        bases: [
+          {
+            id: 1,
+            slug: 'inbox',
+            name: '收集箱',
+            description: '',
+            isInbox: true,
+            sortOrder: 0,
+            docCount: 1,
+            createdAt: '',
+            updatedAt: '',
+          },
+          {
+            id: 2,
+            slug: 'arch',
+            name: '架构规范',
+            description: '',
+            isInbox: false,
+            sortOrder: 1,
+            docCount: 1,
+            createdAt: '',
+            updatedAt: '',
+          },
+        ],
+      }),
+      async (slug) => ({
+        kbSlug: slug,
+        docCount: 1,
+        nodes:
+          slug === 'inbox'
+            ? [{ type: 'file', name: 'todo.md', path: 'todo.md' }]
+            : [
+                {
+                  type: 'folder',
+                  name: 'specs',
+                  path: 'specs',
+                  children: [{ type: 'file', name: 'release.md', path: 'specs/release.md' }],
+                },
+              ],
+      }),
+    )
+
+    const text = ref('参考 @')
+    const dropdown = useComposerDropdown({
+      sources: [knowledgeSource],
+      text,
+      onApplyText: (newText) => {
+        text.value = newText
+      },
+    })
+
+    await dropdown.onInput({ value: '参考 @', selectionStart: 4 } as unknown as HTMLTextAreaElement)
+    expect(dropdown.items.value.map((i) => i.label)).toEqual(['@知识库'])
+
+    // Drill down into @知识库
+    dropdown.selectItem(0)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(dropdown.mentionSubMode.value).toBe('knowledge')
+    expect(dropdown.items.value.map((i) => i.label)).toEqual(['todo.md', 'release.md'])
+    expect(dropdown.items.value.map((i) => i.badge)).toEqual(['收集箱', '架构规范'])
+
+    // Filter by path or kb name
+    text.value = '参考 @release'
+    await dropdown.onInput({
+      value: '参考 @release',
+      selectionStart: 11,
+    } as unknown as HTMLTextAreaElement)
+    expect(dropdown.items.value.map((i) => i.id)).toEqual(['knowledge:arch:specs/release.md'])
+
+    dropdown.selectItem(0)
+    expect(picked).toEqual(['arch:specs/release.md'])
+    expect(text.value).toBe('参考 ')
   })
 })

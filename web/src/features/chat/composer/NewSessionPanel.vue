@@ -20,9 +20,14 @@ import { useDraftsStore } from '../../../stores/drafts'
 import { useGroupsStore } from '../../../stores/groups'
 import {
   assembleComposerMessage,
+  buildKnowledgeDocTags,
   isSlashCommandInput,
 } from '../../../shared/utils/promptBlock'
-import ComposerAttachmentTags, { type AttachedPromptTag, type AttachedSessionTag } from './ComposerAttachmentTags.vue'
+import ComposerAttachmentTags, {
+  type AttachedKnowledgeDocTag,
+  type AttachedPromptTag,
+  type AttachedSessionTag,
+} from './ComposerAttachmentTags.vue'
 import type { ModelInfo } from '../../../api/agents'
 import {
   discardPrewarmSession,
@@ -44,6 +49,7 @@ import { ProviderSlashSource } from './dropdown/sources/ProviderSlashSource'
 import { WorkspaceFileSource } from './dropdown/sources/WorkspaceFileSource'
 import { PromptMentionSource } from './dropdown/sources/PromptMentionSource'
 import { SessionMentionSource } from './dropdown/sources/SessionMentionSource'
+import { KnowledgeMentionSource, type KnowledgeDocRef } from './dropdown/sources/KnowledgeMentionSource'
 import { buildReferencedSessionTags, resolveSessionMentions } from './sessionMentionResolver'
 import ComposerImageTray from './ComposerImageTray.vue'
 import ChatComposerFrame from './ChatComposerFrame.vue'
@@ -126,6 +132,9 @@ const attachedFlowPrompt = ref<AttachedPromptTag | null>(initialDraft.attachedFl
 const attachedSessions = ref<AttachedSessionTag[]>(
   Array.isArray(initialDraft.attachedSessions) ? [...initialDraft.attachedSessions] : [],
 )
+const attachedKnowledgeDocs = ref<AttachedKnowledgeDocTag[]>(
+  Array.isArray(initialDraft.attachedKnowledgeDocs) ? [...initialDraft.attachedKnowledgeDocs] : [],
+)
 const isSlashMode = computed(() => isSlashCommandInput(messageText.value))
 
 function attachPromptTag(prompt: { id: number; name: string; type: 'role' | 'flow'; content: string }) {
@@ -157,6 +166,17 @@ function attachSessionTag(session: { id: string; title: string }) {
 
 function removeSessionTag(id: string) {
   attachedSessions.value = attachedSessions.value.filter((s) => s.id !== id)
+}
+
+function attachKnowledgeDocTag(doc: KnowledgeDocRef) {
+  if (attachedKnowledgeDocs.value.some((d) => d.kbSlug === doc.kbSlug && d.path === doc.path)) return
+  attachedKnowledgeDocs.value = [...attachedKnowledgeDocs.value, { ...doc }]
+}
+
+function removeKnowledgeDocTag(kbSlug: string, path: string) {
+  attachedKnowledgeDocs.value = attachedKnowledgeDocs.value.filter(
+    (d) => !(d.kbSlug === kbSlug && d.path === path),
+  )
 }
 
 const {
@@ -462,6 +482,7 @@ watch(selectedProjectId, (newId, oldId) => {
         attachedRolePrompt: attachedRolePrompt.value,
         attachedFlowPrompt: attachedFlowPrompt.value,
         attachedSessions: attachedSessions.value,
+        attachedKnowledgeDocs: attachedKnowledgeDocs.value,
       },
       oldId,
     )
@@ -487,6 +508,9 @@ watch(selectedProjectId, (newId, oldId) => {
   attachedFlowPrompt.value = targetDraft.attachedFlowPrompt ?? null
   attachedSessions.value = Array.isArray(targetDraft.attachedSessions)
     ? [...targetDraft.attachedSessions]
+    : []
+  attachedKnowledgeDocs.value = Array.isArray(targetDraft.attachedKnowledgeDocs)
+    ? [...targetDraft.attachedKnowledgeDocs]
     : []
   selectedWorktreeId.value = targetDraft.worktreeId ?? 0
   if (newId && projectsStore.byId(Number(newId))?.isGit) {
@@ -525,14 +549,15 @@ watch(selectedModel, (val) => {
 })
 
 watch(
-  [attachedRolePrompt, attachedFlowPrompt, attachedSessions],
-  ([role, flow, refs]) => {
+  [attachedRolePrompt, attachedFlowPrompt, attachedSessions, attachedKnowledgeDocs],
+  ([role, flow, refs, knowledgeDocs]) => {
     if (isRestoringDraft) return
     draftsStore.setNewSessionDraft(
       {
         attachedRolePrompt: role,
         attachedFlowPrompt: flow,
         attachedSessions: refs,
+        attachedKnowledgeDocs: knowledgeDocs,
       },
       selectedProjectId.value,
     )
@@ -600,6 +625,7 @@ const dropdown = useComposerDropdown({
       attachSessionTag,
       () => sessionMode.value !== 'collab' && selectedCapabilities.value?.sessionReference === true,
     ),
+    new KnowledgeMentionSource(attachKnowledgeDocTag),
   ],
   text: messageText,
   onApplyText: (newText, newCursor) => {
@@ -685,7 +711,8 @@ const hasContent = computed(
     (!isSlashMode.value &&
       (attachedRolePrompt.value !== null ||
         attachedFlowPrompt.value !== null ||
-        attachedSessions.value.length > 0)),
+        attachedSessions.value.length > 0 ||
+        attachedKnowledgeDocs.value.length > 0)),
 )
 
 // A first message that needs a model (the backend supports choosing one) waits
@@ -796,6 +823,7 @@ function resetComposer() {
   attachedRolePrompt.value = null
   attachedFlowPrompt.value = null
   attachedSessions.value = []
+  attachedKnowledgeDocs.value = []
   selectedExecutionMode.value = 'build'
   void nextTick(() => {
     isRestoringDraft = false
@@ -831,11 +859,16 @@ async function createSession() {
         )
         const textWithCards = buildCodeCommentsMessage(commentCards.value, textToSend)
         const sessionContexts: string[] = []
+        const knowledgeContexts =
+          attachedKnowledgeDocs.value.length > 0
+            ? buildKnowledgeDocTags(attachedKnowledgeDocs.value)
+            : []
         finalPrompt = assembleComposerMessage({
           role: attachedRolePrompt.value,
           flow: attachedFlowPrompt.value,
           userText: textWithCards,
           sessionContexts,
+          knowledgeContexts,
         })
       }
 
@@ -880,11 +913,16 @@ async function createSession() {
       attachedSessions.value.length > 0 && selectedCapabilities.value?.sessionReference === true
         ? buildReferencedSessionTags(attachedSessions.value)
         : []
+    const knowledgeContexts =
+      attachedKnowledgeDocs.value.length > 0
+        ? buildKnowledgeDocTags(attachedKnowledgeDocs.value)
+        : []
     finalMessage = assembleComposerMessage({
       role: attachedRolePrompt.value,
       flow: attachedFlowPrompt.value,
       userText: textWithCards,
       sessionContexts,
+      knowledgeContexts,
     })
   }
   // The model is part of the session's identity, not only of its first turn, so
@@ -1098,10 +1136,12 @@ async function createSession() {
               :role-prompt="attachedRolePrompt"
               :flow-prompt="attachedFlowPrompt"
               :sessions="attachedSessions"
+              :knowledge-docs="attachedKnowledgeDocs"
               :disabled-by-slash="isSlashMode"
               @remove-role="removeRoleTag"
               @remove-flow="removeFlowTag"
               @remove-session="removeSessionTag"
+              @remove-knowledge="removeKnowledgeDocTag"
             />
             <ComposerCommentCards
               :cards="commentCards"

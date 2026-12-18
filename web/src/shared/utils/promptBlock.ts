@@ -35,10 +35,17 @@ export interface ReferencedSessionBlock {
   unavailable?: boolean
 }
 
+export interface ReferencedKnowledgeDocBlock {
+  kb: string
+  path: string
+  title: string
+}
+
 export interface ParsedUserMessage {
   role: PromptBlock | null
   flow: PromptBlock | null
   sessions: ReferencedSessionBlock[]
+  knowledgeDocs: ReferencedKnowledgeDocBlock[]
   rest: string
 }
 
@@ -53,6 +60,7 @@ export interface AssembleComposerMessageOptions {
   flow?: PromptInputSpec | null
   userText: string
   sessionContexts?: string[]
+  knowledgeContexts?: string[]
 }
 
 const TAG_BY_KIND: Record<PromptKind, 'Role' | 'Flow'> = {
@@ -74,6 +82,8 @@ const REFERENCED_SESSION_SELF_CLOSING_RE =
   /<referenced_session\s+id="([^"]*)"\s+title="([^"]*)"(?:\s+unavailable="(true|false)")?\s*\/>/g
 const REFERENCED_SESSION_BLOCK_RE =
   /<referenced_session\s+id="([^"]*)"\s+title="([^"]*)"(?:\s+unavailable="(true|false)")?\s*>([\s\S]*?)<\/referenced_session>/g
+const KNOWLEDGE_DOC_SELF_CLOSING_RE =
+  /<knowledge_doc\s+kb="([^"]*)"\s+path="([^"]*)"\s+title="([^"]*)"\s*\/>/g
 
 function escapePromptName(name: string): string {
   return name
@@ -121,11 +131,39 @@ export function buildPromptMessage(
   return rest === '' ? block : `${block}\n\n${rest}`
 }
 
+export interface ReferencedKnowledgeDocItem {
+  kbSlug: string
+  kbName?: string
+  path: string
+  name: string
+}
+
+export function formatKnowledgeDocTag(doc: ReferencedKnowledgeDocItem): string {
+  const safeKb = escapePromptName(doc.kbSlug)
+  const safePath = escapePromptName(doc.path)
+  const displayTitle = doc.kbName ? `${doc.kbName} / ${doc.name}` : doc.name
+  const safeTitle = escapePromptName(displayTitle)
+  return `<knowledge_doc kb="${safeKb}" path="${safePath}" title="${safeTitle}" />`
+}
+
+export function buildKnowledgeDocTags(docs: readonly ReferencedKnowledgeDocItem[]): string[] {
+  const tags: string[] = []
+  const seen = new Set<string>()
+  for (const doc of docs) {
+    if (!doc.kbSlug || !doc.path) continue
+    const key = `${doc.kbSlug}:${doc.path}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    tags.push(formatKnowledgeDocTag(doc))
+  }
+  return tags
+}
+
 /**
  * Assembles the final user message sent to an Agent:
  * - If userText starts with `/`, returns userText unchanged (raw pass-through).
  * - Otherwise puts <Role> and <Flow> first, followed by `---` and userText,
- *   followed by `---` and `<referenced_session>` context blocks at the end.
+ *   followed by `---` and `<referenced_session>` / `<knowledge_doc>` context blocks at the end.
  */
 export function assembleComposerMessage(options: AssembleComposerMessageOptions): string {
   const rawText = options.userText
@@ -143,6 +181,8 @@ export function assembleComposerMessage(options: AssembleComposerMessageOptions)
 
   const trimmedUser = rawText.trim()
   const sessionContexts = (options.sessionContexts ?? []).map((s) => s.trim()).filter(Boolean)
+  const knowledgeContexts = (options.knowledgeContexts ?? []).map((s) => s.trim()).filter(Boolean)
+  const tailContexts = [...sessionContexts, ...knowledgeContexts]
 
   const sections: string[] = []
   if (headBlocks.length > 0) {
@@ -153,9 +193,9 @@ export function assembleComposerMessage(options: AssembleComposerMessageOptions)
   }
 
   let result = sections.join('\n\n')
-  if (sessionContexts.length > 0) {
-    const sessionSection = sessionContexts.join('\n\n')
-    result = result !== '' ? `${result}\n\n---\n\n${sessionSection}` : sessionSection
+  if (tailContexts.length > 0) {
+    const tailSection = tailContexts.join('\n\n')
+    result = result !== '' ? `${result}\n\n---\n\n${tailSection}` : tailSection
   }
 
   return result
@@ -242,7 +282,20 @@ export function parseUserMessageBlocks(text: string): ParsedUserMessage {
     },
   )
 
-  if (sessions.length > 0) {
+  const knowledgeDocs: ReferencedKnowledgeDocBlock[] = []
+  remaining = remaining.replace(
+    KNOWLEDGE_DOC_SELF_CLOSING_RE,
+    (_full, kb: string, path: string, title: string) => {
+      knowledgeDocs.push({
+        kb: decodePromptName(kb),
+        path: decodePromptName(path),
+        title: decodePromptName(title),
+      })
+      return ''
+    },
+  )
+
+  if (sessions.length > 0 || knowledgeDocs.length > 0) {
     // Strip trailing separator and optional legacy heading
     remaining = remaining.replace(/(?:\s*---\s*(?:\*\*引用会话上下文：\*\*)?\s*)+$/g, '')
   }
@@ -251,6 +304,7 @@ export function parseUserMessageBlocks(text: string): ParsedUserMessage {
     role,
     flow,
     sessions,
+    knowledgeDocs,
     rest: remaining.trim(),
   }
 }

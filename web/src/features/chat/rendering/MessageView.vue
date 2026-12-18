@@ -114,7 +114,7 @@ const parsedUserMessages = computed(() => {
   for (const entry of props.messages) {
     if (entry.kind !== 'message' || entry.role !== 'user') continue
     const parsed = parseUserMessageBlocks(entry.text)
-    if (parsed.role || parsed.flow || parsed.sessions.length > 0) {
+    if (parsed.role || parsed.flow || parsed.sessions.length > 0 || parsed.knowledgeDocs.length > 0) {
       map.set(entry.id, parsed)
     }
   }
@@ -440,6 +440,32 @@ async function copyMessage(entry: ChatEntry) {
                         </div>
                       </div>
                     </template>
+                    <div
+                      v-for="kBlock in parsedUserMessageFor(block.entry)!.knowledgeDocs"
+                      :key="`${kBlock.kb}:${kBlock.path}`"
+                      class="prompt-block session-ref-block"
+                      data-test="knowledge-ref-block"
+                    >
+                      <div class="prompt-block-head" data-test="knowledge-ref-head">
+                        <span class="prompt-block-icon" aria-hidden="true">
+                          <svg
+                            class="glyph-svg"
+                            viewBox="0 0 16 16"
+                            width="13"
+                            height="13"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.6"
+                          >
+                            <path d="M3 2.5h4.5a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 0-1.5-1.5H3V2.5z" />
+                            <path d="M13 2.5H8.5A1.5 1.5 0 0 0 7 4v9.5a1.5 1.5 0 0 1 1.5-1.5H13V2.5z" />
+                          </svg>
+                        </span>
+                        <span class="prompt-block-label" data-test="knowledge-ref-label">
+                          知识库 | {{ kBlock.title }}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                   <FoldableUserText
                     v-if="parsedUserMessageFor(block.entry)!.rest"

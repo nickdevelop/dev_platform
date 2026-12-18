@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { AttachedPromptTag, AttachedSessionTag } from '../../../shared/types/composer'
-export type { AttachedPromptTag, AttachedSessionTag }
+import type {
+  AttachedKnowledgeDocTag,
+  AttachedPromptTag,
+  AttachedSessionTag,
+} from '../../../shared/types/composer'
+export type { AttachedKnowledgeDocTag, AttachedPromptTag, AttachedSessionTag }
 
 const props = defineProps<{
   rolePrompt?: AttachedPromptTag | null
   flowPrompt?: AttachedPromptTag | null
   sessions?: readonly AttachedSessionTag[]
+  knowledgeDocs?: readonly AttachedKnowledgeDocTag[]
   disabledBySlash?: boolean
 }>()
 
@@ -15,10 +20,15 @@ const emit = defineEmits<{
   'remove-role': []
   'remove-flow': []
   'remove-session': [id: string]
+  'remove-knowledge': [kbSlug: string, path: string]
 }>()
 
 const hasAny = computed(
-  () => Boolean(props.rolePrompt) || Boolean(props.flowPrompt) || (props.sessions?.length ?? 0) > 0,
+  () =>
+    Boolean(props.rolePrompt) ||
+    Boolean(props.flowPrompt) ||
+    (props.sessions?.length ?? 0) > 0 ||
+    (props.knowledgeDocs?.length ?? 0) > 0,
 )
 </script>
 
@@ -93,8 +103,30 @@ const hasAny = computed(
       </button>
     </span>
 
+    <span
+      v-for="doc in knowledgeDocs"
+      :key="`${doc.kbSlug}:${doc.path}`"
+      class="attachment-tag attachment-tag--knowledge"
+      data-test="attachment-tag-knowledge"
+      :title="`知识库：${doc.kbName} / ${doc.path}`"
+    >
+      <span class="tag-kind">知识库</span>
+      <span class="tag-sep" aria-hidden="true">|</span>
+      <span class="tag-name">{{ doc.kbName }} / {{ doc.name }}</span>
+      <button
+        type="button"
+        class="tag-remove"
+        :aria-label="`移除知识库文档 ${doc.name}`"
+        title="移除知识库文档"
+        data-test="remove-knowledge-tag"
+        @click.stop="emit('remove-knowledge', doc.kbSlug, doc.path)"
+      >
+        ×
+      </button>
+    </span>
+
     <span v-if="disabledBySlash" class="slash-disabled-hint" data-test="slash-disabled-hint">
-      命令模式下不附加提示词与会话
+      命令模式下不附加提示词与引用
     </span>
   </div>
 </template>
@@ -145,6 +177,10 @@ const hasAny = computed(
   border-color: var(--color-border-strong);
 }
 
+.attachment-tag--knowledge {
+  border-color: var(--color-border-strong);
+}
+
 .tag-kind {
   font-weight: 600;
   color: var(--color-accent);
@@ -152,7 +188,8 @@ const hasAny = computed(
 }
 
 .attachment-tag--flow .tag-kind,
-.attachment-tag--session .tag-kind {
+.attachment-tag--session .tag-kind,
+.attachment-tag--knowledge .tag-kind {
   color: var(--color-text-muted);
 }
 

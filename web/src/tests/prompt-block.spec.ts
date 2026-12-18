@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   assembleComposerMessage,
+  buildKnowledgeDocTags,
   buildPromptMessage,
   isSlashCommandInput,
   parsePromptMessage,
@@ -102,6 +103,30 @@ describe('promptBlock utility', () => {
     expect(parsed.rest).toBe('帮我检查 @main.go')
     expect(parsed.sessions).toEqual([
       { id: 's1', title: '历史会话', body: '[用户]: hi', unavailable: false },
+    ])
+    expect(parsed.knowledgeDocs).toEqual([])
+  })
+
+  it('assembles and parses knowledge_doc tags alongside sessions', () => {
+    const knowledgeContexts = buildKnowledgeDocTags([
+      { kbSlug: 'inbox', kbName: '收集箱', path: 'guides/flow.md', name: 'flow.md' },
+      { kbSlug: 'inbox', kbName: '收集箱', path: 'guides/flow.md', name: 'flow.md' },
+      { kbSlug: 'arch', kbName: '架构库', path: 'api.md', name: 'api.md' },
+    ])
+    expect(knowledgeContexts).toEqual([
+      '<knowledge_doc kb="inbox" path="guides/flow.md" title="收集箱 / flow.md" />',
+      '<knowledge_doc kb="arch" path="api.md" title="架构库 / api.md" />',
+    ])
+
+    const assembled = assembleComposerMessage({
+      userText: '请按规范执行',
+      knowledgeContexts,
+    })
+    const parsed = parseUserMessageBlocks(assembled)
+    expect(parsed.rest).toBe('请按规范执行')
+    expect(parsed.knowledgeDocs).toEqual([
+      { kb: 'inbox', path: 'guides/flow.md', title: '收集箱 / flow.md' },
+      { kb: 'arch', path: 'api.md', title: '架构库 / api.md' },
     ])
   })
 })

@@ -2,7 +2,11 @@ import { defineStore } from 'pinia'
 import type { BackendId, ImageAttachment } from '../api/sessions'
 import type { ScheduleType, TaskType } from '../api/tasks'
 import type { CodeCommentCard } from '../shared/types/files'
-import type { AttachedPromptTag, AttachedSessionTag } from '../shared/types/composer'
+import type {
+  AttachedKnowledgeDocTag,
+  AttachedPromptTag,
+  AttachedSessionTag,
+} from '../shared/types/composer'
 
 export interface NewSessionDraft {
   projectId: number | null
@@ -17,6 +21,7 @@ export interface NewSessionDraft {
   attachedRolePrompt?: AttachedPromptTag | null
   attachedFlowPrompt?: AttachedPromptTag | null
   attachedSessions?: AttachedSessionTag[]
+  attachedKnowledgeDocs?: AttachedKnowledgeDocTag[]
 }
 
 export interface SessionDraft {
@@ -26,6 +31,7 @@ export interface SessionDraft {
   attachedRolePrompt?: AttachedPromptTag | null
   attachedFlowPrompt?: AttachedPromptTag | null
   attachedSessions?: AttachedSessionTag[]
+  attachedKnowledgeDocs?: AttachedKnowledgeDocTag[]
 }
 
 export interface TaskCreateDraft {

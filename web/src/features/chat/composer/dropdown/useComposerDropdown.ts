@@ -9,6 +9,7 @@ export interface UseComposerDropdownOptions {
 
 const ENTRY_PROMPT_ID = '__entry:prompt'
 const ENTRY_SESSION_ID = '__entry:session'
+const ENTRY_KNOWLEDGE_ID = '__entry:knowledge'
 
 export function useComposerDropdown(options: UseComposerDropdownOptions) {
   const isOpen = ref(false)
@@ -34,7 +35,12 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
     return onInput(textarea)
   }
 
-  function buildMentionEntries(query: string, hasPromptSource: boolean, hasSessionSource: boolean): DropdownItem[] {
+  function buildMentionEntries(
+    query: string,
+    hasPromptSource: boolean,
+    hasSessionSource: boolean,
+    hasKnowledgeSource: boolean,
+  ): DropdownItem[] {
     const q = query.trim().toLowerCase()
     const entries: DropdownItem[] = []
     if (hasPromptSource && (!q || '提示词'.includes(q) || 'prompt'.includes(q))) {
@@ -52,6 +58,19 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
         id: ENTRY_SESSION_ID,
         label: '@会话',
         detail: '引用历史会话上下文',
+        kind: 'category',
+        badge: '入口',
+        replacement: '',
+      })
+    }
+    if (
+      hasKnowledgeSource &&
+      (!q || '知识库'.includes(q) || 'knowledge'.includes(q) || 'kb'.includes(q))
+    ) {
+      entries.push({
+        id: ENTRY_KNOWLEDGE_ID,
+        label: '@知识库',
+        detail: '引用知识库文档',
         kind: 'category',
         badge: '入口',
         replacement: '',
@@ -91,6 +110,7 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
 
     const hasPromptSource = matched.some((m) => m.source.id === 'prompt-mention')
     const hasSessionSource = matched.some((m) => m.source.id === 'session-mention')
+    const hasKnowledgeSource = matched.some((m) => m.source.id === 'knowledge-mention')
 
     let activeMatched = matched
     if (primaryTrigger === '@') {
@@ -98,9 +118,14 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
         activeMatched = matched.filter((m) => m.source.id === 'prompt-mention')
       } else if (mentionSubMode.value === 'session') {
         activeMatched = matched.filter((m) => m.source.id === 'session-mention')
+      } else if (mentionSubMode.value === 'knowledge') {
+        activeMatched = matched.filter((m) => m.source.id === 'knowledge-mention')
       } else {
         activeMatched = matched.filter(
-          (m) => m.source.id !== 'prompt-mention' && m.source.id !== 'session-mention',
+          (m) =>
+            m.source.id !== 'prompt-mention' &&
+            m.source.id !== 'session-mention' &&
+            m.source.id !== 'knowledge-mention',
         )
       }
     }
@@ -134,6 +159,7 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
           matched[0].match.query,
           hasPromptSource,
           hasSessionSource,
+          hasKnowledgeSource,
         )
         for (const entry of entries) {
           map.set(entry.id, matched[0].source)
@@ -207,8 +233,17 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
     const match = activeMatch.value
     if (!item || !match) return
 
-    if (item.id === ENTRY_PROMPT_ID || item.id === ENTRY_SESSION_ID) {
-      mentionSubMode.value = item.id === ENTRY_PROMPT_ID ? 'prompt' : 'session'
+    if (
+      item.id === ENTRY_PROMPT_ID ||
+      item.id === ENTRY_SESSION_ID ||
+      item.id === ENTRY_KNOWLEDGE_ID
+    ) {
+      mentionSubMode.value =
+        item.id === ENTRY_PROMPT_ID
+          ? 'prompt'
+          : item.id === ENTRY_SESSION_ID
+            ? 'session'
+            : 'knowledge'
       const currentText = options.text.value
       const newText = currentText.slice(0, match.start) + '@' + currentText.slice(match.end)
       const newCursor = match.start + 1

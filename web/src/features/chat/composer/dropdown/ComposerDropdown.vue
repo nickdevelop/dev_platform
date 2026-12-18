@@ -45,7 +45,7 @@ watch(
         ← 返回
       </button>
       <span class="submode-title">
-        {{ subMode === 'prompt' ? '选择提示词' : '选择引用会话' }}
+        {{ subMode === 'prompt' ? '选择提示词' : subMode === 'session' ? '选择引用会话' : '选择知识库文档' }}
       </span>
     </div>
     <div v-if="loading && items.length === 0" class="dropdown-loading">正在加载建议…</div>
@@ -94,6 +94,12 @@ watch(
             <template v-else-if="item.kind === 'session'">
               <svg class="glyph-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
                 <path d="M2 4h12v7H5l-3 3V4z" />
+              </svg>
+            </template>
+            <template v-else-if="item.kind === 'knowledge'">
+              <svg class="glyph-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M3 2.5h4.5a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 0-1.5-1.5H3V2.5z" />
+                <path d="M13 2.5H8.5A1.5 1.5 0 0 0 7 4v9.5a1.5 1.5 0 0 1 1.5-1.5H13V2.5z" />
               </svg>
             </template>
             <template v-else>•</template>

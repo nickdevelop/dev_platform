@@ -229,7 +229,7 @@ func TestMCPProviderSaveToInbox(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(tools) != 1 || tools[0].Name != ToolSaveToInbox {
+	if len(tools) != 2 || tools[0].Name != ToolSaveToInbox || tools[1].Name != ToolReadDoc {
 		t.Fatalf("unexpected tools: %+v", tools)
 	}
 
@@ -265,5 +265,36 @@ func TestMCPProviderSaveToInbox(t *testing.T) {
 	}
 	if doc.Frontmatter.SourceSession != "sess-128" || doc.Frontmatter.Title != "SSE 断连排查" {
 		t.Fatalf("unexpected frontmatter: %+v", doc.Frontmatter)
+	}
+}
+
+func TestMCPProviderReadDoc(t *testing.T) {
+	svc, _, _ := newTestEnv(t)
+	if _, err := svc.SaveDoc(InboxSlug, SaveDocInput{
+		Path:    "guides/workflow.md",
+		Content: "---\ntitle: 发布流程\n---\n\n1. 跑单测\n2. 发布\n",
+	}); err != nil {
+		t.Fatalf("SaveDoc: %v", err)
+	}
+
+	provider := NewMCPProvider(svc)
+	res, err := provider.CallTool(context.Background(), ToolReadDoc, json.RawMessage(`{"kb":"inbox","path":"guides/workflow.md"}`), coremcp.ExecutionMeta{})
+	if err != nil || res.IsError {
+		t.Fatalf("CallTool knowledge_read failed: (%+v, %v)", res, err)
+	}
+	var doc DocumentDetail
+	if err := json.Unmarshal([]byte(res.ExtractText()), &doc); err != nil {
+		t.Fatalf("decode doc: %v", err)
+	}
+	if doc.KBSlug != InboxSlug || doc.Path != "guides/workflow.md" || doc.Frontmatter.Title != "发布流程" {
+		t.Fatalf("unexpected doc metadata: %+v", doc)
+	}
+	if !strings.Contains(doc.Content, "1. 跑单测") {
+		t.Fatalf("unexpected content: %q", doc.Content)
+	}
+
+	missingRes, err := provider.CallTool(context.Background(), ToolReadDoc, json.RawMessage(`{"kb":"inbox","path":"missing.md"}`), coremcp.ExecutionMeta{})
+	if err != nil || !missingRes.IsError {
+		t.Fatalf("expected error result for missing doc, got (%+v, %v)", missingRes, err)
 	}
 }
