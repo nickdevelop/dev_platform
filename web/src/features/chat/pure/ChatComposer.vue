@@ -4,9 +4,18 @@
 // (approval mode, slash commands, workspace mentions, context meter) are
 // deliberately absent. The box, the elastic textarea and the send/stop split
 // button are shared with the agent surfaces through ChatComposerFrame.
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { ImageAttachment } from '../../../api/messageTypes'
 import ChatComposerFrame from '../composer/ChatComposerFrame.vue'
+import ComposerAttachmentTags, {
+  type AttachedKnowledgeDocTag,
+} from '../composer/ComposerAttachmentTags.vue'
+import ComposerDropdown from '../composer/dropdown/ComposerDropdown.vue'
+import { useComposerDropdown } from '../composer/dropdown/useComposerDropdown'
+import {
+  KnowledgeMentionSource,
+  type KnowledgeDocRef,
+} from '../composer/dropdown/sources/KnowledgeMentionSource'
 import ComposerImageTray from '../composer/ComposerImageTray.vue'
 import ImagePreviewModal from '../rendering/ImagePreviewModal.vue'
 import ChatModelSelect from './ChatModelSelect.vue'
@@ -35,18 +44,22 @@ const props = defineProps<{
   // at once (main Chat page + quick-assistant popover).
   inputId?: string
   placeholder?: string
+  enableKnowledgeMention?: boolean
+  knowledgeDocs?: readonly AttachedKnowledgeDocTag[]
 }>()
 
 const emit = defineEmits<{
   'update:text': [value: string]
   'update:images': [value: ImageAttachment[]]
   'update:modelId': [value: number]
+  'update:knowledgeDocs': [value: AttachedKnowledgeDocTag[]]
   send: []
   stop: []
   'cancel-edit': []
 }>()
 
 const fileInput = ref<HTMLInputElement | null>(null)
+const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const preview = ref<ImageAttachment | null>(null)
 const previewVisible = ref(false)
 const notice = ref('')
@@ -70,8 +83,60 @@ const canSend = computed(
     props.hasModels &&
     props.modelId !== null &&
     !imageModeBlocked.value &&
-    (props.text.trim() !== '' || props.images.length > 0),
+    (props.text.trim() !== '' || props.images.length > 0 || (props.knowledgeDocs?.length ?? 0) > 0),
 )
+
+function attachKnowledgeDocTag(doc: KnowledgeDocRef) {
+  if (!props.enableKnowledgeMention) return
+  const current = props.knowledgeDocs ?? []
+  if (current.some((d) => d.kbSlug === doc.kbSlug && d.path === doc.path)) return
+  emit('update:knowledgeDocs', [...current, { ...doc }])
+}
+
+function removeKnowledgeDocTag(kbSlug: string, path: string) {
+  const current = props.knowledgeDocs ?? []
+  emit(
+    'update:knowledgeDocs',
+    current.filter((d) => !(d.kbSlug === kbSlug && d.path === path)),
+  )
+}
+
+const knowledgeSource = new KnowledgeMentionSource(attachKnowledgeDocTag)
+const dropdown = useComposerDropdown({
+  sources: props.enableKnowledgeMention ? [knowledgeSource] : [],
+  text: computed(() => props.text),
+  defaultMentionSubMode: 'knowledge',
+  onApplyText(newText, newCursor) {
+    emit('update:text', newText)
+    void nextTick(() => {
+      if (textareaRef.value) {
+        textareaRef.value.focus()
+        textareaRef.value.setSelectionRange(newCursor, newCursor)
+      }
+    })
+  },
+})
+
+function onComposerReady(el: HTMLTextAreaElement) {
+  textareaRef.value = el
+}
+
+function onTextareaInput() {
+  if (props.enableKnowledgeMention && textareaRef.value) {
+    void dropdown.onInput(textareaRef.value)
+  }
+}
+
+function onCompositionEnd() {
+  if (props.enableKnowledgeMention && textareaRef.value) {
+    dropdown.onCompositionEnd(textareaRef.value)
+  }
+}
+
+function interceptComposerKeydown(event: KeyboardEvent): boolean {
+  if (!props.enableKnowledgeMention) return false
+  return dropdown.onKeydown(event)
+}
 
 // The send shortcut and its split-button menu mirror the agent session's
 // composer: the choice is persisted globally so both composers always offer the
@@ -220,15 +285,39 @@ function closePreview() {
       :send-title="sendButtonTitle"
       :send-shortcut="sendShortcut"
       :send-menu-open="sendMenuOpen"
+      :intercept-keydown="interceptComposerKeydown"
       input-test="chat-input"
       send-test="chat-send-btn"
       @update:model-value="onText"
       @update:send-menu-open="onSendMenuOpenChange"
       @set-shortcut="setShortcut"
       @submit="submit"
+      @input="onTextareaInput"
+      @compositionstart="dropdown.onCompositionStart"
+      @compositionend="onCompositionEnd"
       @paste="onPaste"
       @drop="onDrop"
+      @ready="onComposerReady"
     >
+      <template v-if="props.enableKnowledgeMention" #overlay>
+        <ComposerDropdown
+          v-if="dropdown.isOpen.value"
+          :items="dropdown.items.value"
+          :selected-index="dropdown.selectedIndex.value"
+          :loading="dropdown.loading.value"
+          :sub-mode="dropdown.mentionSubMode.value"
+          @select="dropdown.selectItem"
+          @exit-sub-mode="dropdown.exitSubMode"
+        />
+      </template>
+
+      <template v-if="props.enableKnowledgeMention && (props.knowledgeDocs?.length ?? 0) > 0" #tags>
+        <ComposerAttachmentTags
+          :knowledge-docs="props.knowledgeDocs"
+          @remove-knowledge="removeKnowledgeDocTag"
+        />
+      </template>
+
       <template #attachments>
         <ComposerImageTray :images="props.images" @remove="removeImage" @preview="openPreview" />
       </template>

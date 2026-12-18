@@ -5,6 +5,7 @@ export interface UseComposerDropdownOptions {
   sources: DropdownSource[]
   text: Ref<string>
   onApplyText: (newText: string, newCursor: number) => void
+  defaultMentionSubMode?: MentionSubMode
 }
 
 const ENTRY_PROMPT_ID = '__entry:prompt'
@@ -104,7 +105,7 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
     }
 
     if (activeTrigger.value !== primaryTrigger) {
-      mentionSubMode.value = 'default'
+      mentionSubMode.value = options.defaultMentionSubMode ?? 'default'
     }
     activeTrigger.value = primaryTrigger
 
@@ -275,10 +276,11 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
   function onKeydown(event: KeyboardEvent): boolean {
     if (!isOpen.value) return false
 
+    const baseMode = options.defaultMentionSubMode ?? 'default'
     if (
       event.key === 'Backspace' &&
       activeTrigger.value === '@' &&
-      mentionSubMode.value !== 'default' &&
+      mentionSubMode.value !== baseMode &&
       activeMatch.value?.query === ''
     ) {
       event.preventDefault()
@@ -289,7 +291,7 @@ export function useComposerDropdown(options: UseComposerDropdownOptions) {
     if (items.value.length === 0) {
       if (event.key === 'Escape') {
         event.preventDefault()
-        if (mentionSubMode.value !== 'default') {
+        if (mentionSubMode.value !== baseMode) {
           exitSubMode()
         } else {
           close()

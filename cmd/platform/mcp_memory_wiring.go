@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"devplatform/internal/app/chat"
+	"devplatform/internal/app/knowledge"
 	"devplatform/internal/app/mcp"
 	"devplatform/internal/app/memory"
 	"devplatform/internal/app/projects"
@@ -271,6 +272,21 @@ func (h *chatMemoryHook) OnTurnCompleted(chatID uint, userText, assistantText st
 		AssistantText: assistantText,
 		SourceLabel:   "chat_assistant",
 	})
+}
+
+type chatKnowledgeReader struct {
+	knowledge *knowledge.Service
+}
+
+func (r *chatKnowledgeReader) ReadDocContent(kbSlug, docPath string) (string, string, error) {
+	if r.knowledge == nil {
+		return "", "", fmt.Errorf("knowledge service unavailable")
+	}
+	doc, err := r.knowledge.ReadDoc(kbSlug, docPath)
+	if err != nil {
+		return "", "", err
+	}
+	return doc.Name, doc.Content, nil
 }
 
 // seedMemorySkill writes a built-in /memory skill guide into dataDir/skills/memory/SKILL.md

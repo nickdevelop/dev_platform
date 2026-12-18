@@ -13,6 +13,8 @@ import { useBottomFollow } from '../../../shared/scrollFollow'
 import { isUsableTextModel } from '../../../shared/utils/modelOptions'
 import MessageView from '../rendering/MessageView.vue'
 import ChatComposer from '../pure/ChatComposer.vue'
+import type { AttachedKnowledgeDocTag } from '../composer/ComposerAttachmentTags.vue'
+import { assembleComposerMessage, buildKnowledgeDocTags } from '../../../shared/utils/promptBlock'
 import PromptPolishButton from '../composer/PromptPolishButton.vue'
 import { buildPolishConversationContext } from '../composer/polishContext'
 
@@ -38,6 +40,7 @@ const settings = useSettingsStore()
 
 const text = ref('')
 const images = ref<ImageAttachment[]>([])
+const knowledgeDocs = ref<AttachedKnowledgeDocTag[]>([])
 const notice = ref('')
 const scroll = ref<HTMLElement | null>(null)
 
@@ -171,16 +174,22 @@ async function submit() {
     return
   }
   notice.value = ''
-  const content = text.value.trim()
-  if (content === '' && images.value.length === 0) return
+  const rawContent = text.value.trim()
+  if (rawContent === '' && images.value.length === 0 && knowledgeDocs.value.length === 0) return
   if (!modelAvailable.value || quick.modelId === null) {
     notice.value = '当前模型不可用，请先选择模型。'
     return
   }
+  const knowledgeTags = buildKnowledgeDocTags(knowledgeDocs.value)
+  const content = assembleComposerMessage({
+    userText: rawContent,
+    knowledgeContexts: knowledgeTags,
+  })
   const ok = await quick.send(content, images.value, quick.modelId)
   if (!ok) return
   text.value = ''
   images.value = []
+  knowledgeDocs.value = []
   await nextTick()
   follow.scrollToBottom(false)
 }
@@ -190,6 +199,7 @@ async function startNewChat() {
   quick.newChat()
   text.value = ''
   images.value = []
+  knowledgeDocs.value = []
   notice.value = ''
   ensureModel()
   await nextTick()
@@ -213,6 +223,7 @@ async function onSelectAssistant(event: Event) {
   notice.value = ''
   text.value = ''
   images.value = []
+  knowledgeDocs.value = []
   quick.openAssistant(next)
   await quick.beginSession()
   ensureModel()
@@ -228,6 +239,7 @@ async function onSelectHistory(event: Event) {
   notice.value = ''
   text.value = ''
   images.value = []
+  knowledgeDocs.value = []
   await quick.openChat(val)
   ensureModel()
   await nextTick()
@@ -443,11 +455,14 @@ function onKeydown(event: KeyboardEvent) {
       :has-models="hasModels"
       :supports-image="supportsImage"
       compact
+      enable-knowledge-mention
+      :knowledge-docs="knowledgeDocs"
       input-id="quick-assistant-message"
-      placeholder="给快捷助手发送消息"
+      placeholder="给快捷助手发送消息 (输入 @ 引用知识库)"
       :model-fallback-label="quick.chat?.modelName ?? ''"
       @update:text="text = $event"
       @update:images="images = $event"
+      @update:knowledge-docs="knowledgeDocs = $event"
       @update:model-id="onModelChange"
       @send="submit"
       @stop="quick.stop()"

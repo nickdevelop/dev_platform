@@ -798,6 +798,12 @@ var migrationSteps = []migrationStep{
 		}
 		return nil
 	}},
+	{version: 52, name: "add_llm_content_to_chat_messages", run: func(tx *gorm.DB) error {
+		if tx.Migrator().HasTable(&ChatMessage{}) && !tx.Migrator().HasColumn(&ChatMessage{}, "llm_content") {
+			return tx.Migrator().AddColumn(&ChatMessage{}, "llm_content")
+		}
+		return nil
+	}},
 }
 
 // Migrate brings the schema to the latest version: it creates the

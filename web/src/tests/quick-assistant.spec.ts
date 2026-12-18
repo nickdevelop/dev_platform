@@ -10,6 +10,7 @@ import { useQuickAssistantStore } from '../stores/quickAssistant'
 import { useSettingsStore } from '../stores/settings'
 import { installTestCSRF } from './csrf-fixture'
 import * as chatsApi from '../api/chats'
+import * as knowledgeApi from '../api/knowledge'
 import type { Chat, ChatMessage, ChatSnapshot } from '../api/chats'
 import { closeChatBus, resetChatBusId } from '../features/chat/pure/ChatEventBusClient'
 
@@ -324,6 +325,54 @@ describe('standalone quick assistant', () => {
     await flushPromises()
 
     expect(input.element.value).toBe('请帮我编写一个完整的自动化部署脚本，并附带错误处理与日志输出。')
+    wrapper.unmount()
+  })
+
+  it('supports @ knowledge doc mention, capsule tag, and sends <knowledge_doc /> tag', async () => {
+    vi.spyOn(knowledgeApi, 'listKnowledgeBases').mockResolvedValue({
+      bases: [{ id: 1, slug: 'inbox', name: '收集箱', description: '', isInbox: true, sortOrder: 0, docCount: 1, createdAt: '', updatedAt: '' }],
+    })
+    vi.spyOn(knowledgeApi, 'getKnowledgeTree').mockResolvedValue({
+      kbSlug: 'inbox',
+      docCount: 1,
+      nodes: [{ name: 'api.md', path: 'specs/api.md', type: 'file' }],
+    })
+
+    const calls = stubFetch()
+    const { wrapper } = await mountStandalone()
+
+    const input = wrapper.find<HTMLTextAreaElement>('[data-test="chat-input"]')
+    input.element.value = '@'
+    input.element.selectionStart = 1
+    input.element.selectionEnd = 1
+    await input.trigger('input')
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 20))
+    await flushPromises()
+
+    const dropdownItem = wrapper.find('[role="option"]')
+    expect(dropdownItem.exists()).toBe(true)
+    expect(dropdownItem.text()).toContain('api.md')
+
+    await dropdownItem.trigger('mousedown')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="composer-attachment-tags"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('收集箱 / api.md')
+
+    await input.setValue('总结一下这份文档')
+    await wrapper.find('[data-test="chat-send-btn"]').trigger('click')
+    await flushPromises()
+
+    const createCall = calls.find(
+      (c) => c.url.endsWith('/api/chats') && c.init?.method === 'POST',
+    )
+    expect(createCall).toBeTruthy()
+    const body = JSON.parse(String(createCall!.init?.body))
+    expect(body.text).toContain('总结一下这份文档')
+    expect(body.text).toContain('<knowledge_doc kb="inbox" path="specs/api.md" title="收集箱 / api.md" />')
+    expect(wrapper.find('[data-test="composer-attachment-tags"]').exists()).toBe(false)
+
     wrapper.unmount()
   })
 })

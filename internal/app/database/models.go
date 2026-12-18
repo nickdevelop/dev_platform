@@ -302,6 +302,7 @@ type ChatMessage struct {
 	ChatID       uint   `gorm:"column:chat_id;not null;index:idx_chat_messages_chat"`
 	Role         string `gorm:"column:role;not null"`
 	Content      string `gorm:"column:content"`
+	LLMContent   string `gorm:"column:llm_content"`
 	Reasoning    string `gorm:"column:reasoning"`
 	Images       string `gorm:"column:images"`
 	Status       string `gorm:"column:status;not null"`

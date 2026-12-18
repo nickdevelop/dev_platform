@@ -541,6 +541,7 @@ func runServer(args []string) error {
 		chat.WithScopedToolBuilder(&chatScopedToolBuilder{mcp: mcpService}),
 		chat.WithMemoryHook(&chatMemoryHook{memory: memoryService}),
 		chat.WithPromptReader(promptService),
+		chat.WithKnowledgeReader(&chatKnowledgeReader{knowledge: knowledgeService}),
 		chat.WithPromptPolishEnabled(func() bool {
 			cfg, err := settingsService.PromptPolish()
 			return err == nil && cfg.Enabled

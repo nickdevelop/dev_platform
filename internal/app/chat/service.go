@@ -165,6 +165,7 @@ type Service struct {
 	scopedToolBuilder   ScopedToolBuilder
 	memoryHook          TurnMemoryHook
 	promptReader        PromptReader
+	knowledgeReader     KnowledgeDocReader
 	defaultMaxSteps     func() int
 	platformToolsGate   func() bool
 	toolPolicyResolver  ToolPolicyResolver
@@ -380,12 +381,13 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Chat, error) {
 		UpdatedAt:    now,
 	}
 	user := Message{
-		Role:      RoleUser,
-		Text:      text,
-		Images:    images,
-		Status:    StatusComplete,
-		CreatedAt: now,
-		UpdatedAt: now,
+		Role:       RoleUser,
+		Text:       text,
+		LLMContent: s.resolveKnowledgeContext(text),
+		Images:     images,
+		Status:     StatusComplete,
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
 	assistant := pendingAssistant(model, now)
 	if err := s.repo.CreateChat(&chat, &user, &assistant); err != nil {
@@ -446,12 +448,13 @@ func (s *Service) Send(ctx context.Context, chatID uint, input SendInput) (Chat,
 	}
 	now := time.Now().UTC()
 	user := Message{
-		Role:      RoleUser,
-		Text:      text,
-		Images:    images,
-		Status:    StatusComplete,
-		CreatedAt: now,
-		UpdatedAt: now,
+		Role:       RoleUser,
+		Text:       text,
+		LLMContent: s.resolveKnowledgeContext(text),
+		Images:     images,
+		Status:     StatusComplete,
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
 	assistant := pendingAssistant(model, now)
 	chat.ModelID = model.ID
@@ -621,12 +624,13 @@ func (s *Service) SendAndWait(ctx context.Context, chatID uint, input SendInput)
 
 	now := time.Now().UTC()
 	user := Message{
-		Role:      RoleUser,
-		Text:      text,
-		Images:    images,
-		Status:    StatusComplete,
-		CreatedAt: now,
-		UpdatedAt: now,
+		Role:       RoleUser,
+		Text:       text,
+		LLMContent: s.resolveKnowledgeContext(text),
+		Images:     images,
+		Status:     StatusComplete,
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
 	assistant := pendingAssistant(model, now)
 	chat.ModelID = model.ID
@@ -840,12 +844,13 @@ func (s *Service) EditAndResend(ctx context.Context, chatID, messageID uint, inp
 	}
 	now := time.Now().UTC()
 	user := Message{
-		Role:      RoleUser,
-		Text:      text,
-		Images:    images,
-		Status:    StatusComplete,
-		CreatedAt: now,
-		UpdatedAt: now,
+		Role:       RoleUser,
+		Text:       text,
+		LLMContent: s.resolveKnowledgeContext(text),
+		Images:     images,
+		Status:     StatusComplete,
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
 	assistant := pendingAssistant(model, now)
 	if err := s.repo.ReplaceFromMessage(&chat, target.ID, &user, &assistant); err != nil {
@@ -1159,10 +1164,14 @@ func (s *Service) prepareGeneration(ctx context.Context, chatRef Chat, assistant
 				continue
 			}
 		}
-		if strings.TrimSpace(message.Text) == "" && len(message.Images) == 0 {
+		msgText := message.Text
+		if message.LLMContent != "" {
+			msgText = message.LLMContent
+		}
+		if strings.TrimSpace(msgText) == "" && len(message.Images) == 0 {
 			continue
 		}
-		out = append(out, CompletionMessage{Role: message.Role, Text: message.Text, Images: message.Images})
+		out = append(out, CompletionMessage{Role: message.Role, Text: msgText, Images: message.Images})
 	}
 
 	var activeExecutor ToolExecutor

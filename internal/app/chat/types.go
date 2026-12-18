@@ -176,9 +176,10 @@ type ListFilter struct {
 type Message struct {
 	ID        uint              `json:"id"`
 	ChatID    uint              `json:"chatId"`
-	Role      string            `json:"role"`
-	Text      string            `json:"text"`
-	Reasoning string            `json:"reasoning,omitempty"`
+	Role       string            `json:"role"`
+	Text       string            `json:"text"`
+	LLMContent string            `json:"-"`
+	Reasoning  string            `json:"reasoning,omitempty"`
 	Images    []ImageAttachment `json:"images,omitempty"`
 	Status    string            `json:"status"`
 	ModelID   uint              `json:"modelId,omitempty"`
