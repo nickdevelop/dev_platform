@@ -12,6 +12,15 @@ import {
 import EntityFormDialog from '../../shared/components/EntityFormDialog.vue'
 import ListEmptyState from '../../shared/components/ListEmptyState.vue'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const {
   isDesktop,
   status,
@@ -218,7 +227,7 @@ async function handleSetShortcut(conn: ServerConnection) {
 
 <template>
   <section class="connection-settings" aria-label="服务连接设置">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">服务连接</h1>
@@ -268,7 +277,7 @@ async function handleSetShortcut(conn: ServerConnection) {
         </header>
 
         <el-table :data="connections" row-key="id" data-test="connection-table">
-          <el-table-column label="服务名称" min-width="150" show-overflow-tooltip>
+          <el-table-column label="服务名称" min-width="110" show-overflow-tooltip>
             <template #default="{ row }">
               <div class="flex items-center gap-2 min-w-0">
                 <el-icon class="conn-glyph" :size="14">
@@ -279,7 +288,7 @@ async function handleSetShortcut(conn: ServerConnection) {
             </template>
           </el-table-column>
 
-          <el-table-column label="部署形态" width="84">
+          <el-table-column label="部署形态" width="72">
             <template #default="{ row }">
               <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" disable-transitions>
                 {{ row.type === 'local' ? '本地' : '远程' }}
@@ -287,14 +296,14 @@ async function handleSetShortcut(conn: ServerConnection) {
             </template>
           </el-table-column>
 
-          <el-table-column label="服务地址" min-width="180" show-overflow-tooltip>
+          <el-table-column label="服务地址" min-width="140" show-overflow-tooltip>
             <template #default="{ row }">
               <span v-if="row.type === 'local'">{{ localAddress }}</span>
               <code v-else class="path-code">{{ row.url }}</code>
             </template>
           </el-table-column>
 
-          <el-table-column label="状态" width="175">
+          <el-table-column label="状态" width="144">
             <template #default="{ row }">
               <div class="inline-flex items-center gap-1 flex-wrap">
                 <el-tag
@@ -317,7 +326,7 @@ async function handleSetShortcut(conn: ServerConnection) {
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" width="280" align="right" fixed="right">
+          <el-table-column label="操作" width="236" align="right" fixed="right">
             <template #default="{ row }">
               <div class="inline-flex items-center gap-1">
                 <el-button

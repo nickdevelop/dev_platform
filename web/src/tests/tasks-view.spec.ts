@@ -97,6 +97,9 @@ describe('TasksView Workspace View', () => {
 
   it('renders empty workbench when no tasks exist', async () => {
     const wrapper = await mountView([], { name: 'tasks' })
+    expect(wrapper.find('.page-header').exists()).toBe(true)
+    expect(wrapper.find('[data-test="btn-header-new-task"]').exists()).toBe(true)
+    expect(wrapper.find('.tasks-master-detail').exists()).toBe(true)
     expect(wrapper.find('[data-test="empty-workbench"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="btn-create-first-task"]').exists()).toBe(true)
   })
@@ -106,11 +109,14 @@ describe('TasksView Workspace View', () => {
     expect(wrapper.find('[data-test="task-create-panel"]').exists()).toBe(true)
   })
 
-  it('renders TaskDetailView when a task is selected', async () => {
+  it('renders TaskDetailView inside Master-Detail split when a task is selected', async () => {
     const t = mockTask({ id: 9, title: '特定任务' })
     const wrapper = await mountView([t], { name: 'task-detail', params: { taskId: '9' } })
 
+    expect(wrapper.find('[data-test="tasks-master-col"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="tasks-detail-col"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="task-detail-view"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="task-summary-card"]').exists()).toBe(true)
     expect(wrapper.find('.task-title').text()).toBe('特定任务')
   })
 })

@@ -349,3 +349,31 @@ func (r *Store) DeleteMessages(sessionID string) error {
 			Delete(&database.AgentSessionMessage{}).Error
 	})
 }
+
+// RecentSessionRow joins an AgentSession row with its owning project's display name.
+type RecentSessionRow struct {
+	database.AgentSession
+	ProjectName string `gorm:"column:project_name"`
+}
+
+// ListRecent returns recent indexed sessions across all non-system projects,
+// prioritizing active rows so running/blocked sessions are not truncated before
+// in-memory reconciliation and re-ranking.
+func (r *Store) ListRecent(limit int, excludeIDs []string) ([]RecentSessionRow, error) {
+	query := r.db.Table("agent_sessions").
+		Select("agent_sessions.*, projects.name AS project_name").
+		Joins("JOIN projects ON projects.id = agent_sessions.project_id").
+		Where("(projects.system_key IS NULL OR projects.system_key = '')")
+	if len(excludeIDs) > 0 && len(excludeIDs) <= 500 {
+		query = query.Where("agent_sessions.id NOT IN ?", excludeIDs)
+	}
+	query = query.Order("CASE WHEN agent_sessions.status = 'active' THEN 0 ELSE 1 END, agent_sessions.updated_at DESC, agent_sessions.created_at DESC, agent_sessions.id DESC")
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+	var rows []RecentSessionRow
+	if err := query.Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("sessions: list recent: %w", err)
+	}
+	return rows, nil
+}

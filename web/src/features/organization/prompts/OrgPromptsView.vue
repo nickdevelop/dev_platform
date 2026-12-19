@@ -30,6 +30,15 @@ import ListEmptyState from '../../../shared/components/ListEmptyState.vue'
 
 type PromptFilter = 'all' | 'role' | 'flow'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const route = useRoute()
 const router = useRouter()
 const promptsStore = usePromptsStore()
@@ -217,7 +226,7 @@ const emptyHint = computed(() => {
     data-test="org-prompts-view"
     aria-label="AI 提示词"
   >
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">AI 提示词</h1>

@@ -108,6 +108,19 @@ type Session struct {
 	UpdatedAt       time.Time           `json:"updatedAt"`
 }
 
+// RecentSessionItem is the JSON DTO returned by GET /api/sessions/recent.
+type RecentSessionItem struct {
+	Session
+	ProjectName         string `json:"projectName"`
+	PendingInteractions int    `json:"pendingInteractions"`
+}
+
+// RecentStoreRepository is an optional extension of StoreRepository supporting
+// cross-project recent session queries.
+type RecentStoreRepository interface {
+	ListRecent(limit int, excludeIDs []string) ([]store.RecentSessionRow, error)
+}
+
 // CollabSessionInput describes a collaborative team session to index in agent_sessions.
 type CollabSessionInput struct {
 	ProjectID       uint
@@ -221,8 +234,10 @@ type Service struct {
 	// and turn-level file change sets in memory.
 	projection       *TurnProjection
 	historyStore     HistoryMessageRepository
+	recentStore      RecentStoreRepository
 	historyRecorder  *HistoryRecorder
 	workspaceChanges WorkspaceChangeInspector
+	taskSessionIDsFn func() ([]string, error)
 	onTurnExtract    func(projectID uint, sessionID, userText, assistantText string)
 
 	// eventBus manages multiplexed client event streams.
@@ -269,6 +284,9 @@ func NewServiceWithStore(st StoreRepository, registry *agents.Registry, instance
 	})
 	if hs, ok := st.(HistoryMessageRepository); ok {
 		s.historyStore = hs
+	}
+	if rs, ok := st.(RecentStoreRepository); ok {
+		s.recentStore = rs
 	}
 	s.historyRecorder = newHistoryRecorder(s)
 	s.projection = newTurnProjection(s)
@@ -385,6 +403,19 @@ func WithProjectDirectoryResolver(resolver ProjectDirectoryResolver) Option {
 	return func(s *Service) {
 		s.projects = resolver
 	}
+}
+
+// WithTaskSessionIDsProvider wires an optional lookup for task and collaborative
+// child session IDs so cross-project recent listings can exclude them.
+func WithTaskSessionIDsProvider(fn func() ([]string, error)) Option {
+	return func(s *Service) {
+		s.taskSessionIDsFn = fn
+	}
+}
+
+// SetTaskSessionIDsProvider wires the task/child session ID lookup after construction.
+func (s *Service) SetTaskSessionIDsProvider(fn func() ([]string, error)) {
+	s.taskSessionIDsFn = fn
 }
 
 // agentDisabled reports whether the platform has disabled a backend.

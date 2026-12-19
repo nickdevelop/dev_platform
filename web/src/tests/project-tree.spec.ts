@@ -238,20 +238,21 @@ describe('ProjectTree', () => {
     expect(wrapper.emitted('new-session')).toEqual([[1]])
   })
 
-  it('keeps both projects expanded when the active project changes', async () => {
+  it('collapses previous project in single-expand accordion mode when the active project changes', async () => {
     const requested = stubSessions({
       1: [session({ id: 's1', title: 'Session A' })],
       2: [session({ id: 's2', projectId: 2, title: 'Session B' })],
     })
     const wrapper = mountTree({ activeProjectId: 1 })
     await flushPromises()
+    expect(wrapper.text()).toContain('Session A')
+
     await wrapper.setProps({ activeProjectId: 2 })
     await flushPromises()
 
-    // Multiple projects stay expanded at once: the previous project's sessions
-    // remain visible instead of collapsing.
+    // Single-expand accordion: only the active project's sessions stay expanded.
     expect(wrapper.text()).toContain('Session B')
-    expect(wrapper.text()).toContain('Session A')
+    expect(wrapper.text()).not.toContain('Session A')
     expect(requested).toContain('/api/projects/2/sessions')
   })
 
@@ -321,7 +322,7 @@ describe('ProjectTree', () => {
     expect(wrapper.find('.load-more').exists()).toBe(true)
   })
 
-  it('paginates each expanded project independently', async () => {
+  it('keeps independent pagination counters per project across accordion switches', async () => {
     const many = (projectId: number) =>
       Array.from({ length: 20 }, (_, index) =>
         session({
@@ -337,13 +338,16 @@ describe('ProjectTree', () => {
     await wrapper.find('.load-more').trigger('click')
     expect(wrapper.findAll('.session').length).toBe(20)
 
-    // Opening another project expands it alongside the first: both lists stay
-    // visible, each with its own page (project 1 expanded to 20, project 2 at
-    // the first 10).
+    // Switching to project 2 shows project 2's first 10 while collapsing project 1.
     await wrapper.setProps({ activeProjectId: 2 })
     await flushPromises()
-    expect(wrapper.findAll('.session').length).toBe(30)
+    expect(wrapper.findAll('.session').length).toBe(10)
     expect(wrapper.text()).toContain('Session 2-19')
+
+    // Switching back to project 1 preserves its expanded 20-item page.
+    await wrapper.setProps({ activeProjectId: 1 })
+    await flushPromises()
+    expect(wrapper.findAll('.session').length).toBe(20)
     expect(wrapper.text()).toContain('Session 1-19')
   })
 

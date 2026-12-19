@@ -9,9 +9,15 @@ import McpToolList from './McpToolList.vue'
 import { useMcpStore } from '../../stores/mcp'
 import type { McpServer } from '../../api/mcp'
 
-const props = defineProps<{
-  section?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    section?: string
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
 
 const route = useRoute()
 const router = useRouter()
@@ -264,7 +270,7 @@ function statusLabel(status: string): string {
 
 <template>
   <div class="mcp-settings-view" data-test="mcp-settings-view">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">{{ SECTION_META[activeSection].title }}</h1>
@@ -525,6 +531,16 @@ function statusLabel(status: string): string {
               管理通过 Stdio 或 Streamable HTTP 接入的第三方 MCP 服务；工具名将自动以 Slug 命名空间隔离。
             </p>
           </div>
+          <el-button
+            v-if="props.hideHeader"
+            type="primary"
+            size="small"
+            :icon="Plus"
+            data-test="btn-add-mcp-server"
+            @click="openCreate"
+          >
+            新增外部 MCP
+          </el-button>
         </div>
 
         <el-table

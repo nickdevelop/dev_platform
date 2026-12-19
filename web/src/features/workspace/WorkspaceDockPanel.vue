@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
-import { Folder } from '@element-plus/icons-vue'
+import { Folder, FullScreen, Plus, ScaleToOriginal } from '@element-plus/icons-vue'
 import {
   useWorkspaceDockStore,
   FILE_TREE_TAB_KEY,
   MIN_PREVIEW_WIDTH,
-  MIN_SPLIT_PREVIEW_WIDTH,
 } from '../../stores/workspaceDock'
 import { useProjectsStore } from '../../stores/projects'
 import { useWorktreesStore } from '../../stores/worktrees'
@@ -70,12 +69,13 @@ function getScopeBadge(projectId: number, worktreeId?: number): string {
   return wt?.branch ? `${projName} · ${wt.branch}` : projName
 }
 
-// Resizer logic
+// Resizer logic (disabled while maximized)
 const isResizing = ref(false)
 let startX = 0
 let startWidth = 0
 
 function onResizerMouseDown(e: MouseEvent) {
+  if (dockStore.maximized) return
   e.preventDefault()
   isResizing.value = true
   startX = e.clientX
@@ -86,11 +86,8 @@ function onResizerMouseDown(e: MouseEvent) {
   const onMouseMove = (ev: MouseEvent) => {
     if (!isResizing.value) return
     const delta = startX - ev.clientX
-    const minWidth = dockStore.fileTreeVisible
-      ? MIN_SPLIT_PREVIEW_WIDTH + dockStore.fileTreeWidth
-      : MIN_PREVIEW_WIDTH
-    const maxWidth = Math.max(minWidth, window.innerWidth - 400)
-    dockStore.setPreviewWidth(Math.min(maxWidth, Math.max(minWidth, startWidth + delta)))
+    const maxWidth = Math.max(MIN_PREVIEW_WIDTH, window.innerWidth - 520)
+    dockStore.setPreviewWidth(Math.min(maxWidth, Math.max(MIN_PREVIEW_WIDTH, startWidth + delta)))
   }
 
   const onMouseUp = () => {
@@ -106,7 +103,7 @@ function onResizerMouseDown(e: MouseEvent) {
   window.addEventListener('mouseup', onMouseUp)
 }
 
-// Ctrl+P / Cmd+P toggles quick search for the file tree's active/locked directory;
+// Ctrl+P / Cmd+P toggles quick search;
 // Ctrl+W / Cmd+W (Electron) and Alt+W close the active preview file tab when expanded.
 function onKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'p') {
@@ -151,6 +148,7 @@ function onQuickSearchSelect(path: string, line?: number) {
     initialLine: line,
   })
 }
+
 const currentDirectory = computed(() => {
   if (!effectiveScope.value) return ''
   const proj = projectsStore.byId(effectiveScope.value.projectId)
@@ -167,31 +165,32 @@ const currentDirectory = computed(() => {
     v-if="!dockStore.previewCollapsed"
     id="session-preview-pane"
     class="workspace-dock-pane"
-    :class="{ 'is-resizing': isResizing, 'is-split-with-tree': dockStore.fileTreeVisible }"
-    aria-label="工作区文件面板"
+    :class="{ 'is-resizing': isResizing, 'is-maximized': dockStore.maximized }"
+    aria-label="工作空间面板"
     data-test="activity-pane"
     data-test-preview="preview-pane"
   >
     <!-- Left edge resizer -->
     <div
+      v-if="!dockStore.maximized"
       class="dock-resizer"
       data-test="preview-resizer"
-      title="拖拽调整工作区面板宽度"
+      title="拖拽调整工作空间宽度"
       @mousedown="onResizerMouseDown"
     >
       <span class="dock-resizer-line"></span>
     </div>
 
     <div class="dock-inner">
-      <!-- Header Tab Bar (unified with SessionTabs) -->
-      <WorkbenchTabStrip aria-label="工作区文件标签" :active-key="dockStore.activeTabKey">
-        <!-- Permanent Tab: Git Changes (Workspace Files) -->
+      <!-- Header Tab Bar -->
+      <WorkbenchTabStrip aria-label="工作空间标签" :active-key="dockStore.activeTabKey">
+        <!-- Permanent Tab: Workspace (File Tree + Git Changes unified in full mode) -->
         <div
           class="wb-tab dock-tab filetree-permanent-tab"
           :class="{ 'is-active': dockStore.activeTabKey === FILE_TREE_TAB_KEY }"
           role="tab"
           :aria-selected="dockStore.activeTabKey === FILE_TREE_TAB_KEY"
-          title="工作区 Git 变更"
+          title="工作空间（文件树与 Git 变更）"
           data-test="tab-filetree"
           @click="dockStore.selectTab(FILE_TREE_TAB_KEY)"
         >
@@ -199,7 +198,7 @@ const currentDirectory = computed(() => {
             <svg class="filetree-tab-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8">
               <path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z" />
             </svg>
-            <span class="wb-tab-label file-tab-name">工作区文件</span>
+            <span class="wb-tab-label file-tab-name">工作空间</span>
           </button>
         </div>
 
@@ -224,7 +223,6 @@ const currentDirectory = computed(() => {
           <button type="button" class="wb-tab-select">
             <span class="wb-tab-label file-tab-name">{{ fileTab.name }}</span>
 
-            <!-- External Badge for agent files living outside the workspace -->
             <el-tag
               v-if="fileTab.external"
               type="info"
@@ -235,7 +233,6 @@ const currentDirectory = computed(() => {
               外部
             </el-tag>
 
-            <!-- Foreign Badge for cross-workspace files -->
             <el-tag
               v-if="dockStore.isTabForeign(fileTab)"
               type="warning"
@@ -276,43 +273,41 @@ const currentDirectory = computed(() => {
           </button>
         </div>
 
-        <!-- Trailing action controls: FileTree Toggle, Lock & Collapse -->
+        <!-- Trailing action controls: Quick Open (+), Maximize, Collapse -->
         <template #trailing>
           <button
             type="button"
-            class="wb-tab-action-btn filetree-toggle-btn"
-            :class="{ 'is-active': dockStore.fileTreeVisible }"
-            data-test="toggle-filetree-panel-btn"
-            :title="dockStore.fileTreeVisible ? '隐藏文件树面板 (Ctrl+\\)' : '显示文件树面板 (Ctrl+\\)'"
-            :aria-label="dockStore.fileTreeVisible ? '隐藏文件树面板' : '显示文件树面板'"
-            @click="dockStore.toggleFileTree()"
+            class="wb-tab-action-btn quick-open-btn"
+            :disabled="!effectiveScope"
+            data-test="quick-open-btn"
+            title="快速打开文件 (Ctrl+P)"
+            aria-label="快速打开文件"
+            @click="dockStore.openQuickSearch()"
           >
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z" />
-            </svg>
+            <el-icon><Plus /></el-icon>
           </button>
 
           <button
             type="button"
-            class="wb-tab-action-btn lock-btn"
-            :class="{ 'is-locked': dockStore.isLocked }"
-            :title="dockStore.isLocked ? '当前工作区已锁定 (不跟随会话切换，点击解除)' : '锁定当前工作区 (切换会话不改变文件树)'"
-            :aria-label="dockStore.isLocked ? '解除锁定工作区' : '锁定工作区'"
-            @click="dockStore.toggleLock()"
+            class="wb-tab-action-btn maximize-dock-btn"
+            :class="{ 'is-active': dockStore.maximized }"
+            data-test="maximize-preview-pane-btn"
+            :title="dockStore.maximized ? '还原工作空间宽度' : '最大化工作空间'"
+            :aria-label="dockStore.maximized ? '还原工作空间宽度' : '最大化工作空间'"
+            @click="dockStore.toggleMaximized()"
           >
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="5" y="11" width="14" height="10" rx="2" />
-              <path v-if="dockStore.isLocked" d="M8 11V7a4 4 0 0 1 8 0v4" />
-              <path v-else d="M8 11V7a4 4 0 0 1 7.5-2" />
-            </svg>
+            <el-icon>
+              <ScaleToOriginal v-if="dockStore.maximized" />
+              <FullScreen v-else />
+            </el-icon>
           </button>
 
           <button
             type="button"
             class="wb-tab-action-btn close-dock-btn"
             data-test="close-preview-pane-btn"
-            title="收起工作区面板 (Alt+2)"
-            aria-label="收起工作区面板"
+            title="收起工作空间 (Alt+2)"
+            aria-label="收起工作空间"
             @click="dockStore.setPreviewCollapsed(true)"
           >
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
@@ -325,7 +320,7 @@ const currentDirectory = computed(() => {
 
       <!-- Main Dock Body -->
       <div class="dock-body">
-        <!-- Tab 1: Git Changes (Workspace Files) -->
+        <!-- Tab 1: Full Workspace (Files & Git Changes) -->
         <div
           v-show="dockStore.activeTabKey === FILE_TREE_TAB_KEY"
           id="session-filetree-drawer"
@@ -334,13 +329,13 @@ const currentDirectory = computed(() => {
         >
           <FileSidebar
             v-if="effectiveScope"
-            :key="`changes:${effectiveScope.projectId}:${effectiveScope.worktreeId}:${effectiveScope.sessionId || ''}`"
+            :key="`full:${effectiveScope.projectId}:${effectiveScope.worktreeId}:${effectiveScope.sessionId || ''}`"
             :project-id="effectiveScope.projectId"
             :session-id="effectiveScope.sessionId"
             :worktree-id="effectiveScope.worktreeId"
             :directory="currentDirectory"
             :active-path="dockStore.currentTab?.path"
-            view-mode="changes-only"
+            view-mode="full"
             @select="(path, options) => dockStore.openFile({
               projectId: effectiveScope!.projectId,
               worktreeId: effectiveScope!.worktreeId,
@@ -414,10 +409,6 @@ const currentDirectory = computed(() => {
   z-index: 10;
 }
 
-.workspace-dock-pane.is-split-with-tree {
-  min-width: 240px;
-}
-
 .workspace-dock-pane.is-resizing {
   transition: none !important;
 }
@@ -441,8 +432,6 @@ const currentDirectory = computed(() => {
   background: var(--color-accent-soft);
 }
 
-/* The grab line is a hairline mark (same 2px rhythm as the tab's active
-   indicator), not a layout box: width and radius stay sub-grid on purpose. */
 .dock-resizer-line {
   width: 2px;
   height: 24px;
@@ -466,12 +455,6 @@ const currentDirectory = computed(() => {
 
 .dock-tab.is-active .filetree-tab-icon {
   color: var(--color-accent);
-}
-
-.lock-btn.is-locked {
-  color: var(--color-accent);
-  background: var(--color-accent-soft);
-  border-color: var(--color-border);
 }
 
 .dock-body {

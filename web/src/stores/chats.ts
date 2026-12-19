@@ -176,7 +176,7 @@ export const useChatsStore = defineStore('chats', {
       this.groupsLoading = true
       try {
         const result = await listChatGroups()
-        this.groups = result.groups
+        this.groups = result?.groups ?? []
         this.groupsError = ''
       } catch (error) {
         if (error instanceof UnauthorizedError) return

@@ -15,11 +15,13 @@ import {
   getSessionHistory,
   interruptProjectSession,
   listProjectSessions,
+  listRecentSessions,
   listSessionCommands,
   reloadProjectSessionHistory,
   sendProjectSessionMessage,
   stopProjectSession,
   type AgentSession,
+  type RecentSessionItem,
   type BackendId,
   type CreateSessionBody,
   type ExecutionMode,
@@ -147,6 +149,10 @@ export const useSessionsStore = defineStore('sessions', {
   state: () => ({
     sessions: [] as AgentSession[],
     sessionsByProject: {} as Record<number, AgentSession[]>,
+    recentSessions: [] as RecentSessionItem[],
+    recentTotal: 0,
+    recentLoading: false,
+    recentError: '',
     // Global turn state indexed by sessionId, surviving across project switches
     sessionTurns: {} as Record<string, 'idle' | 'running'>,
     projectId: null as number | null,
@@ -270,6 +276,8 @@ export const useSessionsStore = defineStore('sessions', {
         const found = list.find((entry) => entry.id === sessionId)
         if (found) return turn !== undefined ? { ...found, turn } : found
       }
+      const recent = state.recentSessions.find((entry) => entry.id === sessionId)
+      if (recent) return turn !== undefined ? { ...recent, turn } : recent
       return null
     },
     // modelFor is the model the composer shows and sends for a session. The
@@ -315,6 +323,39 @@ export const useSessionsStore = defineStore('sessions', {
         if (entry.turn) {
           this.sessionTurns[entry.id] = entry.turn
         }
+      }
+    },
+
+    async loadRecentSessions(options?: { limit?: number; includeRunning?: boolean }) {
+      this.recentLoading = true
+      try {
+        const res = await listRecentSessions({
+          limit: options?.limit ?? 20,
+          includeRunning: options?.includeRunning ?? true,
+        })
+        this.recordTurns(res.sessions)
+        this.recentSessions = res.sessions
+        this.recentTotal = res.total
+        this.recentError = ''
+      } catch (error) {
+        if (error instanceof UnauthorizedError) return
+        this.recentError = describeApiError(error)
+      } finally {
+        this.recentLoading = false
+      }
+    },
+
+    async refreshRecentSessions(options?: { limit?: number; includeRunning?: boolean }) {
+      try {
+        const res = await listRecentSessions({
+          limit: options?.limit ?? 20,
+          includeRunning: options?.includeRunning ?? true,
+        })
+        this.recordTurns(res.sessions)
+        this.recentSessions = res.sessions
+        this.recentTotal = res.total
+      } catch (error) {
+        void error
       }
     },
 
@@ -461,6 +502,7 @@ export const useSessionsStore = defineStore('sessions', {
           (entry) => entry.id !== sessionId,
         )
       }
+      this.recentSessions = this.recentSessions.filter((entry) => entry.id !== sessionId)
       forgetResumePosition(sessionId)
       this.error = ''
       return true

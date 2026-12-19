@@ -24,35 +24,36 @@
 | **字符网格与时间格式** | 表格、分页、下拉选项、页头与数值指标强制 `font-variant-numeric: tabular-nums`；时间列统一走 `shared/format.ts` 的 `formatListTime()` 手工拼接 `YYYY-MM-DD HH:mm`，**禁用 `toLocaleString('zh-CN')`** |
 | **动效预算** | 过渡上限 `0.12s ease-out`，必须显式列出属性名（**严禁 `transition: all`**）；实心按钮 hover 轻微响应并在 `prefers-reduced-motion: reduce` 下关闭；`link` / `text` 按钮零位移；禁用 `animate-ping` 等夺取注意力的脉冲动画 |
 
-## 1.2 整体布局架构（顶级菜单 + 子菜单 + 主界面）
+## 1.2 整体布局架构（v4 统一左侧导航 + 主内容区 + 按需工作空间 + 居中设置弹窗）
 
-平台工作台采用**「一级深色窄轨 + 二级白色侧栏 + 主内容区」**三栏外壳（由 `features/workspace/AppShell.vue` 与 `CategoryRail.vue` 承载）；脱离外壳的独立页面（登录 / 工作台空态）才走居中单卡（Type 05）。
+平台工作台采用**「统一左侧导航 + 主内容区 + 右侧工作空间（仅会话态）」**的 v4 极简三栏外壳（由 `features/workspace/AppShell.vue`、`UnifiedLeftNav.vue` 与 `WorkspaceDockPanel.vue` 承载）；系统与 AI 能力设置通过居中模态弹窗 `SettingsModal.vue` 打开而不离开当前上下文；脱离外壳的独立页面（登录 / 工作台空态）走居中单卡（Type 05）。
 
 ```
-┌──────┬────────────┬──────────────────────────────────────────────────────┐
-│ ①    │ ② 二级侧栏  │ ③ 主内容界面                                          │
-│ 顶级 │ 224px(模板)│ ┌──────────────────────────────────────────────────┐ │
-│ 菜单 │ 272px(线上)│ │ .page-header（全站唯一通栏白底页头，1px 底边线）    │ │
-│ Rail │ (白底)     │ │   [标题 20px/600] [徽章?]      .page-header-actions │ │
-│      │            │ │   .page-subtitle 12px 一句话职责                    │ │
-│ 48px │ ┌────────┐ │ ╞══════════════════════════════════════════════════╡ │
-│ (线上)│ │A 动作区│ │ │ .page-tabs-bar?（贴边白底选项卡，2px accent 下划线） │ │
-│ 50px │ │B 搜索栏│ │ ├──────────────────────────────────────────────────┤ │
-│ (模板)│ │C 列表/ │ │ │ L0 画布（--color-bg 灰底，100% 铺满）             │ │
-│      │ │  导航项│ │ │  ┌─ L1 .surface-card（白底 1px 描边 3px 圆角 0 阴影）┐│ │
-│ 深色 │ └────────┘ │ │  │  L2 内嵌块（--color-surface-muted 浅灰衬底）     ││ │
-│ 激活 │  激活左缘   │ │  └──────────────────────────────────────────────┘│ │
-│ 左缘 │  2px accent│ │           ↑ 全站统一 24px 左对齐基准线（--page-pad-x） │
-└──────┴────────────┴──────────────────────────────────────────────────────┘
+┌──────────────┬───────────────────────────────────────────┬─────────────────────┐
+│ ①            │ ② 主内容区 (center-stage)                 │ ③ 右侧工作空间 (按需)│
+│ UnifiedLeft  │ ┌───────────────────────────────────────┐ │ 仅会话 / 新建会话   │
+│ Nav (248px)  │ │ .page-header（通栏白底，1px 底边线）   │ │ 路由挂载：           │
+│              │ │   [标题 20px/600] [徽章?]     .actions │ │ WorkspaceDockPanel  │
+│ [主入口 5项]  │ │   .page-subtitle 12px 一句话职责      │ │                     │
+│  新建会话     │ ╞═══════════════════════════════════════╡ │ · FileSidebar (full)│
+│  任务         │ │ .page-tabs-bar?（Org 6项 / MCP 4项）   │ │ · 文件/Diff/Artifact │
+│  知识库       │ ├───────────────────────────────────────┤ │ · + Quick Open      │
+│  组织与团队   │ │ L0 画布（--color-bg 灰底，100% 铺满）  │ │ · 最大化 / 收起      │
+│  MCP 与技能   │ │  ┌─ L1 .surface-card / Master-Detail ┐│ │                     │
+│ ──────────── │ │  │ (Tasks/Knowledge 内嵌 270px 侧栏) ││ │  (全局 Setting 由   │
+│ [最近会话]    │ │  └──────────────────────────────────┘│ │   居中 SettingsModal │
+│ [手风琴项目]  │ │       ↑ 统一 24px 左对齐基准线       │ │   1040×760 承载)     │
+│ [设][连][退]  │ └───────────────────────────────────────┘ │                     │
+└──────────────┴───────────────────────────────────────────┴─────────────────────┘
 ```
 
-### 三级区域职责与菜单结构
+### 区域职责与菜单结构
 
 | 层级 | 组成与实现 | 菜单组织与契约 |
 |---|---|---|
-| **① 顶级菜单（一级 Rail）** | `CategoryRail.vue`（线上宽度 `48px`；模板演示 `.mock-rail` `50px`），背景 `--rail-bg`、文字 `--rail-text`、激活 `--rail-active` | 图标 + `10~11px` 词标，激活项左侧紧贴 accent 标尺。菜单分上下两组：<br>• **顶部主工作域**：`项目`（工作区与会话）、`任务`（自动化任务）<br>• **底部分隔线下系统与资产域**：`模型`、`MCP`、`Agent`、`引擎`、`组织`（提示词/助手/员工/团队/渠道/记忆库）、`设置`、`退出` |
-| **② 二级菜单（侧栏）** | 两种形态共用同一激活语言（左缘 `2px solid var(--color-accent)` + `--color-surface-muted`），线上 `AppShell.vue` 默认 `272px`（支持 `200~480px` 拖拽、固定/悬浮切换与 `Alt+1` 收折），模板演示 `.mock-sidebar` `224px` | • **纯导航菜单**（组织 / 引擎 / Agent / MCP / 模型 / 设置）：`el-menu`（`router` 模式，行高 46px / 子级 34px，hover 中性化，token 层覆盖）<br>• **业务对象索引栏**（项目 / 任务 / 对话）：`shared/styles/sidebar.css` 的 `.sidebar-panel` 三段式紧凑架构——Zone A 操作按钮 / Zone B 搜索与微过滤 / Zone C `.sidebar-card` 双行卡片列表；Zone A/B 控件目标档为 `size="small"`（24px） |
-| **③ 主内容界面** | `.page-header` + 可选 `.page-tabs-bar` + 主体区（`.page-list-body` 或 `.page-scroll-body`） | 顶栏白底通栏页头与主体区共享 `24px`（`var(--page-pad-x)`）左对齐基准线；工作区内**全站 100% 铺满**，消除居中死白 |
+| **① 统一左侧导航（UnifiedLeftNav）** | `UnifiedLeftNav.vue`（默认 `248px`，支持 `200~320px` 拖拽、双击复位与 `Alt+1` 收折），L2 `--color-surface-muted` 底纹 + 1px 右边线 | 分四个固定纵向区段：<br>• **顶部主入口（5 项）**：`新建会话`、`任务`（含数量徽标）、`知识库`、`组织与团队`、`MCP 与技能`（含已启用计数）<br>• **最近会话（跨项目）**：调用 `GET /api/sessions/recent` 优先置顶运行时与待审批会话<br>• **项目树（单展开手风琴）**：`ProjectTree.vue` 同一时间仅展开 1 个项目，头部含「显示任务会话」`el-switch size="small"` 与「管理」按钮（整合新建/打开目录到 `ProjectsManagementDialog`）<br>• **底栏（3 键）**：`设置`（呼出 `SettingsModal`）、`连接`（桌面端 `el-popover` 切换连接；Web 端禁用）、`退出` |
+| **② 主内容区（Center Stage）** | `.page-header` + 可选 `.page-tabs-bar` + 主体区（`.page-list-body` 或 `.page-scroll-body`） | • **组织与 MCP**：顶部通栏 `.page-header` + `.page-tabs-bar`（组织 6 Tab / MCP 4 Tab）<br>• **任务与知识库**：主内容区内部采用 Master-Detail 双栏（内嵌 `270px` `TasksSidebar` / `KnowledgeSidebar` + 详情工作区）<br>• **工作区首页 `/`**：渲染 `EmptyWorkspace` 居中空态卡（快捷新建会话与终端入口） |
+| **③ 右侧工作空间与设置弹窗** | `WorkspaceDockPanel.vue`（仅会话/新建会话路由挂载，支持 `Alt+2`）与 `SettingsModal.vue`（1040×760 居中模态） | • `WorkspaceDockPanel` 内部通过 `FileSidebar view-mode="full"` 集成全量文件树与 Git 变更（不再拆出独立第 5 栏，移除工作区锁定按钮），支持 `+` 快速打开（`Ctrl+P`）与最大化切换<br>• `SettingsModal` 左侧 `224px` 集成搜索与可展开二级菜单：系统（外观/连接/代理/终端/桌面快捷键）与 AI 能力（模型服务/Agent/引擎），同步路由 `/settings/*`、`/models/*`、`/agents/*`、`/engines/*` |
 
 ## 1.3 三层表面层级与全站一致性五条铁律
 
@@ -133,7 +134,7 @@
 | `shared/styles/entity-editor.css` | 弹窗表单骨架：`.entity-dialog-head/-title/-subtitle` / `.entity-id-chip` / `.entity-dialog-foot/-actions` / `.entity-form-section` / `.entity-section-head(-split)/-title/-num/-desc` / `.entity-grid-2/3` / `.entity-col-span-2` / `.entity-switch-row/-list/-item` / `.entity-swatches/-swatch` / `.entity-mono-input` / `.path-affix` / `.entity-prompt-preview*`；浮层 `Teleport` 选项类 `.entity-option-main/-title/-sub/-tag/-hit` | 因 `el-select` 浮层 `Teleport` 到 `body`，scoped 够不到，`.entity-option-*` 必须置于此全局表 |
 | `shared/styles/entity-chip.css` | 分类 chip 档位映射 `.entity-chip--<值>` → `--cat-hue-N` | 唯一声明点；新增枚举值只在此加一行 |
 | `shared/styles/sidebar.css` | 业务侧栏三段式：`.sidebar-panel` / `.sidebar-actions` / `.sidebar-search-bar` / `.sidebar-filter-bar` / `.sidebar-list-container` / `.sidebar-card(+row-top/row-bottom/title/badge/meta/actions)` / `.sidebar-icon-btn` / `.sidebar-empty` | Zone A 按钮与 Zone B 搜索均由 `el-button / el-input size="small"`（24px）承担，本文件**不再自绘控件盒模型** |
-| `shared/styles/workbench-tabs.css` | 工作区多 Tab 卡条（顶部 2px accent 指示条、悬浮滚轮条） | 供 `SessionTabs` 与 `WorkspaceDockPanel` 共用 |
+| `shared/styles/workbench-tabs.css` | 工作区多 Tab 卡条（顶部 2px accent 指示条、悬浮滚轮条） | 供 `WorkspaceDockPanel` 使用 |
 | `theme/element-tokens.css` | 全站唯一的 Element Plus 覆盖与密度桥接层 | 承载全部 `--el-*` 与 `.el-*` 规则 |
 
 ## 1.7 质量门禁与浏览器验收
@@ -148,7 +149,7 @@ cd web && npm run build       # 产物体积基线（入口 JS ~629 kB / CSS ~12
 |---|---|
 | `theme-tokens.spec.ts` | 消费的 `var(--x)` 必有定义；禁止组件内硬编码 px 字号与 Tailwind `text-[Npx]`；冻结 `--space-unit: 4px / --control-height: 28px / --radius: 3px` |
 | `ui-element-boundary.spec.ts` | 严禁 `features/**` 与 `shared/**` 出现 `--el-*` / `.el-*`；`Ui*` 存量引用计数棘轮只准降不准升（当前基线 `94`） |
-| `settings-table-budget.spec.ts` | 设置页内嵌表格列宽预算：按 v3 满幅画布计算 1365 − 48（窄轨）− 272（侧栏）− 2×24（`--page-pad-x`）− 2×18（`.surface-card`）− 15（滚动条）= **947px** |
+| `settings-table-budget.spec.ts` | 设置弹窗内嵌表格列宽预算：按 `SettingsModal` 弹窗主体计算 1040 − 224（左导航）− 2×20（主体内边距）− 2×18（`.surface-card`）− 2（边框）= **716px**（原 v3 满幅画布为 `947px`） |
 | `native-dialog-guard.spec.ts` | 严禁生产代码调用原生 `window.confirm` / `window.alert` / `window.prompt` |
 | `template-attribute-guard.spec.ts` | 校验模板属性名与字符集合法性 |
 | `csrf-coverage.spec.ts` | 强制前端请求仅经 `api/client.ts` 的 `get()` / `mutate()` |
@@ -167,7 +168,7 @@ cd web && npm run build       # 产物体积基线（入口 JS ~629 kB / CSS ~12
 
 ```
 ====================================================================================================
-【工作区外壳内（AppShell = 一级 Rail + 二级侧栏 + 主内容区，全站 100% 铺满 + 24px 左对齐基准线）】
+【工作区外壳内（AppShell = UnifiedLeftNav + 主内容区 + 按需右侧工作空间，100% 铺满 + 24px 左对齐基准线）】
 ====================================================================================================
 
   [Type 01 · 表格列表页]                  [Type 02 · 配置画布页]              [Type 04 · 任务工作流页]
@@ -186,13 +187,13 @@ cd web && npm run build       # 产物体积基线（入口 JS ~629 kB / CSS ~12
   └─────────────────────────┘             └─────────────────────────┘        └────────┴────────────────┘
 
   [Type 06 · 对话与工作区页]              [Type 07 · 终端与文件渲染器]
-  ┌────────┬──────────────────┬─────────┐ ┌─────────────────────────┐
-  │项目/会话│ SessionTabs 顶栏 │ 右侧坞  │ │ 宿主：Dock Tab / Drawer │
-  │树侧栏  ├──────────────────┤ 预览与  │ │  / 独立悬浮 Modal        │
-  │        │ 消息流(rendering)│ 文件树  │ ├─────────────────────────┤
-  │        ├──────────────────┤ 面板    │ │ Monaco / Diff / Xterm / │
-  │        │ Composer 输入区  │         │ │ Markdown / PlantUML画布 │
-  └────────┴──────────────────┴─────────┘ └─────────────────────────┘
+  ┌───────────┬──────────────┬───────────┐ ┌─────────────────────────┐
+  │UnifiedLeft│ SessionHeader│ 右侧坞    │ │ 宿主：Dock Tab / Drawer │
+  │Nav (248px)├──────────────┤ Workspace │ │  / 独立终端页面         │
+  │ 5主入口   │ 消息流       │ DockPanel │ ├─────────────────────────┤
+  │ 最近会话  │ (rendering/) │ FileSideb │ │ Monaco / Diff / Xterm / │
+  │ 手风琴项目├──────────────┤ ar(full)  │ │ Markdown / PlantUML画布 │
+  │ 底栏3键   │ Composer     │ + Preview │ └─────────────────────────┘
 
 ====================================================================================================
 【脱离主文档流 / 脱离工作区外壳】
@@ -387,27 +388,26 @@ cd web && npm run build       # 产物体积基线（入口 JS ~629 kB / CSS ~12
 - **覆盖页面**：`SessionChatPanel`（单 Agent 会话）、`NewSessionPanel`（新建会话）、`CollabSessionChatView`（团队协同会话）、`QuickAssistantPanel`（480×600 快捷助手悬浮弹窗）。
 
 ```
-┌────┬────────────┬───────────────────────────────┬──────────────────────────┐
-│rail│ 项目/会话   │ SessionTabs（顶栏卡片 Tab 条） │ WorkspaceDockPanel       │
-│    │ 树侧栏     ├───────────────────────────────┤  [变更/提交] [文件Preview]│
-│    │            │ .page-header（精简会话标题+删）├──────────────────────────┤
-│    │ ProjectTree│ ╞═════════════════════════════╡ FileViewer / CodeView /  │
-│    │ +          │  主对话流 (rendering/)         │ DiffViewer / Artifact    │
-│    │ SessionItem│  · 用户气泡（≤10行折叠）       ├──────────────────────────┤
-│    │ (BOT徽标/  │  · 助手无边框 Markdown 答复    │ WorkspaceFileTreePanel   │
-│    │  worktree) │  · 折叠 .step-group 步骤组     │ （Ctrl+\ 独立开关文件树） │
-│    │            │  · 问答/权限交互卡片           │  树行操作收进 ContextMenu │
-│    │            ├───────────────────────────────┤                          │
-│    │            │ Composer 输入区（固定底部）     │                          │
-│    │            │  模型/权限/提示词/批注/发送     │                          │
-└────┴────────────┴───────────────────────────────┴──────────────────────────┘
+┌────────────┬─────────────────────────────┬──────────────────────────┐
+│UnifiedLeft │ SessionHeader               │ WorkspaceDockPanel       │
+│Nav (248px) │ [BackendTag][标题][删除][工作空间]│ [工作区文件][文件Preview][+][⛶][▸]
+│            ├─────────────────────────────┼──────────────────────────┤
+│ 5个主入口  │  主对话流 (rendering/)       │ FileSidebar (view=full)  │
+│ 跨项目最近 │  · 用户气泡（≤10行折叠）      │ （变更/提交 + 全量树）     │
+│ 单展开项目 │  · 助手无边框 Markdown 答复   │ / FileViewer / CodeView  │
+│ 树 (手风琴)│  · 折叠 .step-group 步骤组    │ / DiffViewer / Artifact  │
+│            │  · 问答/权限交互卡片         │                          │
+│            ├─────────────────────────────┤                          │
+│            │ Composer 输入区（固定底部）   │                          │
+│ [设][连][退]│  模型/权限/提示词/批注/发送  │                          │
+└────────────┴─────────────────────────────┴──────────────────────────┘
 ```
 
 **页面规范说明**：
-1. **顶栏与工作区联动**：会话顶栏与右侧预览 Tab 共用 `WorkbenchTabStrip`（`shared/styles/workbench-tabs.css`，顶部 2px accent 激活线）。右侧工作区总宽锁定并支持拖拽，收折与切换不引起主对话区宽度跳动。
+1. **极简三栏与工作空间联动**：已移除顶栏多会话 `SessionTabs` 与最右侧第 5 栏 `WorkspaceFileTreePanel`（后台活跃流式会话通过 `openTabs` 的无头 SSE 保活池维持状态，切换依赖 `UnifiedLeftNav` 最近会话与项目树）。`SessionHeader` 仅保留 `BackendTag` + 标题 + 删除 + 最右侧工作空间纯图标切换按钮；右侧工作空间仅在会话 / 新建会话路由出现，与预览 Tab 共用 `WorkbenchTabStrip`（`shared/styles/workbench-tabs.css`，顶部 2px accent 激活线）。
 2. **对话流与输入区约束**：主对话流由 `features/chat/rendering/` 自治，仅呈现用户气泡、助手 Markdown、默认折叠的思考/工具步骤组（`.step-group`）与交互确认卡片；`NewSessionPanel` 的关联项目/工作树/协同团队/提示词四个下拉统一使用 `SearchableSelect`；其中**关联项目与协同团队默认为空且必须手选**（不自动选中第一项、不回退上次草稿的项目，新建会话只认显式入口带入的项目），空值态**不得写常驻解说文案**（placeholder 已表达未选，重复解说既挤占行宽又把实现策略讲给用户听）：发送按钮置灰并用 title 说明缺哪一项，不得用弹窗打断；快捷助手收敛为 480×600 可拖拽浮窗，不设独立一级菜单。
 3. **跨层一致性**：页头、侧栏、弹层（项目设置/项目管理/快速搜索 `QuickFileSearchDialog`）与 `ContextMenu` 仍必须遵守 §1 整体规范与 §3 组件规范，不得引入第二套按钮或阴影样式。
-4. **右侧工作区面板（`WorkspaceDockPanel` + `WorkspaceFileTreePanel` + `FileSidebar`）已对齐 v3**：`WorkbenchTabStrip` 条高与文件树/`FileSidebar` 头部统一 **`36px`（4px 栅格）**、Tab 圆角与关闭钮一律 `var(--radius)`、`gap` 归 4px 档位；`外部 / 跨工作区 / Diff` 标记全部走 **`el-tag` 单一 chip 档位（16px 含 1px 描边 / `0 4px`）**，页面不再自绘 `border-radius: 2px` 与 `padding: 1px 4px`；未保存脏点复用 `list-page.css` 的 `.status-dot-sm--warning`；「暂无选中的项目或工作区」与「当前目录非 Git 仓库」空态统一走 `ListEmptyState.vue`；拖拽热区 `5px → 4px` 且 hover 高亮收敛至语义 `--color-accent-soft`（不再用 `--color-primary-soft`）；`FileSidebar` 已清除全部 `dark:` 工具类与 `text-slate-* / text-sky-* / text-amber-*` 彩虹色相，改走 `text-platform-text / -text-muted / -info / -warning` 语义 token，并将 `h-[22px] / w-5 h-5 / p-2.5 / rounded-lg / shadow-xs` 归入 `h-6 / w-6 / p-2 / rounded / 0 阴影`。
+4. **右侧工作区面板（`WorkspaceDockPanel` + `FileSidebar`）对齐 v4**：`FileSidebar` 切换至 `view-mode="full"` 同时承载全量文件树与 Git 变更（不再保留锁定 `isLocked` 按钮），头部保留 `+`（Quick Open）、最大化/还原与收起；`WorkbenchTabStrip` 条高与 `FileSidebar` 头部统一 **`36px`（4px 栅格）**、Tab 圆角与关闭钮一律 `var(--radius)`、`gap` 归 4px 档位；`外部 / 跨工作区 / Diff` 标记全部走 **`el-tag` 单一 chip 档位（16px 含 1px 描边 / `0 4px`）**，未保存脏点复用 `.status-dot-sm--warning`；空态统一走 `ListEmptyState.vue`；拖拽热区 `4px` 且 hover 高亮收敛至语义 `--color-accent-soft`。
 5. **「项目列表与显示设置」弹窗（Type 03 只读/工具型）**：宽度由越界的 `820px` 归入 **`720px` 三档**，自绘 `<ul>/<li>` 表格换为 `el-table`（`show-overflow-tooltip` 兜住长名与长路径），计数标记走 `el-tag`、空态走 `ListEmptyState`；**滚动契约**：`.el-dialog__body` 为唯一滚动容器（`flex: 1` + `overflow-y: auto` + `max-height: calc(100vh - 48px)`），内部块**禁止**再叠加 `display: flex` + `max-height` —— 一旦与带 `overflow: hidden` 的 flex 子卡并存，子卡自动最小尺寸会解析为 `0` 并被压缩到上限，导致 `overflow: hidden` 静默裁切后续行且父容器 `scrollHeight == clientHeight` 不产生滚动条（历史缺陷：30 个项目仅 12 项可达）。
 6. **输入区收敛为单一组件（`ChatComposerFrame.vue`）**：会话面板 / 新建会话 / 纯聊天与快捷助手四处此前各自实现的输入外壳、拖拽改高与发送快捷键菜单已全部收敛，页面侧只保留插槽内容。文本域高度是**两态状态机**（`useComposerAutosize`）：默认在 `minLines~maxLines` 之间跟随内容（会话面板 `3~10`、新建会话 `5~10`、快捷助手 `2~6`），顶部手柄一旦拖拽即转手动态并解除上限，**双击手柄恢复自适应**；行高在元素就绪后实测（外观层缩放根字号时「N 行」不失真），容器宽度变化由 `ResizeObserver` 重测（侧边栏拖宽会改变换行数），KeepAlive detach 态 `clientHeight === 0` 时跳过写入以免输入框被压扁。选择器契约：textarea 的 `id`（`#message-text` / `#first-message`）与 `data-test`（`composer-resizer` / `composer-send-btn` / `send-shortcut-toggle`）保持不变，跨界面同构。
 
@@ -453,10 +453,11 @@ cd web && npm run build       # 产物体积基线（入口 JS ~629 kB / CSS ~12
 
 | 组件 / 类名 | 适用场景 | 怎么使用 | 大小与激活定档 |
 |---|---|---|---|
-| `CategoryRail.vue` | 全局最左侧一级菜单 | 路由链接分组（顶部业务域 + 分隔线 + 底部系统域），零 Emoji 细线 SVG | 宽 `48px`（模板示意 `50px`）；词标 10–11px；激活态左缘 accent 标尺 |
-| `el-menu` | 纯导航二级侧栏（组织/引擎/Agent/MCP/模型/设置） | `:router="true"` 绑定路由，`el-menu-item` 展示导航文案（可选 `entity-row` 钩子放开多行实体卡） | 顶级行高 `46px`、子级 `34px`；激活态左缘 `2px` accent（`box-shadow: inset`） |
-| `sidebar.css`（`.sidebar-panel`） | 业务对象索引侧栏（项目/任务/对话） | Zone A（`.sidebar-actions`）+ Zone B（`.sidebar-search-bar`）+ Zone C（`.sidebar-list-container` + `.sidebar-card`） | 侧栏默认 `272px`（模板 `224px`）；Zone A/B 控件目标 `size="small"`（24px）；卡片激活左缘 `2px` accent |
-| `WorkbenchTabStrip` | 会话顶部 Tab / 右侧工作区预览 Tab | 共享 `workbench-tabs.css`，支持滚轮横滑与尾部固定动作 | 卡片 Tab 顶部 `2px` accent 激活指示条 |
+| `UnifiedLeftNav.vue` | 全局统一左侧导航栏 | 顶部 5 主入口 + 跨项目最近会话 + 单展开手风琴项目树 + 底部 3 键（设置/连接/退出） | 宽 `248px`（`200~320px` 可调）；L2 表面；激活态左缘 `2px` accent |
+| `SettingsModal.vue` | 全局系统与 AI 能力设置居中弹窗 | `1040×760` 居中模态（`.settings-modal-dialog`），左侧 `224px` 含搜索与可展开二级菜单（模型/Agent/引擎），内嵌设置视图通过 `hideHeader` 隐藏重复页头 | 弹窗主体列宽预算 `716px`；子项启用圆点走 `.status-dot-sm` |
+| `.page-tabs-bar` | 组织中心 / MCP 中心子路由切换 | `OrganizationView`（6 Tab）与 `McpView`（4 Tab）使用统一通栏 `.page-header` + `el-tabs` 子路由条 | 白底 + 底边线 + `2px` accent 下划线 |
+| `sidebar.css`（`.sidebar-panel`） | 嵌入式 Master-Detail 业务侧栏（任务/知识库） | `TasksView` / `KnowledgeView` 内嵌 `270px` 左栏：Zone A（`.sidebar-actions`）+ Zone B（`.sidebar-search-bar`）+ Zone C（`.sidebar-list-container` + `.sidebar-card`） | Zone A/B 控件目标 `size="small"`（24px）；卡片激活左缘 `2px` accent |
+| `WorkbenchTabStrip` | 右侧工作区文件与 Diff 预览 Tab | 共享 `workbench-tabs.css`，支持滚轮横滑与 `+`/最大化/收起动作 | 卡片 Tab 顶部 `2px` accent 激活指示条 |
 
 ## 3.3 按钮与交互动作组件
 
@@ -551,3 +552,4 @@ cd web && npm run build       # 产物体积基线（入口 JS ~629 kB / CSS ~12
 5. **排除面补模板**：为 Type 06（对话工作台）与 Type 07（终端/Monaco 渲染器）补充交互模板 Tab 至 `frontend_style_guide_template.html`。
 6. **模板中心局部勘误**（改 HTML 对齐契约）：Type 03 工具弹窗演示宽度 `560px` 归入 `480/640/720` 三档；空态演示字符 `✎` 替换为细线 SVG；顶部拷贝的 `sidebar.css` `26px` 与本文 `24px` 对齐。
 7. **存量治理完成**：`Ui*` 存量引用计数已由 `159` → `78` → **`0`**（七类页面换装 + 任务编辑弹窗迁 `EntityFormDialog` + 工作区文件面板 `FileSidebar` + 收尾迁移 `ChatComposer`、`CollabSessionChatView`、`SessionChatPanel`、`ProjectTree`、`ProjectManageDialog`、`CronBuilder` 全部迁至 `el-button` / `el-input` / `el-select` / `el-alert` / `el-dialog` 并彻底删除 `web/src/shared/ui/`，边界守护 `UI_PRIMITIVE_BASELINE = 0`）；助手头像预设 emoji 换矢量 SVG；`ProxySettings.vue` 跨特性导入下沉 `shared/`；`ProxyEditDialog` 接入 `SearchableSelect`；清理 `ProjectSettingsDialog` 残留裸 `<select>`。
+8. ~~**v4 极简三栏壳层与居中设置弹窗收敛**~~ ✅ 已完成：合并 `CategoryRail` + `ProjectSidebar` 为统一左侧导航 `UnifiedLeftNav.vue`（248px，5 主入口 + `GET /api/sessions/recent` 跨项目最近会话 + 单展开手风琴 `ProjectTree` + `设置/连接/退出` 底栏）；移除顶部多会话 `SessionTabs`（保留 `openTabs` 无头 SSE 保活池）与第 5 栏 `WorkspaceFileTreePanel`；`WorkspaceDockPanel` 改用 `FileSidebar view-mode="full"`；`SettingsModal.vue`（1040×760 居中弹窗）统一收纳 `/settings/*`、`/models/*`、`/agents/*`、`/engines/*` 并配备可展开二级菜单，内嵌表格预算由 `947px` 更新为 **`716px`**（已收窄 `ProxySettings`、`TerminalSettingsView`、`ConnectionSettings` 列宽）；`/org/*` 与 `/mcp/*` 改用通栏页头 + `.page-tabs-bar`，`/tasks` 与 `/knowledge` 改为 Master-Detail 270px 嵌入侧栏。

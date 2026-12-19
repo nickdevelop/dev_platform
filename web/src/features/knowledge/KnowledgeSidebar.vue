@@ -15,7 +15,9 @@ const dialogOpen = ref(false)
 const editingBase = ref<KnowledgeBase | null>(null)
 
 onMounted(() => {
-  void store.initialize()
+  void store.initialize().catch(() => {
+    // Store records error state; prevent unhandled rejection in headless mounts.
+  })
 })
 
 const filteredInbox = computed(() => {

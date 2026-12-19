@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import ConnectionSettings from '../features/settings/ConnectionSettings.vue'
+import UnifiedLeftNav from '../features/workspace/UnifiedLeftNav.vue'
 import {
   useDesktopConnection,
   resetDesktopStateForTesting,
@@ -201,5 +203,70 @@ describe('Desktop Connections & ConnectionSettings', () => {
       .findAll('.el-form-item.is-error .el-form-item__label')
       .map((label) => label.text())
     expect(erroredLabels).toContain('服务器名称')
+  })
+
+  it('renders connection popover switcher in UnifiedLeftNav under Electron and disables it in Web mode', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
+    })
+    await router.push('/')
+    await router.isReady()
+
+    // Web mode: connect button is disabled
+    const webNav = mount(UnifiedLeftNav, {
+      props: { activeProjectId: null, activeSessionId: null, width: 248 },
+      global: { plugins: [router], stubs: { ProjectTree: true } },
+    })
+    expect(webNav.find('[data-test="footer-connect-btn"]').attributes('disabled')).toBeDefined()
+
+    // Electron mode: connect button is enabled and lists connections
+    const openConnection = vi.fn().mockResolvedValue({
+      activeConnectionId: 'rem-1',
+      selfConnectionId: 'local',
+      openConnectionIds: ['local', 'rem-1'],
+      shortcutConnectionId: 'local',
+      connectionState: 'connected',
+      localService: { running: true, port: 18080 },
+      proxyPort: 34567,
+      runtimes: {},
+    })
+    ;(window as any).desktopAPI = {
+      getStatus: vi.fn().mockResolvedValue({
+        activeConnectionId: 'local',
+        selfConnectionId: 'local',
+        openConnectionIds: ['local'],
+        shortcutConnectionId: 'local',
+        connectionState: 'connected',
+        localService: { running: true, port: 18080 },
+        proxyPort: 34567,
+        runtimes: {
+          local: { id: 'local', state: 'connected', loaded: true, runningSessions: 1, pendingInteractions: 0 },
+          'rem-1': { id: 'rem-1', state: 'idle', loaded: false, runningSessions: 0, pendingInteractions: 0 },
+        },
+      }),
+      getConnections: vi.fn().mockResolvedValue([
+        { id: 'local', name: '本地内置服务', type: 'local', createdAt: 1000 },
+        { id: 'rem-1', name: '香港研发机', type: 'remote', url: 'http://hk.internal:8080', createdAt: 2000 },
+      ]),
+      openConnection,
+      onStatusChanged: vi.fn().mockReturnValue(() => {}),
+    }
+
+    const desktopNav = mount(UnifiedLeftNav, {
+      props: { activeProjectId: null, activeSessionId: null, width: 248 },
+      global: { plugins: [router], stubs: { ProjectTree: true } },
+    })
+    await flushPromises()
+
+    const connBtn = desktopNav.find('[data-test="footer-connect-btn"]')
+    expect(connBtn.attributes('disabled')).toBeUndefined()
+    await connBtn.trigger('click')
+    await flushPromises()
+
+    const options = desktopNav.findAll('[data-test="conn-option"]')
+    expect(options).toHaveLength(2)
+    await options[1].trigger('click')
+    expect(openConnection).toHaveBeenCalledWith('rem-1')
   })
 })

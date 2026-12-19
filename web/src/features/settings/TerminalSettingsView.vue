@@ -20,6 +20,15 @@ import { type TerminalServer, testServerConnection } from '../../api/terminal'
 import ServerDialog from '../terminal/ServerDialog.vue'
 import ListEmptyState from '../../shared/components/ListEmptyState.vue'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const terminalStore = useTerminalStore()
 const projectTerminal = useProjectTerminalStore()
 
@@ -298,7 +307,7 @@ async function onDialogSaved() {
 
 <template>
   <section class="terminal-settings-view" aria-label="终端服务器设置">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">终端服务器</h1>
@@ -586,7 +595,7 @@ async function onDialogSaved() {
         </header>
 
         <el-table :data="remoteServers" row-key="id" data-test="server-list">
-          <el-table-column label="服务器名称" min-width="140" show-overflow-tooltip>
+          <el-table-column label="服务器名称" min-width="116" show-overflow-tooltip>
             <template #default="{ row }">
               <div class="flex items-center gap-2 min-w-0">
                 <el-icon class="row-glyph" :size="14"><Monitor /></el-icon>
@@ -595,19 +604,19 @@ async function onDialogSaved() {
             </template>
           </el-table-column>
 
-          <el-table-column label="主机与端口" width="150">
+          <el-table-column label="主机与端口" width="134">
             <template #default="{ row }">
               <code class="path-code font-mono">{{ row.host }}:{{ row.port }}</code>
             </template>
           </el-table-column>
 
-          <el-table-column label="登录用户" width="96" show-overflow-tooltip>
+          <el-table-column label="登录用户" width="80" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="font-mono">{{ row.username }}</span>
             </template>
           </el-table-column>
 
-          <el-table-column label="认证方式" width="84">
+          <el-table-column label="认证方式" width="72">
             <template #default="{ row }">
               <el-tag class="entity-chip" :class="`entity-chip--${row.auth_type}`" disable-transitions>
                 {{ row.auth_type === 'key' ? '私钥' : '密码' }}
@@ -615,7 +624,7 @@ async function onDialogSaved() {
             </template>
           </el-table-column>
 
-          <el-table-column label="连通性" min-width="130">
+          <el-table-column label="连通性" min-width="104">
             <template #default="{ row }">
               <span v-if="testingServerId === row.id" class="text-platform-text-muted">检测中…</span>
               <el-tag
@@ -629,7 +638,7 @@ async function onDialogSaved() {
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" width="200" align="right" fixed="right">
+          <el-table-column label="操作" width="184" align="right" fixed="right">
             <template #default="{ row }">
               <div class="inline-flex items-center gap-1">
                 <el-button

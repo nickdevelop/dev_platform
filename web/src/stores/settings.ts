@@ -172,7 +172,7 @@ export const useSettingsStore = defineStore('settings', {
       this.agentsLoading = true
       try {
         const { agents } = await listAgents()
-        this.agents = agents
+        this.agents = agents ?? []
         this.agentsError = ''
       } catch (error) {
         if (error instanceof UnauthorizedError) return

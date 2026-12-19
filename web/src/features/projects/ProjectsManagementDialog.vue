@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, ArrowUp, FolderOpened } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowUp, FolderOpened, Plus } from '@element-plus/icons-vue'
 import { useProjectsStore } from '../../stores/projects'
 import { unregisterProject, type Project } from '../../api/projects'
 import { describeApiError } from '../../api/client'
 import ListEmptyState from '../../shared/components/ListEmptyState.vue'
+import ProjectManageDialog from './ProjectManageDialog.vue'
 
 const props = defineProps<{
   visible: boolean
@@ -18,6 +19,12 @@ const emit = defineEmits<{
 
 const projectsStore = useProjectsStore()
 const submitting = ref(false)
+const manageDialogKind = ref<'create' | 'register' | null>(null)
+
+async function onProjectManageSubmitted() {
+  manageDialogKind.value = null
+  await projectsStore.load()
+}
 
 const projects = computed(() => projectsStore.orderedProjects)
 const totalCount = computed(() => projects.value.length)
@@ -100,9 +107,27 @@ async function handleUnregister(project: Project) {
         <span class="dialog-desc-text">
           自定义项目在左侧栏中的显示与排列顺序；被隐藏的项目仍保留在平台中。
         </span>
-        <el-tag type="info" data-test="projects-visible-count">
-          {{ visibleCount }} / {{ totalCount }} 已显示
-        </el-tag>
+        <div class="dialog-desc-actions">
+          <el-tag type="info" data-test="projects-visible-count">
+            {{ visibleCount }} / {{ totalCount }} 已显示
+          </el-tag>
+          <el-button
+            size="small"
+            data-test="btn-register-project"
+            @click="manageDialogKind = 'register'"
+          >
+            打开目录
+          </el-button>
+          <el-button
+            type="primary"
+            size="small"
+            :icon="Plus"
+            data-test="btn-create-project"
+            @click="manageDialogKind = 'create'"
+          >
+            新建项目
+          </el-button>
+        </div>
       </div>
 
       <ListEmptyState
@@ -110,7 +135,7 @@ async function handleUnregister(project: Project) {
         state="empty"
         :icon="FolderOpened"
         title="当前暂未登记任何项目"
-        hint="请在侧边栏新建项目。"
+        hint="请点击右上角「新建项目」或「打开目录」创建或登记项目。"
       />
 
       <el-table
@@ -207,6 +232,13 @@ async function handleUnregister(project: Project) {
       <el-button @click="emit('update:visible', false)">关闭</el-button>
     </template>
   </el-dialog>
+
+  <ProjectManageDialog
+    v-if="manageDialogKind"
+    :kind="manageDialogKind"
+    @close="manageDialogKind = null"
+    @submitted="onProjectManageSubmitted"
+  />
 </template>
 
 <style scoped>
@@ -220,6 +252,14 @@ async function handleUnregister(project: Project) {
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.dialog-desc-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .dialog-desc-text {

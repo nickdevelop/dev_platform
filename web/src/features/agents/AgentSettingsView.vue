@@ -30,9 +30,15 @@ import AgentUsagePanel from './AgentUsagePanel.vue'
 import EntityFormDialog from '../../shared/components/EntityFormDialog.vue'
 import { rememberModels } from '../../shared/modelCache'
 
-const props = defineProps<{
-  section?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    section?: string
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
 
 const route = useRoute()
 const settings = useSettingsStore()
@@ -406,7 +412,7 @@ function runDiagnostics() {
 
 <template>
   <section class="agents-settings" aria-label="Agent 设置">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">

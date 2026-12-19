@@ -43,7 +43,7 @@ export const useTasksStore = defineStore('tasks', {
     }) {
       this.loading = true
       try {
-        this.tasks = await listTasks(filter)
+        this.tasks = (await listTasks(filter)) ?? []
         this.error = ''
       } catch (error) {
         if (error instanceof UnauthorizedError) return

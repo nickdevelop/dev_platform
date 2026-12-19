@@ -67,7 +67,9 @@ func newFullDependencies(t *testing.T) Dependencies {
 	tasksSvc := tasks.NewService(tasks.NewRepository(db), nil)
 	modelsSvc := modelconfig.NewService(db, nil)
 	chatSvc := chat.NewService(db, modelsSvc)
-	sessionSvc := sessions.NewService(db, registry, instSvc)
+	sessionSvc := sessions.NewService(db, registry, instSvc, sessions.WithTaskSessionIDsProvider(func() ([]string, error) {
+		return tasksSvc.GetTaskSessionIDs(0)
+	}))
 
 	eventsMgr := events.NewManager()
 	eventsSvc := events.NewService(eventsMgr)

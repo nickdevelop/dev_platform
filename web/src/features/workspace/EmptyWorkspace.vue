@@ -1,22 +1,24 @@
 <script setup lang="ts">
 // EmptyWorkspace (Type 05 · 独立聚焦页): the workbench with nothing open yet.
-//
-// The second and last screen allowed to centre a card outside the shell (§2.6),
-// so it takes the same `.focused-stage` / `.focused-card--wide` skeleton as the
-// login gate: L2 head with the workbench tag and a `success` readiness chip,
-// L1 body with the 20px title and the primary/secondary navigation pair. Flat,
-// 3px radius, 1px rules, zero resting shadow.
 import { useRouter } from 'vue-router'
 import { Monitor, ArrowRight } from '@element-plus/icons-vue'
+import { isDesktopApp } from '../../shared/desktop'
+import { useProjectTerminalStore } from '../../stores/projectTerminal'
 
 const router = useRouter()
+const projectTerminal = useProjectTerminalStore()
 
 function goToNewSession() {
   void router.push({ name: 'session-new-global' })
 }
 
-function goToTerminal() {
-  void router.push({ name: 'terminal' })
+function openStandaloneTerminal() {
+  if (isDesktopApp || Boolean(window.desktopAPI?.openTerminalTab)) {
+    projectTerminal.openLocalTab()
+    return
+  }
+  const resolved = router.resolve({ name: 'standalone-terminal' })
+  window.open(resolved.href, '_blank', 'noopener')
 }
 </script>
 
@@ -43,7 +45,7 @@ function goToTerminal() {
             新建 Agent 会话
             <kbd class="key-hint">Ctrl+N</kbd>
           </el-button>
-          <el-button :icon="Monitor" class="action-btn" @click="goToTerminal">
+          <el-button :icon="Monitor" class="action-btn" data-test="empty-open-terminal" @click="openStandaloneTerminal">
             打开系统终端
             <kbd class="key-hint">PTY</kbd>
           </el-button>
@@ -62,7 +64,6 @@ function goToTerminal() {
 </template>
 
 <style scoped>
-/* The L2 head carries the workbench identity, not a decorative banner. */
 .stage-glyph {
   display: inline-flex;
   align-items: center;

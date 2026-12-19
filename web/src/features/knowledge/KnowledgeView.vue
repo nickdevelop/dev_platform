@@ -9,6 +9,7 @@ import KnowledgeDocPane from './KnowledgeDocPane.vue'
 import KnowledgeMoveDialog from './KnowledgeMoveDialog.vue'
 import KnowledgeNodeDialog, { type NodeDialogContext } from './KnowledgeNodeDialog.vue'
 import KnowledgeOrganizerDrawer from './KnowledgeOrganizerDrawer.vue'
+import KnowledgeSidebar from './KnowledgeSidebar.vue'
 import KnowledgeTreePane from './KnowledgeTreePane.vue'
 
 const route = useRoute()
@@ -41,19 +42,27 @@ async function syncFromRoute() {
 }
 
 onMounted(() => {
-  void syncFromRoute()
+  void syncFromRoute().catch(() => {
+    // Errors are reflected in store state.
+  })
 })
 
 watch(
   () => route.params.kbSlug,
   () => {
-    void syncFromRoute()
+    void syncFromRoute().catch(() => {
+      // Errors are reflected in store state.
+    })
   },
 )
 </script>
 
 <template>
   <div class="knowledge-workbench" data-test="knowledge-workbench">
+    <aside class="kb-master-col" aria-label="知识库列表栏">
+      <KnowledgeSidebar />
+    </aside>
+
     <main class="kb-main-column">
       <!-- Unified Full-Width White Page Header (Iron Law 2) -->
       <header class="page-header">
@@ -135,6 +144,19 @@ watch(
   height: 100%;
   display: flex;
   flex-direction: row;
+  overflow: hidden;
+}
+
+.kb-master-col {
+  width: 270px;
+  flex: 0 0 270px;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 10px;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
   overflow: hidden;
 }
 

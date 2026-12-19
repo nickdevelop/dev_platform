@@ -3,6 +3,15 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { isDesktopApp, type ShortcutConfig } from '../../shared/desktop'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const isDesktop = computed(() => isDesktopApp || Boolean(window.desktopAPI?.getShortcuts))
 const loading = ref(false)
 const saving = ref(false)
@@ -145,7 +154,7 @@ onMounted(() => {
 
 <template>
   <div class="settings-page" data-test="shortcut-settings-page">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-text">
         <h1 class="page-title">全局快捷键</h1>
         <p class="page-subtitle">配置桌面端全局呼出快捷助手与独立终端窗口的组合键</p>

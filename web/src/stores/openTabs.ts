@@ -1,14 +1,7 @@
-// Open workbench tabs: what this browser has open right now. Seven kinds share
-// the strip — a session (a session with its cached transcript and live SSE
-// subscription), a project's settings page, the new-session form (labelled
-// "new" until the session is created), a task's detail page, the platform
-// settings center, a pure chat conversation, and the new-chat form.
-// Switching a tab is navigation; the tab strip renders every
-// kind from one `tabKey`, so nothing downstream has to know which is which.
-// Tabs persist in localStorage so a refresh restores the working set. A tab can
-// be pinned: pinned tabs sort to the front, carry no close control, and survive
-// "close others"/"close all", so the pages a user anchored never disappear by
-// accident.
+// Headless background SSE subscription pool for open sessions.
+// The top SessionTabs visual strip was removed in the v4 shell, while this
+// store remains active to manage SSE keepalive lifecycle across up to MAX_TABS
+// sessions and protect running / pending-interaction sessions from trimming.
 import { defineStore } from 'pinia'
 
 export type OpenTab =

@@ -5,9 +5,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import MessageView from '../features/chat/rendering/MessageView.vue'
 import QuestionQueue from '../features/chat/interactions/QuestionQueue.vue'
-import SessionTabs from '../features/workspace/SessionTabs.vue'
 import WorkbenchTabStrip from '../shared/components/WorkbenchTabStrip.vue'
+import SessionHeader from '../features/chat/pane/SessionHeader.vue'
 import { tabKey, useOpenTabsStore } from '../stores/openTabs'
+import { useWorkspaceDockStore } from '../stores/workspaceDock'
 import type { Capabilities } from '../api/sessions'
 import type { ChatEntry } from '../stores/sessions'
 
@@ -156,98 +157,6 @@ describe('session tabs and open-tabs store', () => {
     expect(store.tabs.map(tabKey)).toEqual(['s2'])
   })
 
-  it('renders tabs with active state and emits select/close', async () => {
-    const wrapper = mount(SessionTabs, {
-      props: {
-        tabs: [
-          { kind: 'session', projectId: 1, sessionId: 's1', title: 'One' },
-          { kind: 'session', projectId: 1, sessionId: 's2', title: 'Two' },
-        ],
-        activeKey: 's2',
-      },
-    })
-    const tabs = wrapper.findAll('[data-test="open-tab"]')
-    expect(tabs).toHaveLength(2)
-    expect(tabs[1].classes()).toContain('active')
-    await tabs[0].find('.tab-select').trigger('click')
-    expect(wrapper.emitted('select')?.[0]?.[0]).toMatchObject({ sessionId: 's1' })
-    await tabs[0].find('[data-test="close-tab"]').trigger('click')
-    expect(wrapper.emitted('close')?.[0]?.[0]).toMatchObject({ sessionId: 's1' })
-  })
-
-  it('marks a running session tab with an animated icon before its label', () => {
-    const wrapper = mount(SessionTabs, {
-      props: {
-        tabs: [
-          { kind: 'session', projectId: 1, sessionId: 's1', title: 'One' },
-          { kind: 'session', projectId: 1, sessionId: 's2', title: 'Two' },
-        ],
-        activeKey: 's1',
-        runningSessionIds: ['s1'],
-      },
-    })
-    const tabs = wrapper.findAll('[data-test="open-tab"]')
-    expect(tabs[0].find('[data-test="running-indicator"]').exists()).toBe(true)
-    expect(tabs[0].find('.tab-dot').exists()).toBe(false)
-    // The running marker carries the state as its accessible name rather than
-    // as visible text.
-    expect(tabs[0].text()).toContain('One')
-    expect(tabs[0].text()).not.toContain('运行中')
-    expect(tabs[1].find('[data-test="running-indicator"]').exists()).toBe(false)
-    expect(tabs[1].find('.tab-dot').exists()).toBe(true)
-  })
-
-  it('closes a tab on a middle click and offers the context menu', async () => {
-    const wrapper = mount(SessionTabs, {
-      props: {
-        tabs: [
-          { kind: 'session', projectId: 1, sessionId: 's1', title: 'One' },
-          { kind: 'session', projectId: 1, sessionId: 's2', title: 'Two' },
-        ],
-        activeKey: 's1',
-      },
-    })
-    const first = wrapper.findAll('[data-test="open-tab"]')[0]
-    await first.trigger('auxclick', { button: 1 })
-    expect(wrapper.emitted('close')?.[0]?.[0]).toMatchObject({ sessionId: 's1' })
-
-    // The menu opens on the tab and closes after a choice.
-    await first.trigger('contextmenu', { clientX: 10, clientY: 20 })
-    expect(wrapper.find('[data-test="tab-menu"]').exists()).toBe(true)
-    await wrapper.find('[data-test="menu-close-others"]').trigger('click')
-    expect(wrapper.emitted('closeOthers')?.[0]?.[0]).toMatchObject({ sessionId: 's1' })
-    expect(wrapper.find('[data-test="tab-menu"]').exists()).toBe(false)
-
-    await first.trigger('contextmenu', { clientX: 10, clientY: 20 })
-    await wrapper.find('[data-test="menu-close-all"]').trigger('click')
-    expect(wrapper.emitted('closeAll')).toHaveLength(1)
-  })
-
-  it('marks a pinned tab, hides its close control and refuses a middle click', async () => {
-    const wrapper = mount(SessionTabs, {
-      props: {
-        tabs: [
-          { kind: 'session', projectId: 1, sessionId: 's1', title: 'One', pinned: true },
-          { kind: 'session', projectId: 1, sessionId: 's2', title: 'Two' },
-        ],
-        activeKey: 's1',
-      },
-    })
-    const tabs = wrapper.findAll('[data-test="open-tab"]')
-    expect(tabs[0].attributes('data-pinned')).toBe('true')
-    expect(tabs[0].find('[data-test="close-tab"]').exists()).toBe(false)
-
-    await tabs[0].trigger('auxclick', { button: 1 })
-    expect(wrapper.emitted('close')).toBeUndefined()
-
-    // The menu offers to unpin the tab and disables a plain close.
-    await tabs[0].trigger('contextmenu', { clientX: 10, clientY: 20 })
-    expect(wrapper.find('[data-test="menu-toggle-pin"]').text()).toContain('取消固定')
-    expect(wrapper.find('[data-test="menu-close"]').attributes('disabled')).toBeDefined()
-    await wrapper.find('[data-test="menu-toggle-pin"]').trigger('click')
-    expect(wrapper.emitted('togglePin')?.[0]?.[0]).toMatchObject({ sessionId: 's1' })
-  })
-
   it('converts vertical mouse wheel into horizontal scroll and shows floating scrollbar only on overflow', async () => {
     const wrapper = mount(WorkbenchTabStrip, {
       slots: {
@@ -273,7 +182,42 @@ describe('session tabs and open-tabs store', () => {
     const wheelEvent = new WheelEvent('wheel', { deltaY: 80, cancelable: true })
     scroller.dispatchEvent(wheelEvent)
     await flushPromises()
+    await flushPromises()
     expect(scroller.scrollLeft).toBe(80)
     expect(wheelEvent.defaultPrevented).toBe(true)
+  })
+
+  it('SessionHeader places icon-only workspace toggle at the far right after delete button', async () => {
+    setActivePinia(createPinia())
+    const dockStore = useWorkspaceDockStore()
+    dockStore.setPreviewCollapsed(false)
+
+    const wrapper = mount(SessionHeader, {
+      props: {
+        session: {
+          id: 's1',
+          projectId: 1,
+          title: 'Test Session',
+          backend: 'builtin',
+          status: 'idle',
+          createdAt: '',
+          updatedAt: '',
+        } as never,
+      },
+    })
+
+    const actions = wrapper.find('.header-actions')
+    const children = Array.from(actions.element.children)
+    expect(children).toHaveLength(2)
+    expect(children[0].getAttribute('data-test')).toBe('delete-session')
+    expect(children[1].getAttribute('data-test')).toBe('toggle-workspace-dock-btn')
+
+    const toggleBtn = wrapper.find('[data-test="toggle-workspace-dock-btn"]')
+    expect(toggleBtn.text().trim()).toBe('')
+    expect(toggleBtn.find('svg').exists()).toBe(true)
+    expect(toggleBtn.classes()).toContain('active')
+
+    await toggleBtn.trigger('click')
+    expect(dockStore.previewCollapsed).toBe(true)
   })
 })

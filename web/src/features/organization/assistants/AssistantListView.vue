@@ -19,6 +19,15 @@ import ListToolbar from '../../../shared/components/ListToolbar.vue'
 import ListEmptyState from '../../../shared/components/ListEmptyState.vue'
 import AssistantEditDialog from './AssistantEditDialog.vue'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const route = useRoute()
 const router = useRouter()
 const chatsStore = useChatsStore()
@@ -239,7 +248,7 @@ const emptyHint = computed(() =>
 
 <template>
   <div class="assistant-list" data-test="assistant-list">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">AI 助手</h1>

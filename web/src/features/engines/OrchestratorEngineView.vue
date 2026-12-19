@@ -4,12 +4,27 @@
 // The v3 skeleton (docs/architecture/frontend-ui-system.md §2.3): the same
 // full-bleed `.page-header` as every list page, an L0 `.page-scroll-body`
 // carrying L1 `.surface-card`s, and L2 insets for the orchestration roster.
-import { ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useEnginesStore } from '../../stores/engines'
 import EngineStepControl, { type StepPreset } from './EngineStepControl.vue'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const enginesStore = useEnginesStore()
+
+onMounted(() => {
+  if (!enginesStore.settings) {
+    void enginesStore.loadSettings()
+  }
+})
 
 const localConfig = ref(enginesStore.settings?.orchestrator ? { ...enginesStore.settings.orchestrator } : null)
 
@@ -71,7 +86,7 @@ async function save() {
 
 <template>
   <section class="engine-panel" aria-label="协同引擎">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">协同引擎</h1>
@@ -93,6 +108,16 @@ async function save() {
       <section class="surface-card" aria-labelledby="orchestrator-budget-title">
         <header class="surface-card-head">
           <h2 id="orchestrator-budget-title" class="surface-card-title">流程调度与步数预算</h2>
+          <el-button
+            v-if="props.hideHeader"
+            type="primary"
+            size="small"
+            :loading="enginesStore.saving"
+            data-test="save-orchestrator-engine"
+            @click="save"
+          >
+            保存配置
+          </el-button>
         </header>
         <div class="form-measure">
           <EngineStepControl

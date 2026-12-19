@@ -20,7 +20,11 @@ import { describe, expect, it } from 'vitest'
 
 const srcDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-const CANVAS_TABLE_BUDGET = 947
+// The budget is the table's measured client width inside SettingsModal (v4):
+// 1040px modal minus 224px left nav and 1px divider leaves 815px; content padding
+// (24px per side) + .surface-card padding (18px per side) + scrollbar gutter (~15px)
+// leaves 716px.
+const CANVAS_TABLE_BUDGET = 716
 
 const TABLES: Array<{ file: string; label: string }> = [
   { file: 'features/settings/ProxySettings.vue', label: '服务代理' },

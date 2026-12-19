@@ -803,3 +803,29 @@ html .el-alert .el-alert__description {
   margin: 4px 0 0;
   color: var(--el-text-color-regular);
 }
+
+/* ----------------------------------------------------- settings modal v4 --- */
+/* Centered large settings modal shell (v4): left expandable menu + right
+   self-scrolling content pane inside a fixed-cap el-dialog without blur. */
+html .el-dialog.settings-modal-dialog {
+  width: min(1040px, 92vw);
+  height: min(86vh, 760px);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+html .el-dialog.settings-modal-dialog .el-dialog__header {
+  display: none;
+}
+
+html .el-dialog.settings-modal-dialog .el-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}

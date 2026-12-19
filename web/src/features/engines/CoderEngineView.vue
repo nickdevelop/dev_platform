@@ -19,7 +19,22 @@ import { useEnginesStore } from '../../stores/engines'
 import CoderPluginDialog from './CoderPluginDialog.vue'
 import EngineStepControl, { type StepPreset } from './EngineStepControl.vue'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const enginesStore = useEnginesStore()
+
+onMounted(() => {
+  if (!enginesStore.settings) {
+    void enginesStore.loadSettings()
+  }
+})
 
 const localConfig = ref(
   enginesStore.settings?.coder
@@ -214,7 +229,7 @@ async function handleDeletePlugin(plugin: CoderPlugin) {
 
 <template>
   <section class="engine-panel" aria-label="会话引擎">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">会话引擎</h1>
@@ -236,6 +251,16 @@ async function handleDeletePlugin(plugin: CoderPlugin) {
       <section class="surface-card" aria-labelledby="coder-budget-title">
         <header class="surface-card-head">
           <h2 id="coder-budget-title" class="surface-card-title">执行控制与步数预算</h2>
+          <el-button
+            v-if="props.hideHeader"
+            type="primary"
+            size="small"
+            :loading="enginesStore.saving"
+            data-test="save-coder-engine"
+            @click="save"
+          >
+            保存配置
+          </el-button>
         </header>
         <div class="form-measure space-y-6">
           <EngineStepControl

@@ -25,6 +25,15 @@ import {
   type ServiceProxy,
 } from '../../api/proxies'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const proxies = ref<ServiceProxy[]>([])
 const loading = ref(false)
 // The row whose enable switch is in flight: only that switch goes quiet, so a
@@ -126,7 +135,7 @@ onMounted(() => {
 
 <template>
   <section class="proxy-settings" aria-label="服务代理设置">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">服务代理</h1>
@@ -156,7 +165,7 @@ onMounted(() => {
         </header>
 
         <el-table :data="proxies" row-key="id" data-test="proxy-table">
-          <el-table-column label="代理名称" min-width="130" show-overflow-tooltip>
+          <el-table-column label="代理名称" min-width="104" show-overflow-tooltip>
             <template #default="{ row }">
               <div class="flex items-center gap-2 min-w-0">
                 <span class="font-medium">{{ row.name }}</span>
@@ -165,7 +174,7 @@ onMounted(() => {
             </template>
           </el-table-column>
 
-          <el-table-column label="类型" width="84">
+          <el-table-column label="类型" width="74">
             <template #default="{ row }">
               <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" disable-transitions>
                 {{ row.type === 'directory' ? '静态目录' : '端口反代' }}
@@ -173,11 +182,7 @@ onMounted(() => {
             </template>
           </el-table-column>
 
-          <!-- 列宽预算：设置中心画布扣除侧栏与内边距后只有 ~985px，八列加起来
-               必须装得下，否则 el-table 开横向滚动 + fixed="right" 会把中间的列
-               盖到固定列后面（芯片被切一半、「启用 / 更新时间」直接看不见）。
-               所以路径只留芯片，复制与打开改成图标链接（title / aria-label 说清范围）。 -->
-          <el-table-column label="访问路径" min-width="150">
+          <el-table-column label="访问路径" min-width="120">
             <template #default="{ row }">
               <div class="flex items-center gap-1 min-w-0">
                 <code class="path-code truncate" :title="getFullUrl(row.alias)">
@@ -208,13 +213,13 @@ onMounted(() => {
             </template>
           </el-table-column>
 
-          <el-table-column label="映射目标" min-width="130" show-overflow-tooltip>
+          <el-table-column label="映射目标" min-width="100" show-overflow-tooltip>
             <template #default="{ row }">
               <code class="path-code">{{ row.type === 'directory' ? row.target : `127.0.0.1:${row.target}` }}</code>
             </template>
           </el-table-column>
 
-          <el-table-column label="端口状态" width="76">
+          <el-table-column label="端口状态" width="72">
             <template #default="{ row }">
               <el-tag
                 v-if="row.type === 'port'"
@@ -227,7 +232,7 @@ onMounted(() => {
             </template>
           </el-table-column>
 
-          <el-table-column label="启用" width="64" align="center">
+          <el-table-column label="启用" width="56" align="center">
             <template #default="{ row }">
               <el-switch
                 :model-value="row.enabled"
@@ -240,13 +245,13 @@ onMounted(() => {
             </template>
           </el-table-column>
 
-          <el-table-column label="更新时间" width="120" show-overflow-tooltip>
+          <el-table-column label="更新时间" width="96" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="font-mono">{{ formatListTime(row.updatedAt) }}</span>
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" width="100" align="right" fixed="right">
+          <el-table-column label="操作" width="88" align="right" fixed="right">
             <template #default="{ row }">
               <div class="inline-flex items-center gap-1">
                 <el-button

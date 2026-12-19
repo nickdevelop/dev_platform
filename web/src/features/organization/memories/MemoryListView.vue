@@ -12,6 +12,15 @@ import MemoryEditDialog from './MemoryEditDialog.vue'
 import MemoryPolicyDialog from './MemoryPolicyDialog.vue'
 import type { MemoryItem, MemoryScope } from '../../../api/memories'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const route = useRoute()
 const router = useRouter()
 const memoriesStore = useMemoriesStore()
@@ -202,7 +211,7 @@ const defaultCreateScope = computed<MemoryScope>(() =>
     data-test="org-memories-view"
     aria-label="记忆库"
   >
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">记忆库</h1>

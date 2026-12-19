@@ -28,15 +28,8 @@ export interface WorkspaceScope {
 export const FILE_TREE_TAB_KEY = '__filetree__'
 const ACTIVITY_STORAGE_KEY = 'dev-platform-activity-pane-v1'
 const PREVIEW_WIDTH_STORAGE_KEY = 'dev-platform-preview-width-v1'
-const FILE_TREE_WIDTH_STORAGE_KEY = 'dev-platform-filetree-width-v1'
-const DOCK_LOCKED_KEY = 'dev-platform-workspace-dock-locked'
-const DOCK_LOCKED_SCOPE_KEY = 'dev-platform-workspace-dock-locked-scope'
-const DEFAULT_PREVIEW_WIDTH = 580
+const DEFAULT_PREVIEW_WIDTH = 540
 export const MIN_PREVIEW_WIDTH = 320
-export const MIN_SPLIT_PREVIEW_WIDTH = 240
-export const DEFAULT_FILE_TREE_WIDTH = 260
-export const MIN_FILE_TREE_WIDTH = 200
-export const MAX_FILE_TREE_WIDTH = 480
 
 export function getFileName(filePath: string): string {
   const parts = filePath.replace(/\\/g, '/').split('/')
@@ -82,45 +75,19 @@ function readStorageInt(key: string, defaultVal: number, minVal: number, maxVal?
 }
 
 export const useWorkspaceDockStore = defineStore('workspaceDock', {
-  state: () => {
-    let initialLocked = false
-    let initialLockedScope: WorkspaceScope | null = null
-    try {
-      initialLocked = localStorage.getItem(DOCK_LOCKED_KEY) === 'true'
-      const scopeRaw = localStorage.getItem(DOCK_LOCKED_SCOPE_KEY)
-      if (scopeRaw) {
-        initialLockedScope = JSON.parse(scopeRaw) as WorkspaceScope
-      }
-    } catch {
-      initialLocked = false
-      initialLockedScope = null
-    }
-
-    return {
-      activeScope: null as WorkspaceScope | null,
-      isLocked: initialLocked,
-      lockedScope: initialLockedScope,
-      openTabs: [] as WorkspaceFileTab[],
-      activeTabKey: FILE_TREE_TAB_KEY as string,
-      previewCollapsed: readStorageBoolean(ACTIVITY_STORAGE_KEY, false),
-      previewWidth: readStorageInt(PREVIEW_WIDTH_STORAGE_KEY, DEFAULT_PREVIEW_WIDTH, MIN_PREVIEW_WIDTH),
-      fileTreeVisible: false,
-      fileTreeWidth: readStorageInt(
-        FILE_TREE_WIDTH_STORAGE_KEY,
-        DEFAULT_FILE_TREE_WIDTH,
-        MIN_FILE_TREE_WIDTH,
-        MAX_FILE_TREE_WIDTH,
-      ),
-      quickSearchOpen: false,
-      scopeRevisions: {} as Record<string, number>,
-    }
-  },
+  state: () => ({
+    activeScope: null as WorkspaceScope | null,
+    openTabs: [] as WorkspaceFileTab[],
+    activeTabKey: FILE_TREE_TAB_KEY as string,
+    previewCollapsed: readStorageBoolean(ACTIVITY_STORAGE_KEY, false),
+    previewWidth: readStorageInt(PREVIEW_WIDTH_STORAGE_KEY, DEFAULT_PREVIEW_WIDTH, MIN_PREVIEW_WIDTH),
+    maximized: false,
+    quickSearchOpen: false,
+    scopeRevisions: {} as Record<string, number>,
+  }),
 
   getters: {
     effectiveScope(state): WorkspaceScope | null {
-      if (state.isLocked && state.lockedScope) {
-        return state.lockedScope
-      }
       return state.activeScope
     },
 
@@ -131,7 +98,7 @@ export const useWorkspaceDockStore = defineStore('workspaceDock', {
 
     isTabForeign(state) {
       return (tab: WorkspaceFileTab): boolean => {
-        const scope = state.isLocked && state.lockedScope ? state.lockedScope : state.activeScope
+        const scope = state.activeScope
         if (!scope) return false
         return tab.projectId !== scope.projectId || (tab.worktreeId ?? 0) !== scope.worktreeId
       }
@@ -160,33 +127,6 @@ export const useWorkspaceDockStore = defineStore('workspaceDock', {
 
     setSessionScope(projectId: number, worktreeId: number = 0, sessionId?: string) {
       this.activeScope = { projectId, worktreeId, sessionId }
-      if (!this.isLocked) {
-        this.lockedScope = null
-      }
-    },
-
-    toggleLock(explicitScope?: WorkspaceScope) {
-      this.isLocked = !this.isLocked
-      if (this.isLocked) {
-        const scopeToLock = explicitScope ?? this.effectiveScope ?? this.activeScope
-        this.lockedScope = scopeToLock ? { ...scopeToLock } : null
-        try {
-          localStorage.setItem(DOCK_LOCKED_KEY, 'true')
-          if (this.lockedScope) {
-            localStorage.setItem(DOCK_LOCKED_SCOPE_KEY, JSON.stringify(this.lockedScope))
-          }
-        } catch {
-          // ignore
-        }
-      } else {
-        this.lockedScope = null
-        try {
-          localStorage.setItem(DOCK_LOCKED_KEY, 'false')
-          localStorage.removeItem(DOCK_LOCKED_SCOPE_KEY)
-        } catch {
-          // ignore
-        }
-      }
     },
 
     openFile(options: {
@@ -199,8 +139,6 @@ export const useWorkspaceDockStore = defineStore('workspaceDock', {
       commitMessage?: string
       initialLine?: number
     }): WorkspaceFileTab {
-      // Keep the leading slash of a server-absolute path: it is what tells the
-      // backend to look outside the workspace (see shared/utils/workspacePath.ts).
       const cleanPath = normalizeWorkspacePath(options.path)
       const mode = options.mode || 'view'
       const key = buildFileTabKey(options.projectId, options.worktreeId, cleanPath, mode)
@@ -277,6 +215,9 @@ export const useWorkspaceDockStore = defineStore('workspaceDock', {
 
     setPreviewCollapsed(collapsed: boolean) {
       this.previewCollapsed = collapsed
+      if (collapsed) {
+        this.maximized = false
+      }
       try {
         localStorage.setItem(ACTIVITY_STORAGE_KEY, collapsed ? 'collapsed' : 'expanded')
       } catch {
@@ -294,29 +235,15 @@ export const useWorkspaceDockStore = defineStore('workspaceDock', {
       }
     },
 
-    setFileTreeVisible(visible: boolean) {
-      this.fileTreeVisible = visible
-      if (
-        visible &&
-        !this.previewCollapsed &&
-        this.previewWidth < MIN_SPLIT_PREVIEW_WIDTH + this.fileTreeWidth
-      ) {
-        this.setPreviewWidth(MIN_SPLIT_PREVIEW_WIDTH + this.fileTreeWidth)
+    setMaximized(maximized: boolean) {
+      this.maximized = maximized
+      if (maximized && this.previewCollapsed) {
+        this.setPreviewCollapsed(false)
       }
     },
 
-    toggleFileTree() {
-      this.setFileTreeVisible(!this.fileTreeVisible)
-    },
-
-    setFileTreeWidth(width: number) {
-      const clamped = Math.min(MAX_FILE_TREE_WIDTH, Math.max(MIN_FILE_TREE_WIDTH, Math.round(width)))
-      this.fileTreeWidth = clamped
-      try {
-        localStorage.setItem(FILE_TREE_WIDTH_STORAGE_KEY, String(clamped))
-      } catch {
-        // ignore
-      }
+    toggleMaximized() {
+      this.setMaximized(!this.maximized)
     },
 
     openQuickSearch() {

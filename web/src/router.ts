@@ -15,18 +15,8 @@ import EmptyWorkspace from './features/workspace/EmptyWorkspace.vue'
 import LoginView from './views/LoginView.vue'
 import NewSessionPanel from './features/chat/composer/NewSessionPanel.vue'
 import SessionChatPanel from './features/chat/SessionChatPanel.vue'
-import SettingsView from './features/settings/SettingsView.vue'
-import EnginesView from './features/engines/EnginesView.vue'
-import AssistantEngineView from './features/engines/AssistantEngineView.vue'
-import CoderEngineView from './features/engines/CoderEngineView.vue'
-import OrchestratorEngineView from './features/engines/OrchestratorEngineView.vue'
-import AgentSettingsView from './features/agents/AgentSettingsView.vue'
-import AgentsView from './features/agents/AgentsView.vue'
 import McpSettingsView from './features/mcp/McpSettingsView.vue'
 import McpView from './features/mcp/McpView.vue'
-import ModelsView from './features/models/ModelsView.vue'
-import ModelServiceView from './features/models/ModelServiceView.vue'
-import AppearanceSettings from './features/settings/AppearanceSettings.vue'
 import OrgPromptsView from './features/organization/prompts/OrgPromptsView.vue'
 import OrganizationView from './features/organization/OrganizationView.vue'
 import AssistantListView from './features/organization/assistants/AssistantListView.vue'
@@ -36,10 +26,6 @@ import ChannelListView from './features/organization/channels/ChannelListView.vu
 import MemoryListView from './features/organization/memories/MemoryListView.vue'
 import TasksView from './features/tasks/TasksView.vue'
 import KnowledgeView from './features/knowledge/KnowledgeView.vue'
-import ProxySettings from './features/settings/ProxySettings.vue'
-import ConnectionSettings from './features/settings/ConnectionSettings.vue'
-import TerminalSettingsView from './features/settings/TerminalSettingsView.vue'
-import ShortcutSettings from './features/settings/ShortcutSettings.vue'
 import StandaloneQuickAssistantView from './features/chat/quick/StandaloneQuickAssistantView.vue'
 import StandaloneTerminalView from './features/terminal/StandaloneTerminalView.vue'
 
@@ -133,17 +119,17 @@ export function createAppRouter() {
           },
           {
             path: 'models',
-            component: ModelsView,
+            component: EmptyWorkspace,
             meta: { models: true, fullHeight: true },
             children: [
-              { path: '', name: 'models', component: ModelServiceView },
-              { path: ':serviceId', name: 'models-service', component: ModelServiceView },
+              { path: '', name: 'models', component: EmptyWorkspace },
+              { path: ':serviceId', name: 'models-service', component: EmptyWorkspace },
             ],
           },
           {
             path: 'mcp',
             component: McpView,
-            meta: { mcp: true },
+            meta: { mcp: true, fullHeight: true },
             children: [
               { path: '', name: 'mcp', redirect: { name: 'mcp-gateway' } },
               { path: 'gateway', name: 'mcp-gateway', component: McpSettingsView, props: { section: 'gateway' } },
@@ -154,23 +140,23 @@ export function createAppRouter() {
           },
           {
             path: 'agents',
-            component: AgentsView,
+            component: EmptyWorkspace,
             meta: { agents: true },
             children: [
               { path: '', name: 'agents', redirect: { name: 'agents-section', params: { section: 'general' } } },
-              { path: ':section', name: 'agents-section', component: AgentSettingsView },
+              { path: ':section', name: 'agents-section', component: EmptyWorkspace },
             ],
           },
           {
             path: 'engines',
-            component: EnginesView,
+            component: EmptyWorkspace,
             meta: { engines: true },
             children: [
               { path: '', redirect: { name: 'engines-assistant' } },
-              { path: 'assistant', name: 'engines-assistant', component: AssistantEngineView },
+              { path: 'assistant', name: 'engines-assistant', component: EmptyWorkspace },
               { path: 'steward', redirect: { name: 'engines-assistant' } },
-              { path: 'coder', name: 'engines-coder', component: CoderEngineView },
-              { path: 'orchestrator', name: 'engines-orchestrator', component: OrchestratorEngineView },
+              { path: 'coder', name: 'engines-coder', component: EmptyWorkspace },
+              { path: 'orchestrator', name: 'engines-orchestrator', component: EmptyWorkspace },
               { path: 'bot', redirect: { name: 'org-channels' } },
               { path: 'agents', name: 'engines-agents', redirect: { name: 'agents' } },
               { path: 'mcp', name: 'engines-mcp', redirect: { name: 'mcp' } },
@@ -179,19 +165,19 @@ export function createAppRouter() {
           },
           {
             path: 'settings',
-            component: SettingsView,
+            component: EmptyWorkspace,
             meta: { settings: true },
             children: [
               { path: '', redirect: { name: 'settings-appearance' } },
-              { path: 'appearance', name: 'settings-appearance', component: AppearanceSettings },
+              { path: 'appearance', name: 'settings-appearance', component: EmptyWorkspace },
               { path: 'roles', redirect: { name: 'org-employees' } },
               { path: 'prompts', name: 'settings-prompts', redirect: { name: 'org-prompts' } },
               { path: 'models', name: 'settings-models', redirect: { name: 'models' } },
               { path: 'agents', redirect: { name: 'agents' } },
-              { path: 'proxies', name: 'settings-proxies', component: ProxySettings },
-              { path: 'connections', name: 'settings-connections', component: ConnectionSettings },
-              { path: 'terminal', name: 'settings-terminal', component: TerminalSettingsView },
-              { path: 'shortcuts', name: 'settings-shortcuts', component: ShortcutSettings },
+              { path: 'proxies', name: 'settings-proxies', component: EmptyWorkspace },
+              { path: 'connections', name: 'settings-connections', component: EmptyWorkspace },
+              { path: 'terminal', name: 'settings-terminal', component: EmptyWorkspace },
+              { path: 'shortcuts', name: 'settings-shortcuts', component: EmptyWorkspace },
             ],
           },
           {

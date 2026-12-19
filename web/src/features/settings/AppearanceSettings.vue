@@ -16,6 +16,15 @@ import { useModelsStore } from '../../stores/models'
 import { modelOptionsById } from '../../shared/utils/modelOptions'
 import { fontSizes, resolveFontSizeKey, themes } from '../../theme/presets'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const settings = useSettingsStore()
 const modelsStore = useModelsStore()
 const {
@@ -107,7 +116,7 @@ async function onPromptPolishModelChange(value: number | undefined) {
 
 <template>
   <section class="appearance-settings" aria-label="外观设置">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">外观</h1>

@@ -15,6 +15,20 @@ import ListEmptyState from '../../shared/components/ListEmptyState.vue'
 import ServiceFormDialog from './ServiceFormDialog.vue'
 import { formatTokens } from '../../shared/format'
 
+const props = withDefaults(
+  defineProps<{
+    serviceId?: number
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
+const emit = defineEmits<{
+  'service-selected': [serviceId: number]
+}>()
+
 const route = useRoute()
 const router = useRouter()
 const models = useModelsStore()
@@ -31,7 +45,11 @@ onMounted(() => {
 })
 
 const activeService = computed<ServiceDto | null>(() => {
-  const raw = route.params.serviceId
+  if (props.serviceId !== undefined && !Number.isNaN(props.serviceId)) {
+    const byProp = services.value.find((s) => s.id === props.serviceId)
+    if (byProp) return byProp
+  }
+  const raw = route?.params?.serviceId
   if (raw !== undefined) {
     const id = Number(raw)
     if (!Number.isNaN(id)) {
@@ -51,6 +69,10 @@ function openCreateService() {
   serviceVisible.value = true
 }
 
+defineExpose({
+  openCreateService,
+})
+
 function openEditService(service: ServiceDto) {
   editingService.value = service
   serviceVisible.value = true
@@ -58,8 +80,11 @@ function openEditService(service: ServiceDto) {
 
 function onServiceSaved(serviceId?: number) {
   serviceVisible.value = false
-  if (serviceId !== undefined && String(route.params.serviceId ?? '') !== String(serviceId)) {
-    void router.push({ name: 'models-service', params: { serviceId: String(serviceId) } })
+  if (serviceId !== undefined) {
+    emit('service-selected', serviceId)
+    if (!props.hideHeader && String(route?.params?.serviceId ?? '') !== String(serviceId)) {
+      void router.push({ name: 'models-service', params: { serviceId: String(serviceId) } })
+    }
   }
 }
 
@@ -77,10 +102,14 @@ async function removeService(service: ServiceDto) {
   const ok = await models.removeService(service.id)
   if (ok) {
     ElMessage.success(`已删除服务「${service.name}」`)
-    if (services.value.length > 0) {
-      void router.replace({ name: 'models-service', params: { serviceId: String(services.value[0].id) } })
-    } else {
-      void router.replace({ name: 'models' })
+    const nextId = services.value[0]?.id ?? 0
+    emit('service-selected', nextId)
+    if (!props.hideHeader) {
+      if (services.value.length > 0) {
+        void router.replace({ name: 'models-service', params: { serviceId: String(services.value[0].id) } })
+      } else {
+        void router.replace({ name: 'models' })
+      }
     }
   }
 }
@@ -466,7 +495,7 @@ const emptyHint = computed(() => {
     aria-label="模型管理"
   >
     <template v-if="!activeService">
-      <header class="page-header">
+      <header v-if="!props.hideHeader" class="page-header">
         <div class="page-header-left">
           <div class="page-title-row">
             <h1 class="page-title">模型</h1>
@@ -492,7 +521,7 @@ const emptyHint = computed(() => {
 
     <template v-else>
       <!-- 主从变体：状态徐章同行右置于 .page-title-row，父级服务动作（编辑 / 删除服务）入 .page-header-actions。 -->
-      <header class="page-header">
+      <header v-if="!props.hideHeader" class="page-header">
         <div class="page-header-left">
           <div class="page-title-row">
             <h1 class="page-title" data-test="model-service-title">{{ activeService.name }}</h1>
@@ -526,6 +555,40 @@ const emptyHint = computed(() => {
       </header>
 
       <div class="page-list-body" data-test="model-panel" :data-service="activeService.id">
+        <div v-if="props.hideHeader" class="surface-card embedded-service-bar">
+          <div class="embedded-service-info">
+            <div class="embedded-service-title-row">
+              <strong data-test="model-service-title">{{ activeService.name }}</strong>
+              <el-tag v-if="!activeService.enabled" type="info" disable-transitions>已停用</el-tag>
+            </div>
+            <div class="embedded-service-meta" data-test="model-service-subtitle">
+              <code class="path-code">{{ activeService.baseUrl }}</code>
+              <span class="ml-2 tabular-nums">
+                共 {{ allModels.length }} 个模型 · 已启用 {{ enabledCount }} 个
+              </span>
+            </div>
+          </div>
+          <div class="embedded-service-actions">
+            <el-button
+              size="small"
+              :icon="Edit"
+              :data-test="`btn-edit-service-${activeService.id}`"
+              @click="openEditService(activeService)"
+            >
+              编辑服务
+            </el-button>
+            <el-button
+              size="small"
+              type="danger"
+              plain
+              :icon="Delete"
+              :data-test="`btn-delete-service-${activeService.id}`"
+              @click="removeService(activeService)"
+            >
+              删除服务
+            </el-button>
+          </div>
+        </div>
         <section class="surface-card surface-card--flush">
             <div class="list-band-toolbar">
               <ListToolbar
@@ -1024,5 +1087,41 @@ const emptyHint = computed(() => {
 
 .test-line.is-failed {
   border-left-color: var(--color-danger);
+}
+
+.embedded-service-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.embedded-service-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.embedded-service-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-size-13);
+}
+
+.embedded-service-meta {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+}
+
+.embedded-service-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 </style>

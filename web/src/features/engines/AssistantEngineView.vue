@@ -8,12 +8,27 @@
 // full-bleed `.page-header` shares its 24px baseline and 14px padding with every
 // list page, the L0 `.page-scroll-body` canvas carries L1 `.surface-card`s, and
 // each card clamps its form to `.form-measure` (880px, left aligned).
-import { ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useEnginesStore } from '../../stores/engines'
 import EngineStepControl, { type StepPreset } from './EngineStepControl.vue'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const enginesStore = useEnginesStore()
+
+onMounted(() => {
+  if (!enginesStore.settings) {
+    void enginesStore.loadSettings()
+  }
+})
 
 const localConfig = ref(enginesStore.settings?.steward ? { ...enginesStore.settings.steward } : null)
 
@@ -52,7 +67,7 @@ async function save() {
 
 <template>
   <section class="engine-panel" aria-label="助手引擎">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">助手引擎</h1>
@@ -74,6 +89,16 @@ async function save() {
       <section class="surface-card" aria-labelledby="assistant-budget-title">
         <header class="surface-card-head">
           <h2 id="assistant-budget-title" class="surface-card-title">对话循环与步数预算</h2>
+          <el-button
+            v-if="props.hideHeader"
+            type="primary"
+            size="small"
+            :loading="enginesStore.saving"
+            data-test="save-assistant-engine"
+            @click="save"
+          >
+            保存配置
+          </el-button>
         </header>
         <div class="form-measure">
           <EngineStepControl

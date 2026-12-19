@@ -37,7 +37,7 @@ export const useModelsStore = defineStore('models', {
       this.loading = true
       try {
         const { services } = await listServices()
-        this.services = services
+        this.services = services ?? []
         this.error = ''
       } catch (error) {
         if (error instanceof UnauthorizedError) return

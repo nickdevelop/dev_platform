@@ -55,6 +55,18 @@ export interface AgentSessionList {
   total?: number
 }
 
+// Mirrors #/components/schemas/RecentSessionItem.
+export interface RecentSessionItem extends AgentSession {
+  projectName: string
+  pendingInteractions: number
+}
+
+// Mirrors #/components/schemas/RecentSessionList.
+export interface RecentSessionListResponse {
+  sessions: RecentSessionItem[]
+  total: number
+}
+
 export interface ListSessionsOptions {
   limit?: number
   offset?: number
@@ -270,6 +282,22 @@ export function listProjectSessions(
   const qs = params.toString()
   const query = qs ? `?${qs}` : ''
   return get<AgentSessionList>(`/projects/${projectId}/sessions${query}`)
+}
+
+// GET /api/sessions/recent
+export function listRecentSessions(options?: {
+  limit?: number
+  includeRunning?: boolean
+}): Promise<RecentSessionListResponse> {
+  const params = new URLSearchParams()
+  if (options?.limit !== undefined && options.limit > 0) {
+    params.set('limit', String(options.limit))
+  }
+  if (options?.includeRunning !== undefined) {
+    params.set('includeRunning', String(options.includeRunning))
+  }
+  const qs = params.toString()
+  return get<RecentSessionListResponse>(`/sessions/recent${qs ? `?${qs}` : ''}`)
 }
 
 // POST /api/projects/{id}/sessions

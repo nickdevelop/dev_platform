@@ -2086,6 +2086,44 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalError'
+  /sessions/recent:
+    get:
+      summary: List recent indexed sessions across all visible projects
+      description: >-
+        Returns recent sessions across all non-system projects, excluding task
+        and collaborative child sessions. Running sessions and sessions with
+        pending interactions are prioritized when includeRunning is true.
+      operationId: listRecentSessions
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of sessions to return (default 20, max 100).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: includeRunning
+          in: query
+          required: false
+          description: Prioritize running turns and sessions with pending interactions.
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Recent cross-project sessions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecentSessionList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /projects/{id}/sessions:
     get:
       summary: List a project's indexed sessions
@@ -8028,6 +8066,31 @@ components:
         total:
           type: integer
           description: Total number of sessions in the project.
+      additionalProperties: false
+    RecentSessionItem:
+      allOf:
+        - $ref: '#/components/schemas/AgentSession'
+        - type: object
+          required:
+            - projectName
+            - pendingInteractions
+          properties:
+            projectName:
+              type: string
+            pendingInteractions:
+              type: integer
+    RecentSessionList:
+      type: object
+      required:
+        - sessions
+        - total
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecentSessionItem'
+        total:
+          type: integer
       additionalProperties: false
     AgentSessionHistory:
       type: object

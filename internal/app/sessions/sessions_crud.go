@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -73,6 +74,142 @@ func (s *Service) reconcileList(projectID uint, rows []database.AgentSession) []
 		out = append(out, s.sessionFromModel(row))
 	}
 	return out
+}
+
+// ListRecent returns recent sessions across all non-system projects,
+// excluding task/collaborative child sessions, and optionally prioritizing
+// running turns and pending interactions.
+func (s *Service) ListRecent(ctx context.Context, limit int, includeRunning bool) ([]RecentSessionItem, int, error) {
+	if s.recentStore == nil {
+		return []RecentSessionItem{}, 0, nil
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+
+	var excludeIDs []string
+	excludeSet := make(map[string]struct{})
+	if s.taskSessionIDsFn != nil {
+		if ids, err := s.taskSessionIDsFn(); err == nil && len(ids) > 0 {
+			excludeIDs = ids
+			for _, id := range ids {
+				excludeSet[id] = struct{}{}
+			}
+		}
+	}
+
+	fetchLimit := limit * 4
+	if fetchLimit < 100 {
+		fetchLimit = 100
+	}
+	rows, err := s.recentStore.ListRecent(fetchLimit, excludeIDs)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(rows) == 0 {
+		return []RecentSessionItem{}, 0, nil
+	}
+
+	// Index instances once per project to avoid N+1 lookups.
+	projectInstances := make(map[uint]map[string]instances.Instance)
+	for _, row := range rows {
+		if _, exists := projectInstances[row.ProjectID]; exists {
+			continue
+		}
+		idx, idxErr := s.instanceIndex(row.ProjectID)
+		if idxErr == nil {
+			for _, inst := range idx {
+				if instanceRunnable(inst) {
+					s.turnTracker.Ensure(inst.ID)
+					s.projection.Ensure(inst.ID)
+				}
+			}
+			projectInstances[row.ProjectID] = idx
+		} else {
+			projectInstances[row.ProjectID] = nil
+		}
+	}
+
+	items := make([]RecentSessionItem, 0, len(rows))
+	for _, r := range rows {
+		if _, excluded := excludeSet[r.ID]; excluded {
+			continue
+		}
+		row := r.AgentSession
+		idx := projectInstances[row.ProjectID]
+		if idx != nil {
+			row = s.reconcileIndexed(row, idx)
+		} else {
+			row = s.reconcile(row)
+		}
+		sess := s.sessionFromModel(row)
+		pendingCount := 0
+		if sess.Kind != SessionKindCollab && sess.Status == SessionActive && idx != nil {
+			if inst, ok := idx[row.InstanceID]; ok && instanceRunnable(inst) {
+				pendingCount = s.countPendingInteractions(ctx, agents.SessionRef{
+					InstanceID: row.InstanceID,
+					Backend:    agents.BackendID(row.Backend),
+					SessionID:  row.NativeSessionID,
+					Title:      row.Title,
+				})
+			}
+		}
+		items = append(items, RecentSessionItem{
+			Session:             sess,
+			ProjectName:         r.ProjectName,
+			PendingInteractions: pendingCount,
+		})
+	}
+
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if includeRunning {
+			aPin := a.PendingInteractions > 0 || a.Turn == TurnRunning
+			bPin := b.PendingInteractions > 0 || b.Turn == TurnRunning
+			if aPin != bPin {
+				return aPin
+			}
+			if aPin && (a.PendingInteractions > 0) != (b.PendingInteractions > 0) {
+				return a.PendingInteractions > 0
+			}
+		}
+		if !a.UpdatedAt.Equal(b.UpdatedAt) {
+			return a.UpdatedAt.After(b.UpdatedAt)
+		}
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.After(b.CreatedAt)
+		}
+		return a.ID > b.ID
+	})
+
+	total := len(items)
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	return items, total, nil
+}
+
+func (s *Service) countPendingInteractions(ctx context.Context, ref agents.SessionRef) int {
+	if !s.capabilities(ref.Backend).ToolConfirmation {
+		return 0
+	}
+	replier, err := s.replierFor(ref.Backend, "tool confirmation")
+	if err != nil {
+		return 0
+	}
+	subCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	count := 0
+	if perms, err := replier.ListPermissions(subCtx, ref); err == nil {
+		count += len(perms)
+	}
+	if forms, err := replier.ListForms(subCtx, ref); err == nil {
+		count += len(forms)
+	}
+	return count
 }
 
 // ListByTurn returns the sessions of a project that match the requested turn state.

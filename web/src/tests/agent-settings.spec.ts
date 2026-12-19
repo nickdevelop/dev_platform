@@ -14,7 +14,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AgentSettings from '../features/agents/AgentSettingsView.vue'
-import AgentsSidebar from '../features/agents/AgentsSidebar.vue'
+import SettingsModal from '../features/settings/SettingsModal.vue'
 import { useAuthStore } from '../stores/auth'
 import { installTestCSRF } from './csrf-fixture'
 import { useAgentsStore } from '../stores/agents'
@@ -158,18 +158,21 @@ describe('AgentSettings', () => {
     })
     await router.push('/agents/pi')
     await router.isReady()
-    const wrapper = mount(AgentsSidebar, { global: { plugins: [pinia, router] } })
+    const wrapper = mount(SettingsModal, {
+      props: { visible: true, activeTab: 'agents', activeSubKey: 'pi' },
+      global: { plugins: [pinia, router], stubs: { AgentSettingsView: true } },
+    })
     await flushPromises()
 
-    const enabledDot = wrapper.find('[data-test="agents-link-pi"] span[title="已启用"]')
-    expect(enabledDot.exists()).toBe(true)
-    expect(enabledDot.classes()).toContain('is-enabled')
+    const piDot = wrapper.find('[data-test="settings-sub-agent-pi"] .status-dot-sm')
+    expect(piDot.exists()).toBe(true)
+    expect(piDot.classes()).not.toContain('status-dot-sm--muted')
 
-    const disabledDot = wrapper.find('[data-test="agents-link-opencode-v2"] span[title="未启用"]')
-    expect(disabledDot.exists()).toBe(true)
-    expect(disabledDot.classes()).toContain('is-disabled')
+    const opencodeDot = wrapper.find('[data-test="settings-sub-agent-opencode-v2"] .status-dot-sm')
+    expect(opencodeDot.exists()).toBe(true)
+    expect(opencodeDot.classes()).toContain('status-dot-sm--muted')
 
-    expect(wrapper.find('[data-test="agents-link-pi"]').text()).not.toContain('检测到')
+    expect(wrapper.find('[data-test="settings-sub-agent-pi"]').text()).not.toContain('检测到')
   })
 
   it('runs a detection and reports the version once through ElMessage', async () => {

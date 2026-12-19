@@ -573,6 +573,9 @@ func runServer(args []string) error {
 
 	taskRepo := tasks.NewRepository(db)
 	taskService := tasks.NewService(taskRepo, sessionService)
+	sessionService.SetTaskSessionIDsProvider(func() ([]string, error) {
+		return taskService.GetTaskSessionIDs(0)
+	})
 	flowEngine := flow.NewEngine(taskRepo, sessionService, modelConfig, chat.NewOpenAICompleter(), flow.NewEventBus())
 	flowEngine.SetMaxStepsResolver(func() int {
 		if engines, err := settingsService.Engines(); err == nil && engines.Orchestrator.MaxSteps != 0 {

@@ -23,6 +23,7 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 	r.GET("/agent-backends/diagnostics", s.handleDiagnostics)
 	r.GET("/agent-backends/:backend/icon", s.handleBackendIcon)
 
+	r.GET("/sessions/recent", s.handleListRecent)
 	r.GET("/projects/:id/sessions", s.handleList)
 	r.POST("/projects/:id/sessions", s.handleCreate)
 	r.POST("/projects/:id/sessions/prewarm", s.handlePrewarmSession)
@@ -93,6 +94,12 @@ func respondServiceError(c *gin.Context, err error) {
 type sessionListResponse struct {
 	Sessions []Session `json:"sessions"`
 	Total    int       `json:"total"`
+}
+
+// recentSessionListResponse is the JSON body of GET /api/sessions/recent.
+type recentSessionListResponse struct {
+	Sessions []RecentSessionItem `json:"sessions"`
+	Total    int                 `json:"total"`
 }
 
 // backendListResponse is the JSON body of GET /api/agent-backends.
@@ -201,6 +208,34 @@ func (s *Service) handleDiagnostics(c *gin.Context) {
 		report = []agents.BackendDiagnostics{}
 	}
 	c.JSON(http.StatusOK, backendDiagnosticsResponse{Diagnostics: report})
+}
+
+// handleListRecent returns recent sessions across all visible projects.
+func (s *Service) handleListRecent(c *gin.Context) {
+	limit := 20
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			respondError(c, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		limit = parsed
+	}
+	includeRunning := true
+	if raw := strings.TrimSpace(c.Query("includeRunning")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			respondError(c, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		includeRunning = parsed
+	}
+	items, total, err := s.ListRecent(c.Request.Context(), limit, includeRunning)
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, recentSessionListResponse{Sessions: items, Total: total})
 }
 
 // handleList returns the project's indexed sessions. It optionally supports

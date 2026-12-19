@@ -1,8 +1,10 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { useWorkspaceDockStore, buildFileTabKey, FILE_TREE_TAB_KEY } from '../stores/workspaceDock'
+import { mount } from '@vue/test-utils'
+import { useWorkspaceDockStore, FILE_TREE_TAB_KEY } from '../stores/workspaceDock'
+import WorkspaceDockPanel from '../features/workspace/WorkspaceDockPanel.vue'
 
-describe('WorkspaceDockStore', () => {
+describe('WorkspaceDockStore & WorkspaceDockPanel (v4)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
@@ -12,7 +14,7 @@ describe('WorkspaceDockStore', () => {
     const store = useWorkspaceDockStore()
     expect(store.openTabs).toEqual([])
     expect(store.activeTabKey).toBe(FILE_TREE_TAB_KEY)
-    expect(store.isLocked).toBe(false)
+    expect(store.maximized).toBe(false)
     expect(store.effectiveScope).toBeNull()
   })
 
@@ -39,33 +41,12 @@ describe('WorkspaceDockStore', () => {
     const tabA = store.openFile({ projectId: 1, worktreeId: 0, path: 'src/a.ts' })
     expect(store.isTabForeign(tabA)).toBe(false)
 
-    // Switch to another project or worktree
     store.setSessionScope(2, 0)
     expect(store.isTabForeign(tabA)).toBe(true)
 
     const tabB = store.openFile({ projectId: 2, worktreeId: 0, path: 'src/b.ts' })
     expect(store.isTabForeign(tabB)).toBe(false)
     expect(store.openTabs.length).toBe(2)
-  })
-
-  it('supports locking the workspace scope', () => {
-    const store = useWorkspaceDockStore()
-    store.setSessionScope(1, 0, 'sess-1')
-    expect(store.effectiveScope).toEqual({ projectId: 1, worktreeId: 0, sessionId: 'sess-1' })
-
-    store.toggleLock()
-    expect(store.isLocked).toBe(true)
-    expect(store.lockedScope).toEqual({ projectId: 1, worktreeId: 0, sessionId: 'sess-1' })
-
-    // When session switches to project 2, effective scope remains locked to project 1
-    store.setSessionScope(2, 0, 'sess-2')
-    expect(store.activeScope).toEqual({ projectId: 2, worktreeId: 0, sessionId: 'sess-2' })
-    expect(store.effectiveScope).toEqual({ projectId: 1, worktreeId: 0, sessionId: 'sess-1' })
-
-    // Unlock
-    store.toggleLock()
-    expect(store.isLocked).toBe(false)
-    expect(store.effectiveScope).toEqual({ projectId: 2, worktreeId: 0, sessionId: 'sess-2' })
   })
 
   it('manages drafts and dirty status per tab', () => {
@@ -98,27 +79,49 @@ describe('WorkspaceDockStore', () => {
     expect(store.activeTabKey).toBe(FILE_TREE_TAB_KEY)
   })
 
-  it('defaults fileTreeVisible to false, toggles visibility, and persists fileTreeWidth', () => {
+  it('toggles maximized state and clears maximized when collapsed', () => {
     const store = useWorkspaceDockStore()
-    expect(store.fileTreeVisible).toBe(false)
-    expect(store.fileTreeWidth).toBe(260)
+    store.setPreviewCollapsed(false)
+    expect(store.maximized).toBe(false)
 
-    store.toggleFileTree()
-    expect(store.fileTreeVisible).toBe(true)
+    store.toggleMaximized()
+    expect(store.maximized).toBe(true)
 
-    store.setFileTreeVisible(false)
-    expect(store.fileTreeVisible).toBe(false)
+    store.setPreviewCollapsed(true)
+    expect(store.previewCollapsed).toBe(true)
+    expect(store.maximized).toBe(false)
 
-    store.setFileTreeWidth(120)
-    expect(store.fileTreeWidth).toBe(200)
+    store.setMaximized(true)
+    expect(store.previewCollapsed).toBe(false)
+    expect(store.maximized).toBe(true)
+  })
 
-    store.setFileTreeWidth(340)
-    expect(store.fileTreeWidth).toBe(340)
-    expect(localStorage.getItem('dev-platform-filetree-width-v1')).toBe('340')
+  it('renders FileSidebar with view-mode="full", quick-open (+), and maximize button in WorkspaceDockPanel', async () => {
+    const store = useWorkspaceDockStore()
+    store.setPreviewCollapsed(false)
+    store.setSessionScope(1, 0, 'sess-1')
 
-    // Clamps fileTreeWidth to MAX_FILE_TREE_WIDTH (480, same as secondary sidebar)
-    store.setFileTreeWidth(700)
-    expect(store.fileTreeWidth).toBe(480)
-    expect(localStorage.getItem('dev-platform-filetree-width-v1')).toBe('480')
+    const wrapper = mount(WorkspaceDockPanel, {
+      global: {
+        stubs: {
+          FileSidebar: {
+            props: ['viewMode', 'projectId'],
+            template: '<div class="file-sidebar-stub" :data-view-mode="viewMode"></div>',
+          },
+          FileViewer: true,
+          QuickFileSearchDialog: true,
+        },
+      },
+    })
+
+    const sidebar = wrapper.find('.file-sidebar-stub')
+    expect(sidebar.exists()).toBe(true)
+    expect(sidebar.attributes('data-view-mode')).toBe('full')
+    expect(wrapper.find('[data-test="quick-open-btn"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="maximize-preview-pane-btn"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="toggle-filetree-panel-btn"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="quick-open-btn"]').trigger('click')
+    expect(store.quickSearchOpen).toBe(true)
   })
 })

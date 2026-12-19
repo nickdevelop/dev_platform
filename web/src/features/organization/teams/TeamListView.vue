@@ -15,6 +15,15 @@ import ListToolbar from '../../../shared/components/ListToolbar.vue'
 import ListEmptyState from '../../../shared/components/ListEmptyState.vue'
 import TeamEditDialog from './TeamEditDialog.vue'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const route = useRoute()
 const router = useRouter()
 const groupsStore = useGroupsStore()
@@ -177,7 +186,7 @@ const emptyHint = computed(() =>
 
 <template>
   <div class="team-list" data-test="team-list">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">AI 团队</h1>

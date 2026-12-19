@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { ElMessageBox } from 'element-plus'
 import App from '../App.vue'
 import ProjectsManagementDialog from '../features/projects/ProjectsManagementDialog.vue'
 import { createAppRouter } from '../router'
@@ -207,6 +208,7 @@ describe('login and session flows', () => {
   })
 
   it('logs out and returns to the login view', async () => {
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
     const { wrapper, router, calls } = await mountApp([
       authenticatedSession(),
       { method: 'GET', path: '/api/projects', status: 200, body: { projects: [demoProject] } },
@@ -218,7 +220,7 @@ describe('login and session flows', () => {
       },
     ])
 
-    await wrapper.find('button.logout').trigger('click')
+    await wrapper.find('[data-test="footer-logout-btn"]').trigger('click')
     await flushPromises()
 
     expect(router.currentRoute.value.name).toBe('login')
@@ -290,14 +292,21 @@ describe('project management', () => {
       { method: 'POST', path: '/api/projects', status: 201, body: { id: 9, name: 'demo', path: '/workspace/demo' } },
     ])
 
-    await wrapper.find('button.create').trigger('click')
+    await wrapper.find('[data-test="btn-projects-management"]').trigger('click')
     await flushPromises()
-    const registerDialog = dialog(wrapper)
-    await registerDialog.find('#dialog-project-name').setValue('demo')
-    await registerDialog.find('#dialog-path').setValue('/workspace/demo')
+    const createBtn = document.body.querySelector('[data-test="btn-create-project"]') as HTMLElement
+    expect(createBtn).toBeTruthy()
+    createBtn.click()
+    await flushPromises()
+
+    const dialogs = new DOMWrapper(document.body).findAll('[role="dialog"]')
+    const registerDialog = dialogs.find((d) => d.find('#dialog-project-name').exists())
+    expect(registerDialog).toBeDefined()
+    await registerDialog!.find('#dialog-project-name').setValue('demo')
+    await registerDialog!.find('#dialog-path').setValue('/workspace/demo')
     // Uncheck "create new subdir", so it registers directly
-    await registerDialog.find('input[type="checkbox"]').setValue(false)
-    await registerDialog.find('button.confirm').trigger('click')
+    await registerDialog!.find('input[type="checkbox"]').setValue(false)
+    await registerDialog!.find('button.confirm').trigger('click')
     await flushPromises()
 
     const register = calls.find((call) => call.method === 'POST' && call.path === '/api/projects')

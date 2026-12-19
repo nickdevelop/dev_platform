@@ -19,6 +19,15 @@ import ListToolbar from '../../../shared/components/ListToolbar.vue'
 import ListEmptyState from '../../../shared/components/ListEmptyState.vue'
 import EmployeeEditDialog from './EmployeeEditDialog.vue'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const route = useRoute()
 const router = useRouter()
 const rolesStore = useRolesStore()
@@ -203,7 +212,7 @@ const emptyHint = computed(() =>
 
 <template>
   <div class="employee-list" data-test="employee-list">
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">AI 员工</h1>

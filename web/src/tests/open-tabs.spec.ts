@@ -3,10 +3,8 @@
 // settings page. Tab identity is a single key, so closing, activating and
 // rendering never have to know which kind they are dealing with.
 import { beforeEach, describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import SessionTabs from '../features/workspace/SessionTabs.vue'
-import { tabKey, useOpenTabsStore, type OpenTab } from '../stores/openTabs'
+import { setOpenTabsTrimGuard, tabKey, useOpenTabsStore, type OpenTab } from '../stores/openTabs'
 
 function freshStore() {
   setActivePinia(createPinia())
@@ -266,124 +264,27 @@ describe('open tabs store', () => {
     expect(sessionIdOf(reloaded.preferredTab)).toBe('ses-1')
     expect(reloaded.preferredTab ? tabKey(reloaded.preferredTab) : null).toBe('ses-1')
   })
-})
 
-describe('SessionTabs component', () => {
-  it('renders a plus button to add new session and emits newTab', async () => {
-    const tabs: OpenTab[] = [
-      { kind: 'session', projectId: 1, sessionId: 'ses-1', title: '会话 1' },
-    ]
-    const wrapper = mount(SessionTabs, {
-      props: {
-        tabs,
-        activeKey: 'ses-1',
-      },
-    })
+  it('protects running sessions and pending-interaction sessions when trimming capacity in the headless SSE pool', () => {
+    setOpenTabsTrimGuard(null)
+    const store = freshStore()
+    const runningId = 'ses-1'
+    const pendingId = 'ses-2'
+    setOpenTabsTrimGuard(
+      (tab) => tab.kind === 'session' && (tab.sessionId === runningId || tab.sessionId === pendingId),
+    )
 
-    const addBtn = wrapper.find('[data-test="tab-add-session"]')
-    expect(addBtn.exists()).toBe(true)
-    expect(addBtn.text()).toBe('+')
-
-    await addBtn.trigger('click')
-    expect(wrapper.emitted('newTab')).toHaveLength(1)
-  })
-
-  it('labels the new-session tab, task tabs and platform settings', () => {
-    const tabs: OpenTab[] = [
-      { kind: 'new-session' },
-      { kind: 'task', taskId: 5, title: '构建部署' },
-      { kind: 'platform-settings' },
-    ]
-    const wrapper = mount(SessionTabs, {
-      props: {
-        tabs,
-        activeKey: 'new-session',
-      },
-    })
-
-    const labels = wrapper.findAll('[data-test="open-tab"] .tab-label').map((node) => node.text())
-    expect(labels).toEqual(['new', '构建部署', '设置'])
-  })
-
-  it('renders running indicator for running sessions across multiple projects', () => {
-    const tabs: OpenTab[] = [
-      { kind: 'session', projectId: 1, sessionId: 'A1', title: '会话 A1' },
-      { kind: 'session', projectId: 1, sessionId: 'A2', title: '会话 A2' },
-      { kind: 'session', projectId: 2, sessionId: 'B1', title: '会话 B1' },
-      { kind: 'session', projectId: 2, sessionId: 'B2', title: '会话 B2' },
-    ]
-
-    // When A1, A2, B1, B2 are all in runningSessionIds, all of them display RunningIndicator
-    const wrapper = mount(SessionTabs, {
-      props: {
-        tabs,
-        activeKey: 'A1',
-        runningSessionIds: ['A1', 'A2', 'B1', 'B2'],
-      },
-    })
-
-    const renderedTabs = wrapper.findAll('[data-test="open-tab"]')
-    expect(renderedTabs).toHaveLength(4)
-
-    // All 4 tabs should render running indicator
-    for (const tabNode of renderedTabs) {
-      expect(tabNode.findComponent({ name: 'RunningIndicator' }).exists()).toBe(true)
+    for (let i = 1; i <= 25; i++) {
+      store.openTab(1, `ses-${i}`, `Session ${i}`)
     }
 
-    // When activeKey changes to B2, they still all render running indicator
-    const wrapperB2 = mount(SessionTabs, {
-      props: {
-        tabs,
-        activeKey: 'B2',
-        runningSessionIds: ['A1', 'A2', 'B1', 'B2'],
-      },
-    })
-    for (const tabNode of wrapperB2.findAll('[data-test="open-tab"]')) {
-      expect(tabNode.findComponent({ name: 'RunningIndicator' }).exists()).toBe(true)
-    }
-  })
-
-  it('labels the new-chat tab and chat conversation tabs', () => {
-    const tabs: OpenTab[] = [
-      { kind: 'new-chat' },
-      { kind: 'chat', chatId: 10, title: '我的工作分析' },
-      { kind: 'chat', chatId: 11, title: '' },
-    ]
-    const wrapper = mount(SessionTabs, {
-      props: {
-        tabs,
-        activeKey: 'chat:10',
-        newTabTitle: '新建对话',
-      },
-    })
-
-    const labels = wrapper.findAll('[data-test="open-tab"] .tab-label').map((node) => node.text())
-    expect(labels).toEqual(['新对话', '我的工作分析', '未命名对话'])
-
-    const closeButtons = wrapper.findAll('[data-test="close-tab"]')
-    expect(closeButtons[0].attributes('aria-label')).toBe('关闭新对话')
-    expect(closeButtons[1].attributes('aria-label')).toBe('关闭对话：我的工作分析')
-
-    const addBtn = wrapper.find('[data-test="tab-add-session"]')
-    expect(addBtn.attributes('title')).toBe('新建对话')
-  })
-
-  it('renders running indicator for running pure-chat tabs', () => {
-    const tabs: OpenTab[] = [
-      { kind: 'chat', chatId: 20, title: '生成中对话' },
-      { kind: 'chat', chatId: 21, title: '空闲对话' },
-    ]
-    const wrapper = mount(SessionTabs, {
-      props: {
-        tabs,
-        activeKey: 'chat:20',
-        runningSessionIds: ['chat:20'],
-      },
-    })
-
-    const renderedTabs = wrapper.findAll('[data-test="open-tab"]')
-    expect(renderedTabs[0].findComponent({ name: 'RunningIndicator' }).exists()).toBe(true)
-    expect(renderedTabs[1].findComponent({ name: 'RunningIndicator' }).exists()).toBe(false)
+    const remainingIds = store.tabs
+      .filter((t): t is Extract<OpenTab, { kind: 'session' }> => t.kind === 'session')
+      .map((t) => t.sessionId)
+    expect(remainingIds).toContain(runningId)
+    expect(remainingIds).toContain(pendingId)
+    expect(remainingIds).toHaveLength(20)
+    setOpenTabsTrimGuard(null)
   })
 })
 
@@ -479,41 +380,5 @@ describe('open tabs store - session backend', () => {
     store.openNewSession()
     store.promoteNewSession(3, 'ses-new')
     expect(store.tabs.map((tab) => tab.kind === 'session' ? tab.sessionId : tab.kind)).toEqual(['ses-a', 'ses-new'])
-  })
-
-  it('renders the agent logo on session tabs and keeps the dot for unknown backends', () => {
-    const tabs: OpenTab[] = [
-      { kind: 'session', projectId: 1, sessionId: 'ses-logo', title: 'Logo', backend: 'pi' },
-      { kind: 'session', projectId: 1, sessionId: 'ses-plain', title: 'Plain' },
-    ]
-    const wrapper = mount(SessionTabs, { props: { tabs, activeKey: 'ses-logo' } })
-    const [logoTab, plainTab] = wrapper.findAll('[data-test="open-tab"]')
-    expect(logoTab.find('.agent-logo').exists()).toBe(true)
-    expect(logoTab.find('.tab-dot').exists()).toBe(false)
-    expect(plainTab.find('.agent-logo').exists()).toBe(false)
-    expect(plainTab.find('.tab-dot').exists()).toBe(true)
-  })
-
-  it('shows refresh and reload items only in context menu of session tabs', async () => {
-    const tabs: OpenTab[] = [
-      { kind: 'session', projectId: 1, sessionId: 'ses-1', title: 'S1', backend: 'agy' },
-      { kind: 'new-session' },
-    ]
-    const wrapper = mount(SessionTabs, { props: { tabs, activeKey: 'ses-1' } })
-    const tabEls = wrapper.findAll('[data-test="open-tab"]')
-
-    await tabEls[0].trigger('contextmenu', { clientX: 10, clientY: 20 })
-    expect(wrapper.find('[data-test="menu-refresh-session"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="menu-reload-session"]').exists()).toBe(true)
-    await wrapper.find('[data-test="menu-refresh-session"]').trigger('click')
-    expect(wrapper.emitted('refreshTab')?.[0]).toEqual([tabs[0]])
-
-    await tabEls[0].trigger('contextmenu', { clientX: 10, clientY: 20 })
-    await wrapper.find('[data-test="menu-reload-session"]').trigger('click')
-    expect(wrapper.emitted('reloadTab')?.[0]).toEqual([tabs[0]])
-
-    await tabEls[1].trigger('contextmenu', { clientX: 30, clientY: 20 })
-    expect(wrapper.find('[data-test="menu-refresh-session"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="menu-reload-session"]').exists()).toBe(false)
   })
 })

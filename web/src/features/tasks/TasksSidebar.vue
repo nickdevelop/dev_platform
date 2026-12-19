@@ -15,6 +15,15 @@ import {
   getTaskTypeLabel,
 } from './status'
 
+const props = withDefaults(
+  defineProps<{
+    hideCreateButton?: boolean
+  }>(),
+  {
+    hideCreateButton: false,
+  },
+)
+
 const route = useRoute()
 const router = useRouter()
 const tasksStore = useTasksStore()
@@ -93,8 +102,8 @@ function getProjectName(pid: number) {
 
 <template>
   <div class="tasks-sidebar sidebar-panel" aria-label="任务列表">
-    <!-- Top dedicated action button -->
-    <div class="sidebar-actions">
+    <!-- Top dedicated action button (hidden when hosted in TasksView with top header button) -->
+    <div v-if="!props.hideCreateButton" class="sidebar-actions">
       <el-button
         type="primary"
         size="small"

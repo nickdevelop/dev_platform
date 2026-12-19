@@ -18,9 +18,15 @@ import {
 import TaskChatDialog from './TaskChatDialog.vue'
 import TaskManageDialog from './TaskManageDialog.vue'
 
-const props = defineProps<{
-  taskId: number
-}>()
+const props = withDefaults(
+  defineProps<{
+    taskId: number
+    embedded?: boolean
+  }>(),
+  {
+    embedded: false,
+  },
+)
 
 const emit = defineEmits<{
   deleted: []
@@ -196,8 +202,8 @@ async function copyPromptTemplate() {
 
 <template>
   <div v-if="task" class="task-detail" data-test="task-detail-view">
-    <!-- 1. The one full-bleed page header (§2.4): 20px title, status chips, actions -->
-    <header class="page-header">
+    <!-- 1. Standalone page header when rendered outside Master-Detail -->
+    <header v-if="!embedded" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title task-title">{{ task.title }}</h1>
@@ -230,6 +236,38 @@ async function copyPromptTemplate() {
 
     <!-- 2. L0 scrolling canvas -->
     <div class="page-scroll-body">
+      <!-- Embedded summary card inside Master-Detail right pane -->
+      <section v-if="embedded" class="surface-card task-summary-card" data-test="task-summary-card">
+        <div class="task-summary-left">
+          <div class="page-title-row">
+            <h1 class="task-title task-summary-title">{{ task.title }}</h1>
+            <el-tag class="type-pill" type="info" disable-transitions>{{ getTaskTypeLabel(task.taskType) }}</el-tag>
+            <el-tag :type="getRunStatusTagType(task.lastRunStatus)" disable-transitions>
+              {{ getRunStatusLabel(task.lastRunStatus) }}
+            </el-tag>
+            <el-tag v-if="task.scheduleEnabled" type="primary" :icon="Clock" disable-transitions>
+              {{ getScheduleTypeLabel(task.scheduleType) }}已激活
+            </el-tag>
+          </div>
+          <p v-if="task.description" class="task-summary-desc">{{ task.description }}</p>
+        </div>
+
+        <div class="page-header-actions">
+          <el-button
+            type="primary"
+            :icon="CaretRight"
+            :loading="triggering"
+            data-test="btn-trigger-task"
+            class="btn-trigger"
+            @click="handleManualTrigger"
+          >
+            {{ triggering ? '启动执行中…' : '手动执行' }}
+          </el-button>
+          <el-button :icon="Edit" data-test="btn-edit-task" @click="showEditDialog = true">编辑配置</el-button>
+          <el-button type="danger" plain :icon="Delete" data-test="btn-delete-task" @click="handleDelete">删除</el-button>
+        </div>
+      </section>
+
       <!-- 关联项目 / Agent / 运行模型 / 调度类型: four L1 cards on one grid (§2.5) -->
       <div class="meta-grid-4">
         <div class="surface-card meta-card">
@@ -420,6 +458,40 @@ async function copyPromptTemplate() {
   flex-direction: column;
   overflow: hidden;
   background: var(--color-bg);
+}
+
+/* Embedded Master-Detail summary card */
+.task-summary-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.task-summary-left {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.task-summary-title {
+  margin: 0;
+  font-size: var(--text-size-14);
+  font-weight: 600;
+  color: var(--color-text);
+  line-height: 1.3;
+}
+
+.task-summary-desc {
+  margin: 0;
+  font-size: var(--text-size-12);
+  color: var(--color-text-muted);
+  line-height: 1.5;
 }
 
 /* The four metadata cards take the L1 recipe with the template's tight 12/14

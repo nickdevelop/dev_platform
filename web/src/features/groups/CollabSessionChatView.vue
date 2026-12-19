@@ -7,6 +7,7 @@ import type { AgentSession } from '../../api/sessions'
 import type { GroupTask, GroupMemberDetail } from '../../api/groups'
 import type { FlowMessage, FlowRole, FlowRun } from '../../api/tasks'
 import { useGroupsStore } from '../../stores/groups'
+import { useWorkspaceDockStore } from '../../stores/workspaceDock'
 import FlowMessageItem from '../../shared/components/flow/FlowMessageItem.vue'
 
 const props = defineProps<{
@@ -21,6 +22,17 @@ const emit = defineEmits<{
 }>()
 
 const groupsStore = useGroupsStore()
+let dockStore: ReturnType<typeof useWorkspaceDockStore> | null = null
+try {
+  dockStore = useWorkspaceDockStore()
+} catch {
+  dockStore = null
+}
+const workspaceOpen = computed(() => dockStore ? !dockStore.previewCollapsed : false)
+function toggleWorkspaceDock() {
+  if (!dockStore) return
+  dockStore.setPreviewCollapsed(!dockStore.previewCollapsed)
+}
 
 const messagesContainer = ref<HTMLElement | null>(null)
 const userInput = ref('')
@@ -249,6 +261,21 @@ function onViewSession(sessionId: string) {
         >
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M2.5 4h11M5.5 4V2.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V4M6 7v5M10 7v5" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          class="inline-flex items-center justify-center w-7 h-7 rounded border border-transparent transition-colors"
+          :class="workspaceOpen ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]' : 'text-[var(--color-text-muted)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]'"
+          data-test="toggle-workspace-dock-btn"
+          :title="workspaceOpen ? '收起右侧工作空间 (Alt+2)' : '展开右侧工作空间 (Alt+2)'"
+          :aria-label="workspaceOpen ? '收起右侧工作空间' : '展开右侧工作空间'"
+          @click="toggleWorkspaceDock"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <line x1="15" y1="4" x2="15" y2="20" />
           </svg>
         </button>
       </div>

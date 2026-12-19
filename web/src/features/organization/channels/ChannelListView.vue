@@ -28,6 +28,15 @@ import ChannelEditDialog from './ChannelEditDialog.vue'
 import ChannelQrLoginDialog from './ChannelQrLoginDialog.vue'
 import ChannelChatDrawer from './ChannelChatDrawer.vue'
 
+const props = withDefaults(
+  defineProps<{
+    hideHeader?: boolean
+  }>(),
+  {
+    hideHeader: false,
+  },
+)
+
 const route = useRoute()
 const router = useRouter()
 const botStore = useBotStore()
@@ -387,7 +396,7 @@ async function confirmDeleteChannel(channel: BotChannel) {
     class="channel-list"
     data-test="channel-list"
   >
-    <header class="page-header">
+    <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">消息渠道</h1>

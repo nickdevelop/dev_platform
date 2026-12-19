@@ -1,12 +1,9 @@
 <script setup lang="ts">
-// Left navigation tree: projects with their sessions (agent sessions). Multiple
-// projects can stay expanded at once; each expanded project's sessions load
-// independently into a per-project cache, so opening one project never clears
-// another's list. Sessions are ordered by last interaction (newest first) and
-// paginated per project: the list shows the newest 10 and a 「更多」 button
-// appends the next 10. Search matches project names and session titles; the
-// active and expanded projects always stay visible, so the open selection is
-// never hidden by a filter.
+// Left navigation tree: single-expand accordion of projects with their sessions.
+// Only one project stays expanded at a time when no search filter is active;
+// searching expands matching projects so matching sessions stay visible.
+// Sessions are ordered by last interaction (newest first) and paginated per
+// project: the list shows the newest 10 and a 「更多」 button appends the next 10.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { listProjectSessions, type AgentSession } from '../../api/sessions'
 import { listTaskSessionIds } from '../../api/tasks'
@@ -39,14 +36,18 @@ const projectsStore = useProjectsStore()
 const sessionsStore = useSessionsStore()
 const worktreesStore = useWorktreesStore()
 
-// Multiple projects stay expanded at once: an array (reactive) instead of a
-// single id. The active project is added, never replaces the set.
-const expandedIds = ref<number[]>(
-  props.activeProjectId === null ? [] : [props.activeProjectId],
-)
+// Single-expand accordion: only one project is expanded at a time.
+const expandedId = ref<number | null>(props.activeProjectId ?? null)
 
 function isExpanded(projectId: number): boolean {
-  return expandedIds.value.includes(projectId)
+  if (query.value !== '') {
+    const project = baseProjects.value.find((p) => p.id === projectId)
+    if (!project) return false
+    const matchName = project.name.toLowerCase().includes(query.value)
+    const matchSessions = filteredFor(projectId).length > 0
+    return expandedId.value === projectId || matchName || matchSessions
+  }
+  return expandedId.value === projectId
 }
 
 // Per-project session cache: each expanded project loads its own list, so lists
@@ -202,17 +203,17 @@ const visibleProjects = computed(() => {
 watch(
   () => props.activeProjectId,
   (projectId) => {
-    if (projectId !== null && !isExpanded(projectId)) {
-      expandedIds.value = [...expandedIds.value, projectId]
+    if (projectId !== null) {
+      expandedId.value = projectId
     }
   },
 )
 
 watch(
-  expandedIds,
-  (ids) => {
-    for (const projectId of ids) {
-      if (!(projectId in sessionsByProject.value)) void loadProject(projectId)
+  expandedId,
+  (id) => {
+    if (id !== null && !(id in sessionsByProject.value)) {
+      void loadProject(id)
     }
   },
   { immediate: true },
@@ -224,7 +225,9 @@ watch(
 watch(
   () => sessionsStore.revision,
   () => {
-    for (const projectId of expandedIds.value) void loadProject(projectId)
+    if (expandedId.value !== null) {
+      void loadProject(expandedId.value)
+    }
   },
 )
 
@@ -251,13 +254,10 @@ watch(
   { immediate: true },
 )
 
-// Clicking a project toggles that project; other expanded projects stay open.
-// When opening an unexpanded project, load its latest session status on-demand.
+// Clicking a project toggles it in single-expand accordion mode.
 function onProjectClick(projectId: number) {
-  const willExpand = !isExpanded(projectId)
-  expandedIds.value = willExpand
-    ? [...expandedIds.value, projectId]
-    : expandedIds.value.filter((id) => id !== projectId)
+  const willExpand = expandedId.value !== projectId
+  expandedId.value = willExpand ? projectId : null
   if (willExpand) {
     void loadProject(projectId)
   }
