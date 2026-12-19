@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Clock,
   Connection,
@@ -18,9 +18,8 @@ import { useSessionsStore } from '../../stores/sessions'
 import { useInteractionsStore } from '../../stores/interactions'
 import { useTasksStore } from '../../stores/tasks'
 import { useMcpStore } from '../../stores/mcp'
-import { useAgentsStore } from '../../stores/agents'
 import { useDesktopConnection } from '../../shared/desktop'
-import RunningIndicator from '../../shared/components/RunningIndicator.vue'
+import ProjectSessionItem from '../projects/ProjectSessionItem.vue'
 import ProjectTree from '../projects/ProjectTree.vue'
 
 const props = defineProps<{
@@ -49,7 +48,6 @@ const sessionsStore = useSessionsStore()
 const interactionsStore = useInteractionsStore()
 const tasksStore = useTasksStore()
 const mcpStore = useMcpStore()
-const agentsStore = useAgentsStore()
 
 const {
   isDesktop,
@@ -151,25 +149,6 @@ const visibleRecent = computed(() =>
   showAllRecent.value ? reconciledRecent.value : reconciledRecent.value.slice(0, 4),
 )
 
-function formatRelativeTime(isoString?: string): string {
-  if (!isoString) return ''
-  const ts = Date.parse(isoString)
-  if (isNaN(ts)) return ''
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
-  if (diffSec < 60) return '刚刚'
-  const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) return `${diffMin}分钟前`
-  const diffHour = Math.floor(diffMin / 60)
-  if (diffHour < 24) return `${diffHour}小时前`
-  const diffDay = Math.floor(diffHour / 24)
-  return `${diffDay}天前`
-}
-
-function backendDisplayLabel(backend: string, kind?: string): string {
-  if (kind === 'collab') return 'AI 团队'
-  return agentsStore.backendLabel(backend)
-}
-
 function navigateTo(name: string) {
   void router.push({ name })
 }
@@ -180,6 +159,30 @@ function handleNewSessionClick() {
 
 function handleSelectRecent(projectId: number, sessionId: string) {
   emit('select-session', projectId, sessionId)
+}
+
+async function handleDeleteRecent(item: { projectId: number; id: string; title?: string }) {
+  try {
+    await ElMessageBox.confirm(
+      `确定删除会话「${item.title || item.id}」吗？仅从平台列表移除；Agent 原生会话仍保留，重新扫描可能再次出现。`,
+      '删除会话',
+      {
+        confirmButtonText: '删除',
+        cancelButtonText: '取消',
+        confirmButtonType: 'danger',
+        type: 'warning',
+      },
+    )
+  } catch {
+    return
+  }
+
+  const success = await sessionsStore.deleteSession(item.projectId, item.id)
+  if (!success) {
+    ElMessage.error(sessionsStore.error || '删除失败，请重试。')
+    return
+  }
+  emit('delete-session', item.projectId, item.id)
 }
 
 async function handleSwitchConnection(id: string) {
@@ -319,54 +322,18 @@ async function handleLogoutClick() {
           暂无最近会话
         </div>
         <div v-else class="recent-list">
-          <button
+          <ProjectSessionItem
             v-for="item in visibleRecent"
             :key="item.id"
-            type="button"
-            class="recent-row"
-            :class="{ active: activeSessionId === item.id }"
+            variant="recent"
+            :session="item"
+            :project-name="item.projectName"
+            :is-selected="activeSessionId === item.id"
             data-test="recent-session-row"
             :data-session-id="item.id"
-            @click="handleSelectRecent(item.projectId, item.id)"
-          >
-            <RunningIndicator v-if="item.turn === 'running' && item.pendingInteractions === 0" />
-            <span
-              v-else
-              class="status-dot-sm"
-              :class="item.pendingInteractions > 0 ? 'status-dot-sm--warning' : 'status-dot-sm--muted'"
-            />
-
-            <div class="recent-row-main">
-              <div class="recent-row-title" :title="item.title || '未命名会话'">
-                {{ item.title || '未命名会话' }}
-              </div>
-              <div class="recent-row-sub">
-                <span class="proj-chip">{{ item.projectName }}</span>
-                <span aria-hidden="true">·</span>
-                <span class="backend-sub">{{ backendDisplayLabel(item.backend, item.kind) }}</span>
-              </div>
-            </div>
-
-            <el-tag
-              v-if="item.pendingInteractions > 0"
-              type="warning"
-              disable-transitions
-              data-test="recent-pending-badge"
-            >
-              待审批
-            </el-tag>
-            <el-tag
-              v-else-if="item.turn === 'running'"
-              type="primary"
-              disable-transitions
-              data-test="recent-running-badge"
-            >
-              运行中
-            </el-tag>
-            <span v-else class="recent-time font-mono">
-              {{ formatRelativeTime(item.updatedAt) }}
-            </span>
-          </button>
+            @select="handleSelectRecent(item.projectId, $event)"
+            @delete="handleDeleteRecent(item)"
+          />
         </div>
       </section>
 
@@ -653,7 +620,7 @@ async function handleLogoutClick() {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px;
+  padding: 8px 4px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -700,80 +667,6 @@ async function handleLogoutClick() {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-
-.recent-row {
-  width: 100%;
-  padding: 6px 8px;
-  border-radius: var(--radius);
-  border: 1px solid transparent;
-  background: transparent;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  text-align: left;
-  min-width: 0;
-  transition: background-color 0.12s ease-out, border-color 0.12s ease-out;
-}
-
-.recent-row:hover {
-  background: var(--color-surface);
-}
-
-.recent-row.active {
-  background: var(--color-surface);
-  border-color: var(--color-border);
-  box-shadow: inset 2px 0 0 var(--color-accent);
-}
-
-.recent-row-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.recent-row-title {
-  font-size: var(--text-size-12);
-  color: var(--color-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.recent-row.active .recent-row-title {
-  font-weight: 600;
-}
-
-.recent-row-sub {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: var(--text-size-11);
-  color: var(--color-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.proj-chip {
-  max-width: 84px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.backend-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recent-time {
-  font-size: var(--text-size-10);
-  color: var(--color-text-muted);
-  flex-shrink: 0;
 }
 
 .proj-search-wrap {

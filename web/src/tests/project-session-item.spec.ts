@@ -213,4 +213,36 @@ describe('ProjectSessionItem', () => {
     expect(badge.exists()).toBe(true)
     expect(badge.text()).toBe('BOT')
   })
+
+  it('uses two-line title clamp and compact horizontal padding', () => {
+    const wrapper = mount(ProjectSessionItem, {
+      props: { session: mockSession({ title: 'A very long session title that wraps onto two lines' }) },
+    })
+    expect(wrapper.find('.session-open').classes()).toContain('px-1')
+    expect(wrapper.find('.title').classes()).toContain('line-clamp-2')
+  })
+
+  it('renders recent variant with project name instead of model tag and preserves time and delete button', () => {
+    const today = new Date()
+    today.setHours(9, 12, 34, 0)
+    const wrapper = mount(ProjectSessionItem, {
+      props: {
+        session: mockSession({ model: 'anthropic/claude-3-5-sonnet', updatedAt: today.toISOString() }),
+        variant: 'recent',
+        projectName: 'dev_platform',
+        worktreeLabel: 'feat/demo',
+      },
+    })
+
+    const bottomLeft = wrapper.find('.session-bottom-left')
+    const projectTag = bottomLeft.find('[data-test="session-project"]')
+    expect(projectTag.exists()).toBe(true)
+    expect(projectTag.text()).toBe('dev_platform')
+    expect(bottomLeft.find('[data-test="session-model"]').exists()).toBe(false)
+    expect(bottomLeft.find('[data-test="session-worktree"]').exists()).toBe(false)
+
+    const bottomRight = wrapper.find('.session-bottom-right')
+    expect(bottomRight.find('.session-time').text()).toBe('09:12:34')
+    expect(bottomRight.find('[data-test="delete-session-btn"]').exists()).toBe(true)
+  })
 })

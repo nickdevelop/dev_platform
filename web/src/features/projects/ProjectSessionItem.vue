@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// Compact session item component inside the project tree.
-// Row 1: Agent logo (official icon, or short name) + running indicator + session title.
-// Row 2: Model tag on the left, right-aligned time tag and reserved delete button on the right.
+// Compact three-line session card used in both the project tree and recent sessions.
+// Rows 1-2: Agent logo + optional running indicator + up to 2-line session title (+ optional BOT badge).
+// Row 3: Model tag (project variant) or project name (recent variant) on the left; time and delete button on the right.
 import { computed } from 'vue'
 import type { AgentSession } from '../../api/sessions'
 import { useSessionsStore } from '../../stores/sessions'
@@ -13,10 +13,14 @@ const props = withDefaults(
     session: AgentSession
     isSelected?: boolean
     worktreeLabel?: string
+    variant?: 'project' | 'recent'
+    projectName?: string
   }>(),
   {
     isSelected: false,
     worktreeLabel: '',
+    variant: 'project',
+    projectName: '',
   },
 )
 
@@ -82,7 +86,7 @@ const modelLabel = computed(() => {
 
 <template>
   <div
-    class="session-open px-2.5 py-1.5 rounded-[3px] cursor-pointer transition-colors border group/item"
+    class="session-open px-1 py-1.5 rounded-[3px] cursor-pointer transition-colors border group/item"
     :class="[
       isSelected
         ? 'selected bg-platform-surface-muted border-platform-primary border-l-2 border-l-[var(--color-accent,#4a8ad6)] border-t-transparent border-r-transparent border-b-transparent font-medium text-platform-text'
@@ -95,19 +99,19 @@ const modelLabel = computed(() => {
     @keydown.enter.prevent="emit('select', session.id)"
     @keydown.space.prevent="emit('select', session.id)"
   >
-    <!-- Row 1: Logo + Title + Optional BOT source badge -->
-    <div class="session-row-top flex items-center gap-1.5 mb-0.5 min-w-0">
-      <BackendIcon :backend="session.backend" :kind="session.kind" />
-      <RunningIndicator v-if="isRunning" />
+    <!-- Rows 1-2: Logo + Running indicator + 2-line Title + Optional BOT source badge -->
+    <div class="session-row-top flex items-start gap-1.5 mb-0.5 min-w-0">
+      <BackendIcon class="mt-0.5 shrink-0" :backend="session.backend" :kind="session.kind" />
+      <RunningIndicator v-if="isRunning" class="mt-0.5 shrink-0" />
       <span
-        class="title truncate text-sm font-medium text-platform-text flex-1"
+        class="title line-clamp-2 break-words text-sm leading-snug font-medium text-platform-text flex-1 min-w-0"
         :title="session.title || untitledLabel"
       >
         {{ session.title || untitledLabel }}
       </span>
       <span
         v-if="session.source === 'bot'"
-        class="entity-chip entity-chip--wechat shrink-0"
+        class="entity-chip entity-chip--wechat shrink-0 mt-0.5"
         title="由外部消息渠道触发并自动放行"
         data-test="session-bot-badge"
       >
@@ -115,31 +119,41 @@ const modelLabel = computed(() => {
       </span>
     </div>
 
-    <!-- Row 2: Model tag on the left, right-aligned time and delete action on the right -->
+    <!-- Row 3: Project name (recent) or worktree/model tag (project) on the left; time and delete action on the right -->
     <div class="session-row-bottom flex items-center justify-between gap-1 text-2xs text-platform-text-muted">
-      <div class="session-bottom-left flex items-center gap-1.5 min-w-0">
+      <div class="session-bottom-left flex items-center gap-1 min-w-0">
         <span
-          v-if="props.worktreeLabel"
-          class="session-worktree flex items-center gap-1 text-2xs px-1.5 py-0.5 rounded bg-platform-surface-muted text-platform-text-muted border border-platform-border/60 truncate"
-          :title="`工作树：${props.worktreeLabel}`"
-          data-test="session-worktree"
+          v-if="props.variant === 'recent' && props.projectName"
+          class="session-project text-2xs px-1.5 py-0.5 rounded bg-platform-surface-muted text-platform-text-muted border border-platform-border/60 truncate"
+          :title="props.projectName"
+          data-test="session-project"
         >
-          <svg viewBox="0 0 16 16" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="4.5" cy="3.5" r="1.4" />
-            <circle cx="4.5" cy="12.5" r="1.4" />
-            <circle cx="11.5" cy="6.5" r="1.4" />
-            <path d="M4.5 5v6M6 6.5h3.5a2 2 0 0 1 2 2" />
-          </svg>
-          <span class="truncate">{{ props.worktreeLabel }}</span>
+          {{ props.projectName }}
         </span>
-        <span
-          v-if="modelLabel"
-          class="session-model text-2xs px-1.5 py-0.5 rounded bg-platform-surface-muted text-platform-text-muted border border-platform-border/60 truncate"
-          :title="modelFull"
-          data-test="session-model"
-        >
-          {{ modelLabel }}
-        </span>
+        <template v-else-if="props.variant !== 'recent'">
+          <span
+            v-if="props.worktreeLabel"
+            class="session-worktree flex items-center gap-1 text-2xs px-1.5 py-0.5 rounded bg-platform-surface-muted text-platform-text-muted border border-platform-border/60 truncate"
+            :title="`工作树：${props.worktreeLabel}`"
+            data-test="session-worktree"
+          >
+            <svg viewBox="0 0 16 16" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="4.5" cy="3.5" r="1.4" />
+              <circle cx="4.5" cy="12.5" r="1.4" />
+              <circle cx="11.5" cy="6.5" r="1.4" />
+              <path d="M4.5 5v6M6 6.5h3.5a2 2 0 0 1 2 2" />
+            </svg>
+            <span class="truncate">{{ props.worktreeLabel }}</span>
+          </span>
+          <span
+            v-if="modelLabel"
+            class="session-model text-2xs px-1.5 py-0.5 rounded bg-platform-surface-muted text-platform-text-muted border border-platform-border/60 truncate"
+            :title="modelFull"
+            data-test="session-model"
+          >
+            {{ modelLabel }}
+          </span>
+        </template>
       </div>
       <div class="session-bottom-right flex items-center gap-1 shrink-0 ml-auto">
         <span

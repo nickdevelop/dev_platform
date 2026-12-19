@@ -32,24 +32,27 @@ const formattedSize = computed(() => formatBytes(props.size))
 
 <template>
   <div class="artifact-toolbar" data-test="artifact-toolbar">
-    <!-- Mode switch buttons -->
-    <div v-if="props.canSwitchMode" class="mode-switch">
-      <button
-        type="button"
-        class="mode-btn"
-        :class="{ 'is-active': props.mode === 'preview' }"
-        @click="emit('update:mode', 'preview')"
-      >
-        预览
-      </button>
-      <button
-        type="button"
-        class="mode-btn"
-        :class="{ 'is-active': props.mode === 'source' }"
-        @click="emit('update:mode', 'source')"
-      >
-        源码
-      </button>
+    <!-- Left controls: mode switch + optional contextual actions -->
+    <div class="toolbar-left">
+      <div v-if="props.canSwitchMode" class="mode-switch">
+        <button
+          type="button"
+          class="mode-btn"
+          :class="{ 'is-active': props.mode === 'preview' }"
+          @click="emit('update:mode', 'preview')"
+        >
+          预览
+        </button>
+        <button
+          type="button"
+          class="mode-btn"
+          :class="{ 'is-active': props.mode === 'source' }"
+          @click="emit('update:mode', 'source')"
+        >
+          源码
+        </button>
+      </div>
+      <slot name="actions" />
     </div>
 
     <!-- Right info & metadata -->
@@ -78,6 +81,12 @@ const formattedSize = computed(() => formatBytes(props.size))
   border-bottom: 1px solid var(--color-border, #e3e6eb);
   flex-shrink: 0;
   font-size: 0.78rem;
+}
+
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .mode-switch {

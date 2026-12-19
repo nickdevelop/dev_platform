@@ -1246,7 +1246,7 @@ describe('HtmlPreviewModal.vue', () => {
 })
 
 describe('HtmlArtifactView.vue', () => {
-  it('renders source CodeView and toolbar with metadata', () => {
+  it('defaults to source CodeView with ArtifactToolbar and hides popout button', () => {
     const wrapper = mount(HtmlArtifactView, {
       props: {
         projectId: 1,
@@ -1258,13 +1258,16 @@ describe('HtmlArtifactView.vue', () => {
     })
 
     expect(wrapper.findComponent(CodeView).exists()).toBe(true)
+    expect(wrapper.find('[data-test="artifact-toolbar"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="popout-preview-btn"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('预览')
+    expect(wrapper.text()).toContain('源码')
     expect(wrapper.text()).toContain('5 行')
     expect(wrapper.text()).toContain('1.0 KB')
     expect(wrapper.text()).toContain('public/index.html')
   })
 
-  it('requests preview ticket and opens HtmlPreviewModal when clicking 预览', async () => {
+  it('previews inline in iframe when switching to 预览 and opens HtmlPreviewModal only on clicking 弹出', async () => {
     const createTicketSpy = vi.spyOn(filesApi, 'createPreviewTicket').mockResolvedValue('mock-random-ticket-123')
 
     const wrapper = mount(HtmlArtifactView, {
@@ -1275,15 +1278,25 @@ describe('HtmlArtifactView.vue', () => {
       },
     })
 
-    const browseBtn = wrapper.find('[data-test="browse-in-browser-btn"]')
-    expect(browseBtn.exists()).toBe(true)
-
-    await browseBtn.trigger('click')
+    const previewBtn = wrapper.findAll('.mode-btn').find((b) => b.text().trim() === '预览')
+    expect(previewBtn?.exists()).toBe(true)
+    await previewBtn!.trigger('click')
     await flushPromises()
 
     expect(createTicketSpy).toHaveBeenCalledWith(42, undefined)
+    const inlineFrame = wrapper.find('[data-test="html-inline-preview-frame"]')
+    expect(inlineFrame.exists()).toBe(true)
+    expect(inlineFrame.attributes('src')).toBe('/api/projects/42/files/preview/mock-random-ticket-123/docs/page.html')
+    expect(inlineFrame.attributes('sandbox')).toBe('allow-scripts allow-forms allow-modals')
+
     const modal = wrapper.findComponent(HtmlPreviewModal)
-    expect(modal.exists()).toBe(true)
+    expect(modal.props('visible')).toBe(false)
+
+    const popoutBtn = wrapper.find('[data-test="popout-preview-btn"]')
+    expect(popoutBtn.exists()).toBe(true)
+    await popoutBtn.trigger('click')
+    await flushPromises()
+
     expect(modal.props('visible')).toBe(true)
     expect(modal.props('previewUrl')).toBe('/api/projects/42/files/preview/mock-random-ticket-123/docs/page.html')
     expect(modal.props('fileName')).toBe('page.html')

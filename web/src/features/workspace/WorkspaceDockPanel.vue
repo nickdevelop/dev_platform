@@ -9,7 +9,7 @@ import {
 } from '../../stores/workspaceDock'
 import { useProjectsStore } from '../../stores/projects'
 import { useWorktreesStore } from '../../stores/worktrees'
-import { FileSidebar, FileViewer } from '../files'
+import { FileBreadcrumbBar, FileSidebar, FileViewer } from '../files'
 import type { CodeCommentCard } from '../files/types'
 import QuickFileSearchDialog from '../../shared/components/quick-search/QuickFileSearchDialog.vue'
 import WorkbenchTabStrip from '../../shared/components/WorkbenchTabStrip.vue'
@@ -317,6 +317,22 @@ const currentDirectory = computed(() => {
           </button>
         </template>
       </WorkbenchTabStrip>
+
+      <!-- File path breadcrumb bar (shown only on opened file tabs) -->
+      <FileBreadcrumbBar
+        v-if="dockStore.currentTab"
+        :project-id="dockStore.currentTab.projectId"
+        :worktree-id="dockStore.currentTab.worktreeId"
+        :project-name="getProjectName(dockStore.currentTab.projectId)"
+        :file-path="dockStore.currentTab.path"
+        :external="dockStore.currentTab.external"
+        @select="(path) => dockStore.openFile({
+          projectId: dockStore.currentTab!.projectId,
+          worktreeId: dockStore.currentTab!.worktreeId,
+          path,
+        })"
+        @open-filetree="dockStore.selectTab(FILE_TREE_TAB_KEY)"
+      />
 
       <!-- Main Dock Body -->
       <div class="dock-body">

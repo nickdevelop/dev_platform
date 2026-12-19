@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { FullScreen } from '@element-plus/icons-vue'
 import { createPreviewTicket, getPreviewFileUrl } from '../../api/files'
+import ArtifactToolbar from './ArtifactToolbar.vue'
 import CodeView from './CodeView.vue'
 import HtmlPreviewModal from './HtmlPreviewModal.vue'
 import type { CodeCommentCard } from './types'
@@ -24,82 +26,104 @@ const emit = defineEmits<{
   'dirty-change': [dirty: boolean]
 }>()
 
+const mode = ref<'preview' | 'source'>('source')
 const isModalVisible = ref(false)
 const previewUrl = ref('')
 const isLoadingTicket = ref(false)
 const errorMessage = ref('')
+let ticketSeq = 0
 
 const fileName = computed(() => {
   const parts = props.filePath.replace(/\\/g, '/').split('/')
   return parts[parts.length - 1] || props.filePath
 })
 
-function formatBytes(bytes?: number): string {
-  if (bytes === undefined || bytes === null || isNaN(bytes)) return ''
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-const formattedSize = computed(() => formatBytes(props.fileSize))
-
-async function openInBrowserModal() {
-  if (isLoadingTicket.value) return
+async function ensurePreviewUrl(force = false): Promise<string> {
+  if (!force && previewUrl.value) return previewUrl.value
+  const seq = ++ticketSeq
   isLoadingTicket.value = true
   errorMessage.value = ''
   try {
     const ticket = await createPreviewTicket(props.projectId, props.worktreeId)
-    previewUrl.value = getPreviewFileUrl(props.projectId, ticket, props.filePath)
-    isModalVisible.value = true
+    if (seq !== ticketSeq) return ''
+    const url = getPreviewFileUrl(props.projectId, ticket, props.filePath)
+    previewUrl.value = url
+    return url
   } catch (err) {
+    if (seq !== ticketSeq) return ''
+    previewUrl.value = ''
     errorMessage.value = err instanceof Error ? err.message : '获取预览凭据失败'
+    return ''
   } finally {
-    isLoadingTicket.value = false
+    if (seq === ticketSeq) {
+      isLoadingTicket.value = false
+    }
+  }
+}
+
+watch(
+  [mode, () => props.projectId, () => props.worktreeId, () => props.filePath],
+  ([nextMode], [prevMode, prevProj, prevWt, prevPath]) => {
+    const targetChanged =
+      props.projectId !== prevProj ||
+      props.worktreeId !== prevWt ||
+      props.filePath !== prevPath
+
+    if (targetChanged) {
+      previewUrl.value = ''
+      errorMessage.value = ''
+    }
+
+    if (nextMode === 'preview' && (targetChanged || prevMode !== 'preview' || !previewUrl.value)) {
+      void ensurePreviewUrl(true)
+    }
+  },
+)
+
+// Refresh inline preview after a file save completes while in preview mode.
+watch(
+  () => props.content,
+  (next, prev) => {
+    if (next !== prev && mode.value === 'preview') {
+      void ensurePreviewUrl(true)
+    }
+  },
+)
+
+async function openPopoutModal() {
+  const url = await ensurePreviewUrl(false)
+  if (url) {
+    isModalVisible.value = true
   }
 }
 </script>
 
 <template>
   <div class="html-artifact-view" data-test="html-artifact-view">
-    <!-- Top toolbar with '预览' and file metadata -->
-    <div class="html-toolbar" data-test="html-toolbar">
-      <div class="toolbar-left">
-        <button
-          type="button"
-          class="browse-btn"
+    <ArtifactToolbar
+      v-model:mode="mode"
+      :size="props.fileSize"
+      :lines="props.lines"
+      :file-path="props.filePath"
+    >
+      <template #actions>
+        <el-button
+          v-if="mode === 'preview'"
+          size="small"
+          :icon="FullScreen"
           :disabled="isLoadingTicket"
-          title="在独立弹窗中渲染预览此 HTML 页面"
-          data-test="browse-in-browser-btn"
-          @click="openInBrowserModal"
+          title="弹出弹窗预览此 HTML 页面"
+          data-test="popout-preview-btn"
+          @click="openPopoutModal"
         >
-          <span class="btn-icon">
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6">
-              <circle cx="8" cy="8" r="6.5" />
-              <ellipse cx="8" cy="8" rx="3" ry="6.5" />
-              <line x1="1.5" y1="8" x2="14.5" y2="8" />
-            </svg>
-          </span>
-          <span>{{ isLoadingTicket ? '准备预览中…' : '预览' }}</span>
-        </button>
-        <span v-if="errorMessage" class="error-inline">{{ errorMessage }}</span>
-      </div>
+          弹出
+        </el-button>
+      </template>
+    </ArtifactToolbar>
 
-      <div class="toolbar-meta">
-        <span v-if="props.lines !== undefined && props.lines > 0" class="meta-item">
-          {{ props.lines }} 行
-        </span>
-        <span v-if="formattedSize" class="meta-item">
-          {{ formattedSize }}
-        </span>
-        <span v-if="props.filePath" class="meta-item path-item" :title="props.filePath">
-          {{ props.filePath }}
-        </span>
-      </div>
-    </div>
-
-    <!-- Code view body -->
-    <div class="html-source-area">
+    <div class="view-content">
       <CodeView
+        v-if="mode === 'source'"
         :content="props.content"
         :file-path="props.filePath"
         :editable="props.editable"
@@ -110,9 +134,26 @@ async function openInBrowserModal() {
         @save="emit('save', $event)"
         @dirty-change="emit('dirty-change', $event)"
       />
+
+      <div v-else class="html-preview-stage" data-test="html-inline-preview">
+        <div v-if="isLoadingTicket" class="preview-state" role="status">
+          正在准备预览…
+        </div>
+        <div v-else-if="errorMessage" class="preview-state is-error" role="alert">
+          <span>{{ errorMessage }}</span>
+          <el-button size="small" @click="ensurePreviewUrl(true)">重试</el-button>
+        </div>
+        <iframe
+          v-else-if="previewUrl"
+          class="html-inline-frame"
+          :src="previewUrl"
+          sandbox="allow-scripts allow-forms allow-modals"
+          data-test="html-inline-preview-frame"
+        />
+      </div>
     </div>
 
-    <!-- HTML Preview Modal -->
+    <!-- HTML Preview Modal (opened via '弹出' button) -->
     <HtmlPreviewModal
       :visible="isModalVisible"
       :file-name="fileName"
@@ -128,89 +169,45 @@ async function openInBrowserModal() {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--color-surface, #ffffff);
+  background: var(--color-surface);
   overflow: hidden;
 }
 
-.html-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 36px;
-  padding: 0 12px;
-  background: var(--color-surface-muted, #f8fafc);
-  border-bottom: 1px solid var(--color-border, #e3e6eb);
-  flex-shrink: 0;
-  font-size: 0.78rem;
-}
-
-.toolbar-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.browse-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 4px;
-  border: 1px solid var(--color-primary, #2563eb);
-  background: var(--color-primary, #2563eb);
-  color: #ffffff;
-  font-size: 0.76rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.15);
-}
-
-.browse-btn:hover:not(:disabled) {
-  background: var(--color-primary-hover, #1d4ed8);
-  border-color: var(--color-primary-hover, #1d4ed8);
-}
-
-.browse-btn:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
-}
-
-.btn-icon {
-  font-size: 0.85rem;
-  line-height: 1;
-}
-
-.error-inline {
-  color: var(--color-danger, #b91c1c);
-  font-size: 0.75rem;
-}
-
-.toolbar-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
-  overflow: hidden;
-}
-
-.meta-item {
-  white-space: nowrap;
-}
-
-.path-item {
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl;
-  text-align: left;
-}
-
-.html-source-area {
+.view-content {
   flex: 1;
   min-height: 0;
   position: relative;
+  overflow: hidden;
+}
+
+.html-preview-stage {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+}
+
+.preview-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: var(--text-size-12);
+  color: var(--color-text-muted);
+}
+
+.preview-state.is-error {
+  color: var(--color-danger);
+}
+
+.html-inline-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+  background: #ffffff;
 }
 </style>
