@@ -3,7 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useProjectsStore } from '../stores/projects'
 import ProjectsManagementDialog from '../features/projects/ProjectsManagementDialog.vue'
-import TaskChatDialog from '../features/tasks/TaskChatDialog.vue'
+import TaskRunDrawer from '../features/tasks/TaskRunDrawer.vue'
 
 describe('projects management, display ordering, and task dialog minimal mode', () => {
   beforeEach(() => {
@@ -58,16 +58,26 @@ describe('projects management, display ordering, and task dialog minimal mode', 
     expect(wrapper.text()).toContain('项目列表与显示设置')
   })
 
-  it('renders TaskChatDialog with minimal mode (hide-side-rail) and moderate size', async () => {
-    const wrapper = mount(TaskChatDialog, {
+  it('renders TaskRunDrawer with minimal mode (hide-side-rail) and metadata strip', async () => {
+    const wrapper = mount(TaskRunDrawer, {
       props: {
-        title: '测试任务对话',
+        visible: true,
+        taskTitle: '测试任务对话',
         projectId: 1,
-        sessionId: 'ses-task-1',
+        run: {
+          id: 1,
+          taskId: 1,
+          sessionId: 'ses-task-1',
+          triggerType: 'manual',
+          status: 'success',
+          prompt: '执行检查',
+          triggeredAt: '2026-12-20T01:00:00Z',
+          createdAt: '2026-12-20T01:00:00Z',
+        },
       },
       global: {
         stubs: {
-          Teleport: true,
+          ElDrawer: { template: '<div data-test="task-run-drawer"><slot name="header" /><slot /></div>' },
           SessionChatPanel: {
             props: ['projectId', 'sessionId', 'hideSideRail'],
             template: '<div class="stubbed-session-panel" :data-hide-rail="String(hideSideRail)"></div>',

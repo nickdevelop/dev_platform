@@ -270,9 +270,11 @@ const emptyHint = computed(() =>
             <el-table-column label="AI 员工 / 岗位" min-width="190" show-overflow-tooltip>
               <template #default="{ row }">
                 <div class="flex items-center gap-2.5 min-w-0">
-                  <span class="row-monogram" :style="{ background: row.color || 'var(--color-primary)' }">
-                    {{ row.name.slice(0, 1) }}
-                  </span>
+                  <span
+                    class="row-color-bar"
+                    :style="{ background: row.color || 'var(--color-primary)' }"
+                    aria-hidden="true"
+                  />
                   <span class="font-medium text-foreground truncate">{{ row.name }}</span>
                   <span class="id-chip font-mono">#{{ row.id }}</span>
                 </div>
@@ -396,17 +398,11 @@ const emptyHint = computed(() =>
 
 /* The employee's identity colour is data, so it rides on the monogram chip
    instead of appearing as a second badge. */
-.row-monogram {
-  width: 24px;
-  height: 24px;
+.row-color-bar {
+  width: 3px;
+  height: 22px;
   flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius);
-  font-size: var(--text-size-12);
-  font-weight: 600;
-  color: #fff;
+  border-radius: 1px;
 }
 
 .id-chip {

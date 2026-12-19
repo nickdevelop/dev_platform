@@ -695,19 +695,16 @@ const emptyHint = computed(() => {
 
           <div class="list-band-table">
             <el-table :data="pagedModels" row-key="id" height="100%" data-test="model-table">
-              <el-table-column label="模型 ID" min-width="160" show-overflow-tooltip>
+              <el-table-column label="模型与 ID" min-width="220" show-overflow-tooltip>
                 <template #default="{ row }">
-                  <code class="path-code">{{ row.modelId }}</code>
+                  <div class="model-cell-stack">
+                    <span class="font-medium text-foreground truncate">{{ row.name }}</span>
+                    <code class="model-cell-id font-mono truncate">{{ row.modelId }}</code>
+                  </div>
                 </template>
               </el-table-column>
 
-              <el-table-column label="名称" min-width="140" show-overflow-tooltip>
-                <template #default="{ row }">
-                  <span class="font-medium text-foreground">{{ row.name }}</span>
-                </template>
-              </el-table-column>
-
-              <el-table-column label="类型" width="92">
+              <el-table-column label="类型" width="90">
                 <template #default="{ row }">
                   <el-tag
                     :class="[
@@ -723,7 +720,7 @@ const emptyHint = computed(() => {
                 </template>
               </el-table-column>
 
-              <el-table-column label="能力 / 规格" min-width="140">
+              <el-table-column label="能力 / 规格" min-width="128">
                 <template #default="{ row }">
                   <template v-if="effectiveModelType(row as ModelDto) === 'embedding'">
                     <span class="font-mono text-platform-text-muted">
@@ -759,15 +756,11 @@ const emptyHint = computed(() => {
                 </template>
               </el-table-column>
 
-              <el-table-column label="上下文" width="84" align="right">
-                <template #default="{ row }">
-                  <span class="font-mono">{{ row.contextTokens ? formatTokens(row.contextTokens) : '-' }}</span>
-                </template>
-              </el-table-column>
-
-              <el-table-column label="输出" width="84" align="right">
+              <el-table-column label="上下文 / 输出" width="112" align="right">
                 <template #default="{ row }">
                   <span class="font-mono">
+                    {{ row.contextTokens ? formatTokens(row.contextTokens) : '-' }}
+                    <span class="text-platform-text-muted"> / </span>
                     {{
                       effectiveModelType(row as ModelDto) === 'embedding'
                         ? '-'
@@ -1123,5 +1116,17 @@ const emptyHint = computed(() => {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.model-cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.model-cell-id {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
 }
 </style>

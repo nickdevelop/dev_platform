@@ -281,45 +281,47 @@ async function handleDeletePlugin(plugin: CoderPlugin) {
         </div>
       </section>
 
-      <!-- Section 2: AGENTS.md Hierarchy Cascade -->
-      <section class="surface-card" aria-labelledby="coder-rules-title">
-        <header class="surface-card-head">
-          <h2 id="coder-rules-title" class="surface-card-title">规范注入与上下文分层体系</h2>
-          <p class="surface-card-desc">
-            系统在每轮会话发起前，按由浅入深的优先级分层装配 System Prompt，确保平台级约束与项目级工程标准严格执行。
-          </p>
-        </header>
-        <div class="form-measure">
-          <ol class="cascade-list">
-            <li v-for="rule in ruleLayers" :key="rule.num" class="cascade-item">
-              <span class="cascade-num font-mono">{{ rule.num }}</span>
-              <div class="cascade-body">
-                <div class="cascade-head">
-                  <strong class="cascade-title">{{ rule.title }}</strong>
-                  <code class="cascade-path font-mono">{{ rule.path }}</code>
+      <!-- Section 2: AGENTS.md Hierarchy Cascade (collapsed inside modal) -->
+      <details class="spec-fold" :open="!props.hideHeader" aria-labelledby="coder-rules-title">
+        <summary class="spec-fold-summary">
+          <span id="coder-rules-title">规范注入与上下文分层体系（只读参考）</span>
+          <span class="field-hint font-mono">4 层</span>
+        </summary>
+        <div class="spec-fold-body">
+          <div class="form-measure">
+            <ol class="cascade-list">
+              <li v-for="rule in ruleLayers" :key="rule.num" class="cascade-item">
+                <span class="cascade-num font-mono">{{ rule.num }}</span>
+                <div class="cascade-body">
+                  <div class="cascade-head">
+                    <strong class="cascade-title">{{ rule.title }}</strong>
+                    <code class="cascade-path font-mono">{{ rule.path }}</code>
+                  </div>
+                  <p class="cascade-desc">{{ rule.desc }}</p>
                 </div>
-                <p class="cascade-desc">{{ rule.desc }}</p>
-              </div>
-            </li>
-          </ol>
+              </li>
+            </ol>
+          </div>
         </div>
-      </section>
+      </details>
 
-      <!-- Section 3: Workspace Tools Summary -->
-      <section class="surface-card" aria-labelledby="coder-tools-title">
-        <header class="surface-card-head">
-          <h2 id="coder-tools-title" class="surface-card-title">工作空间与内核编排工具集</h2>
-          <p class="surface-card-desc">会话编码引擎在工作树隔离环境中开箱即用 8 项工作区基础工具及 2 项内核编排工具（任务锚点 / 探索子代理）。</p>
-        </header>
-        <div class="form-measure">
-          <div class="option-card-grid">
-            <div v-for="tool in workspaceTools" :key="tool.name" class="option-card-item tool-cell">
-              <span class="tool-name font-mono">{{ tool.name }}</span>
-              <span class="tool-label">{{ tool.label }}</span>
+      <!-- Section 3: Workspace Tools Summary (collapsed inside modal) -->
+      <details class="spec-fold" :open="!props.hideHeader" aria-labelledby="coder-tools-title">
+        <summary class="spec-fold-summary">
+          <span id="coder-tools-title">工作空间与内核编排工具集（只读参考）</span>
+          <span class="field-hint font-mono">{{ workspaceTools.length }} 项工具</span>
+        </summary>
+        <div class="spec-fold-body">
+          <div class="form-measure">
+            <div class="option-card-grid">
+              <div v-for="tool in workspaceTools" :key="tool.name" class="option-card-item tool-cell">
+                <span class="tool-name font-mono">{{ tool.name }}</span>
+                <span class="tool-label">{{ tool.label }}</span>
+              </div>
             </div>
           </div>
         </div>
-      </section>
+      </details>
 
       <!-- Section 4: Coder Hook Plugins (Preview) -->
       <section class="surface-card" aria-labelledby="coder-plugins-title">
@@ -374,25 +376,27 @@ async function handleDeletePlugin(plugin: CoderPlugin) {
         </div>
       </section>
 
-      <!-- Section 5: Extensibility Slots -->
-      <section class="surface-card" aria-labelledby="coder-ext-title">
-        <header class="surface-card-head surface-card-head-split">
-          <h2 id="coder-ext-title" class="surface-card-title">规划中扩展能力</h2>
-          <span class="field-hint font-mono">规划中</span>
-        </header>
-        <div class="form-measure">
-          <ul class="roadmap-list">
-            <li>
-              <strong class="roadmap-term">沙箱容器执行隔离</strong>
-              <span class="roadmap-desc">将高危 Bash 命令调度至轻量 Docker 或 MicroVM 运行时中，保障宿主数据安全。</span>
-            </li>
-            <li>
-              <strong class="roadmap-term">编码 MCP 插件</strong>
-              <span class="roadmap-desc">为编码 Agent 挂载数据库连接器、OpenAPI 接口解析等外部专业能力。</span>
-            </li>
-          </ul>
+      <!-- Section 5: Extensibility Slots (collapsed inside modal) -->
+      <details class="spec-fold" :open="!props.hideHeader" aria-labelledby="coder-ext-title">
+        <summary class="spec-fold-summary">
+          <span id="coder-ext-title">规划中扩展能力（只读参考）</span>
+          <span class="field-hint font-mono">2 项</span>
+        </summary>
+        <div class="spec-fold-body">
+          <div class="form-measure">
+            <ul class="roadmap-list">
+              <li>
+                <strong class="roadmap-term">沙箱容器执行隔离</strong>
+                <span class="roadmap-desc">将高危 Bash 命令调度至轻量 Docker 或 MicroVM 运行时中，保障宿主数据安全。</span>
+              </li>
+              <li>
+                <strong class="roadmap-term">编码 MCP 插件</strong>
+                <span class="roadmap-desc">为编码 Agent 挂载数据库连接器、OpenAPI 接口解析等外部专业能力。</span>
+              </li>
+            </ul>
+          </div>
         </div>
-      </section>
+      </details>
     </div>
     <div v-else class="page-scroll-body">
       <el-skeleton :rows="3" />
@@ -610,5 +614,35 @@ async function handleDeletePlugin(plugin: CoderPlugin) {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.spec-fold {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.spec-fold-summary {
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.spec-fold[open] .spec-fold-summary {
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
+.spec-fold-body {
+  padding: 12px 16px;
+  background: var(--color-surface-muted);
 }
 </style>

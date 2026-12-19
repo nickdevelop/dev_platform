@@ -267,7 +267,7 @@ async function onDeleteNode(node: KnowledgeTreeNode) {
 
 <style scoped>
 .tree-pane {
-  width: 224px;
+  width: 248px;
   flex-shrink: 0;
   border-right: 1px solid var(--color-border);
   display: flex;

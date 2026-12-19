@@ -117,6 +117,42 @@ describe('knowledge feature', () => {
     })
   })
 
+  it('renders KnowledgeOverviewPage on /knowledge with stats, table and AI drawer toggle', async () => {
+    const router = createAppRouter()
+    await router.push('/knowledge')
+    await router.isReady()
+
+    const sessions = useSessionsStore()
+    vi.spyOn(sessions, 'loadSessions').mockResolvedValue()
+
+    const wrapper = mount(KnowledgeView, {
+      global: {
+        plugins: [router],
+        stubs: {
+          SessionChatPanel: true,
+          ModelSelect: true,
+        },
+      },
+    })
+    await flushPromises()
+
+    const store = useKnowledgeStore()
+    expect(wrapper.find('[data-test="knowledge-overview-page"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="kb-stat-all"]').text()).toContain('2')
+    expect(wrapper.find('[data-test="kb-stat-inbox"]').text()).toContain('1')
+    expect(wrapper.find('[data-test="kb-row-inbox"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="kb-row-arch-specs"]').exists()).toBe(true)
+
+    expect(store.aiDrawerOpen).toBe(false)
+    const toggleBtn = wrapper.find('[data-test="kb-toggle-ai-btn"]')
+    expect(toggleBtn.text()).toBe('AI 整理助手')
+    await toggleBtn.trigger('click')
+    expect(store.aiDrawerOpen).toBe(true)
+    expect(toggleBtn.text()).toBe('收起 AI 整理')
+    await toggleBtn.trigger('click')
+    expect(store.aiDrawerOpen).toBe(false)
+  })
+
   it('loads workspace, bases, tree and opens first document in preview mode without split', async () => {
     const router = createAppRouter()
     await router.push('/knowledge/inbox')
@@ -142,6 +178,10 @@ describe('knowledge feature', () => {
     await flushPromises()
 
     const store = useKnowledgeStore()
+    expect(wrapper.find('[data-test="knowledge-workspace-page"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="kb-back-overview-btn"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="kb-header-switcher"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="kb-toggle-tree-btn"]').exists()).toBe(true)
     expect(store.workspace?.organizerProjectId).toBe(99)
     expect(store.bases).toHaveLength(2)
     expect(store.activeDocPath).toBe('2026-12-15-note.md')
@@ -158,7 +198,7 @@ describe('knowledge feature', () => {
     // AI organizer drawer defaults to collapsed and can be toggled open/closed
     expect(store.aiDrawerOpen).toBe(false)
     const toggleBtn = wrapper.find('[data-test="kb-toggle-ai-btn"]')
-    expect(toggleBtn.text()).toBe('展开 AI 整理')
+    expect(toggleBtn.text()).toBe('AI 整理助手')
     await toggleBtn.trigger('click')
     expect(store.aiDrawerOpen).toBe(true)
     expect(toggleBtn.text()).toBe('收起 AI 整理')

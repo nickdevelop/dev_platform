@@ -277,18 +277,30 @@ async function handleSetShortcut(conn: ServerConnection) {
         </header>
 
         <el-table :data="connections" row-key="id" data-test="connection-table">
-          <el-table-column label="服务名称" min-width="110" show-overflow-tooltip>
+          <el-table-column label="服务与地址" min-width="260" show-overflow-tooltip>
             <template #default="{ row }">
-              <div class="flex items-center gap-2 min-w-0">
-                <el-icon class="conn-glyph" :size="14">
-                  <component :is="row.type === 'local' ? Monitor : Link" />
-                </el-icon>
-                <span class="font-medium truncate">{{ row.name }}</span>
+              <div class="cell-stack">
+                <div class="flex items-center gap-2 min-w-0">
+                  <el-icon class="conn-glyph" :size="14">
+                    <component :is="row.type === 'local' ? Monitor : Link" />
+                  </el-icon>
+                  <span class="font-medium truncate">{{ row.name }}</span>
+                  <el-tag
+                    v-if="row.id === shortcutConnectionId"
+                    type="warning"
+                    disable-transitions
+                    :data-test="`tag-shortcut-${row.id}`"
+                  >
+                    快捷默认
+                  </el-tag>
+                </div>
+                <span v-if="row.type === 'local'" class="cell-sub">{{ localAddress }}</span>
+                <code v-else class="cell-sub font-mono">{{ row.url }}</code>
               </div>
             </template>
           </el-table-column>
 
-          <el-table-column label="部署形态" width="72">
+          <el-table-column label="形态" width="72">
             <template #default="{ row }">
               <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" disable-transitions>
                 {{ row.type === 'local' ? '本地' : '远程' }}
@@ -296,37 +308,20 @@ async function handleSetShortcut(conn: ServerConnection) {
             </template>
           </el-table-column>
 
-          <el-table-column label="服务地址" min-width="140" show-overflow-tooltip>
+          <el-table-column label="状态" width="128">
             <template #default="{ row }">
-              <span v-if="row.type === 'local'">{{ localAddress }}</span>
-              <code v-else class="path-code">{{ row.url }}</code>
+              <el-tag
+                v-if="stateTag(row as ServerConnection)"
+                :type="stateTag(row as ServerConnection)!.type"
+                disable-transitions
+              >
+                {{ stateTag(row as ServerConnection)!.text }}
+              </el-tag>
+              <span v-else class="text-platform-text-muted">未打开</span>
             </template>
           </el-table-column>
 
-          <el-table-column label="状态" width="144">
-            <template #default="{ row }">
-              <div class="inline-flex items-center gap-1 flex-wrap">
-                <el-tag
-                  v-if="stateTag(row as ServerConnection)"
-                  :type="stateTag(row as ServerConnection)!.type"
-                  disable-transitions
-                >
-                  {{ stateTag(row as ServerConnection)!.text }}
-                </el-tag>
-                <span v-else class="text-platform-text-muted">未打开</span>
-                <el-tag
-                  v-if="row.id === shortcutConnectionId"
-                  type="warning"
-                  disable-transitions
-                  :data-test="`tag-shortcut-${row.id}`"
-                >
-                  快捷默认
-                </el-tag>
-              </div>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="操作" width="236" align="right" fixed="right">
+          <el-table-column label="操作" width="220" align="right" fixed="right">
             <template #default="{ row }">
               <div class="inline-flex items-center gap-1">
                 <el-button
@@ -520,6 +515,21 @@ async function handleSetShortcut(conn: ServerConnection) {
 .conn-glyph {
   flex: none;
   color: var(--color-text-muted);
+}
+
+.cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cell-sub {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .path-code {

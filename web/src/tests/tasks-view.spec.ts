@@ -1,4 +1,4 @@
-// Unit tests for TasksView.vue
+// Unit tests for TasksView.vue (Task Console route dispatcher)
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -95,28 +95,39 @@ describe('TasksView Workspace View', () => {
     vi.unstubAllGlobals()
   })
 
-  it('renders empty workbench when no tasks exist', async () => {
+  it('renders empty welcome card on /tasks when no tasks exist', async () => {
     const wrapper = await mountView([], { name: 'tasks' })
     expect(wrapper.find('.page-header').exists()).toBe(true)
     expect(wrapper.find('[data-test="btn-header-new-task"]').exists()).toBe(true)
-    expect(wrapper.find('.tasks-master-detail').exists()).toBe(true)
     expect(wrapper.find('[data-test="empty-workbench"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="btn-create-first-task"]').exists()).toBe(true)
   })
 
-  it('renders TaskCreatePanel when route is task-new', async () => {
+  it('renders overview table on /tasks when tasks exist without auto-redirecting', async () => {
+    const wrapper = await mountView([mockTask({ id: 9, title: '每日巡检' })], { name: 'tasks' })
+    expect(routerReplace).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="tasks-list-page"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="tasks-table"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('每日巡检')
+  })
+
+  it('renders TaskFormPage in create mode when route is task-new', async () => {
     const wrapper = await mountView([], { name: 'task-new' })
     expect(wrapper.find('[data-test="task-create-panel"]').exists()).toBe(true)
   })
 
-  it('renders TaskDetailView inside Master-Detail split when a task is selected', async () => {
+  it('renders TaskFormPage in edit mode when route is task-edit', async () => {
+    const t = mockTask({ id: 9, title: '特定任务' })
+    const wrapper = await mountView([t], { name: 'task-edit', params: { taskId: '9' } })
+    expect(wrapper.find('[data-test="task-edit-panel"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('编辑任务：特定任务')
+  })
+
+  it('renders TaskDetailView when a task is selected', async () => {
     const t = mockTask({ id: 9, title: '特定任务' })
     const wrapper = await mountView([t], { name: 'task-detail', params: { taskId: '9' } })
 
-    expect(wrapper.find('[data-test="tasks-master-col"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="tasks-detail-col"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="task-detail-view"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="task-summary-card"]').exists()).toBe(true)
     expect(wrapper.find('.task-title').text()).toBe('特定任务')
   })
 })

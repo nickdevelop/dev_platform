@@ -2,17 +2,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { Task, TaskRun } from '../api/tasks'
-import TaskCreatePanel from '../features/tasks/TaskCreatePanel.vue'
+import TaskFormPage from '../features/tasks/TaskFormPage.vue'
 import TaskDetailView from '../features/tasks/TaskDetailView.vue'
+
+const routerPush = vi.fn()
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: routerPush }),
+}))
 
 describe('Tasks Module Unit Tests', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
     localStorage.clear()
+    routerPush.mockClear()
   })
 
-  it('TaskCreatePanel renders template inputs and execution mode choices', async () => {
+  it('TaskFormPage renders template inputs, execution mode choices and live preview', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -34,31 +40,31 @@ describe('Tasks Module Unit Tests', () => {
       }),
     )
 
-    const wrapper = mount(TaskCreatePanel, {
+    const wrapper = mount(TaskFormPage, {
       props: {
         initialProjectId: 1,
       },
     })
     await flushPromises()
 
-    // 1. Task title and standard task elements exist
-    expect(wrapper.find('#task-title').exists()).toBe(true)
-    expect(wrapper.text()).toContain('创建任务')
+    expect(wrapper.find('[data-test="input-task-title"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="btn-submit-task"]').text()).toContain('创建任务')
+    expect(wrapper.text()).toContain('配置预览')
 
-    // 2. Execution mode choices
     const modeCards = wrapper.findAll('.mode-card')
     expect(modeCards.length).toBe(3)
     expect(wrapper.text()).toContain('手动执行')
-    expect(wrapper.text()).toContain('定时执行')
-    expect(wrapper.text()).toContain('周期执行')
+    expect(wrapper.text()).toContain('定时单次')
+    expect(wrapper.text()).toContain('Cron 周期')
 
-    // 3. Switch to cron shows cron config
+    // Switch to cron shows cron builder and forecast preview
     await modeCards[2].trigger('click')
     await flushPromises()
-    expect(wrapper.find('#cron-expr').exists()).toBe(true)
+    expect(wrapper.find('#task-cron-expr').exists()).toBe(true)
+    expect(wrapper.text()).toContain('接下来 5 次触发')
   })
 
-  it('TaskDetailView renders session template, manual trigger, and task runs table', async () => {
+  it('TaskDetailView renders runs table, error summary, and opens TaskRunDrawer', async () => {
     const mockTask: Task = {
       id: 10,
       title: '生产环境巡检',
@@ -89,6 +95,18 @@ describe('Tasks Module Unit Tests', () => {
         finishedAt: '2026-10-19T09:01:30Z',
         createdAt: '2026-10-19T09:00:00Z',
       },
+      {
+        id: 102,
+        taskId: 10,
+        sessionId: 'sess_task_102',
+        triggerType: 'cron',
+        status: 'failed',
+        prompt: '请检查生产环境错误日志并汇总',
+        error: 'Agent timeout after 300s',
+        triggeredAt: '2026-10-20T09:00:00Z',
+        finishedAt: '2026-10-20T09:05:00Z',
+        createdAt: '2026-10-20T09:00:00Z',
+      },
     ]
 
     vi.stubGlobal(
@@ -113,36 +131,30 @@ describe('Tasks Module Unit Tests', () => {
       },
       global: {
         stubs: {
-          TaskChatDialog: {
-            props: ['title', 'projectId', 'sessionId', 'backend', 'model'],
-            template: '<div data-test="task-chat-dialog" :data-session="sessionId">{{ title }}</div>',
+          TaskRunDrawer: {
+            props: ['visible', 'taskTitle', 'projectId', 'run'],
+            template: '<div v-if="visible" data-test="task-run-drawer" :data-session="run?.sessionId">{{ taskTitle }}</div>',
           },
         },
       },
     })
     await flushPromises()
 
-    // Header info
     expect(wrapper.find('.task-title').text()).toBe('生产环境巡检')
-    expect(wrapper.find('.btn-trigger').exists()).toBe(true)
+    expect(wrapper.find('[data-test="btn-trigger-task"]').exists()).toBe(true)
 
-    // Template overview
-    expect(wrapper.find('.template-content').text()).toBe('请检查生产环境错误日志并汇总')
-
-    // Runs Table
     const table = wrapper.find('[data-test="task-runs-table"]')
     expect(table.exists()).toBe(true)
-    expect(wrapper.findAll('[data-test="task-run-row"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-test="task-run-row"]')).toHaveLength(2)
     expect(wrapper.text()).toContain('#101')
-    expect(wrapper.text()).toContain('手动触发')
-    expect(wrapper.text()).toContain('sess_task_101')
+    expect(wrapper.text()).toContain('Agent timeout after 300s')
 
-    // Click "查看会话" button opens session modal with session id
+    // Click "查看会话" opens the drawer
     await wrapper.find('[data-test="btn-view-session"]').trigger('click')
     await flushPromises()
 
-    const dialog = wrapper.find('[data-test="task-chat-dialog"]')
-    expect(dialog.exists()).toBe(true)
-    expect(dialog.attributes('data-session')).toBe('sess_task_101')
+    const drawer = wrapper.find('[data-test="task-run-drawer"]')
+    expect(drawer.exists()).toBe(true)
+    expect(drawer.attributes('data-session')).toBe('sess_task_101')
   })
 })

@@ -1,32 +1,18 @@
 <script setup lang="ts">
-// OrgPromptsView: AI prompt governance in the organization center.
-// Role and workflow templates referenced by assistants, employees and teams.
-//
-// Element Plus carries the interaction surface: the list is an `el-table` (the
-// same part the other three organization pages use, so a prompt row behaves like
-// an assistant row), the row above it is the shared `ListToolbar` (create on the
-// left, 类型 `el-select` + keyword `el-input` + 搜索 / 重置 on the right), and
-// destructive work goes through `ElMessageBox` with the result reported by
-// `ElMessage`.
-//
-// The list deliberately does not preview the prompt body: a body is a thousand
-// characters of markdown, and one clipped column of it tells you nothing. The
-// body belongs to the editor (编辑) and to 复制, both one click away. The search
-// field still matches against it.
-//
-// Which editor is open lives in the URL (`?action=new` / `?edit=<id>`), exactly
-// like the other three organization pages, so a pasted link opens the same thing
-// a click does.
+// OrgPromptsView: Master-Detail reading & governance workbench for AI prompts.
+// Left pane: segmented type filter (all/role/flow), search input, and compact list
+// with 2px accent selection indicator. Right pane: full prompt detail with
+// Source / Preview toggle, copy, edit dialog and delete actions.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { EditPen, Plus } from '@element-plus/icons-vue'
+import { CopyDocument, Delete, Edit, EditPen, Plus, Search } from '@element-plus/icons-vue'
 import { formatListTime } from '../../../shared/format'
 import { usePromptsStore } from '../../../stores/prompts'
 import type { Prompt, PromptType } from '../../../api/prompts'
 import { PromptManageDialog } from '../../prompts'
-import ListToolbar from '../../../shared/components/ListToolbar.vue'
 import ListEmptyState from '../../../shared/components/ListEmptyState.vue'
+import MarkdownPreview from '../../../shared/components/MarkdownPreview.vue'
 
 type PromptFilter = 'all' | 'role' | 'flow'
 
@@ -43,11 +29,10 @@ const route = useRoute()
 const router = useRouter()
 const promptsStore = usePromptsStore()
 
-// The keyword in the field is a draft; the table only follows it on 搜索 / Enter
-// (ListToolbar), while the type filter applies immediately.
-const keywordDraft = ref('')
 const keyword = ref('')
 const filter = ref<PromptFilter>('all')
+const selectedId = ref<number | null>(null)
+const previewMode = ref<'preview' | 'source'>('source')
 const showEditDialog = ref(false)
 const editingPrompt = ref<Prompt | null>(null)
 
@@ -56,53 +41,20 @@ onMounted(async () => {
     await promptsStore.loadPrompts()
   }
   syncRouteState()
+  ensureSelection()
 })
 
 watch(
   () => [route.query, promptsStore.prompts],
   () => {
     syncRouteState()
+    ensureSelection()
   },
   { deep: true },
 )
 
-// The URL is the source of truth for which editor is open.
-function syncRouteState() {
-  if (route.query.action === 'new') {
-    editingPrompt.value = null
-    showEditDialog.value = true
-  } else if (route.query.edit) {
-    const target = (promptsStore.prompts || []).find((x) => x.id === Number(route.query.edit))
-    if (target) {
-      editingPrompt.value = target
-      showEditDialog.value = true
-    }
-  } else if (showEditDialog.value) {
-    showEditDialog.value = false
-    editingPrompt.value = null
-  }
-}
-
 const roleCount = computed(() => (promptsStore.prompts || []).filter((p) => p.type === 'role').length)
 const flowCount = computed(() => (promptsStore.prompts || []).filter((p) => p.type === 'flow').length)
-
-// The counts ride along in the segment labels, so the filter always states what
-// clicking it will show.
-const filterOptions = computed(() => [
-  { label: `全部 (${promptsStore.prompts.length})`, value: 'all' as PromptFilter },
-  { label: `角色类 (${roleCount.value})`, value: 'role' as PromptFilter },
-  { label: `流程类 (${flowCount.value})`, value: 'flow' as PromptFilter },
-])
-
-function applySearch() {
-  keyword.value = keywordDraft.value.trim()
-}
-
-function resetSearch() {
-  keywordDraft.value = ''
-  keyword.value = ''
-  filter.value = 'all'
-}
 
 const filteredPrompts = computed(() => {
   let list = promptsStore.prompts || []
@@ -119,30 +71,48 @@ const filteredPrompts = computed(() => {
   )
 })
 
-// 分页固定坐在主体底部：表格只铺当前页，正文自己滚。
-// 条数预设走 10 / 20 / 50：10 在一屏 34px 行高里是看得完的一页，50 是“我就是想
-// 一口气扫完”时的退路。
-const page = ref(1)
-const pageSize = ref(10)
-const pageSizes = [10, 20, 50]
-const totalRows = computed(() => filteredPrompts.value.length)
-const pagedPrompts = computed(() => {
-  const start = (page.value - 1) * pageSize.value
-  return filteredPrompts.value.slice(start, start + pageSize.value)
+watch(filteredPrompts, () => {
+  ensureSelection()
 })
 
-// 条件一变就回到第一页，否则用户会停在一张空页上以为被筛选滤空了。
-watch([keyword, filter], () => {
-  page.value = 1
+function ensureSelection() {
+  const list = filteredPrompts.value
+  if (list.length === 0) {
+    selectedId.value = null
+    return
+  }
+  if (!selectedId.value || !list.some((p) => p.id === selectedId.value)) {
+    selectedId.value = list[0].id
+  }
+}
+
+const activePrompt = computed<Prompt | null>(() => {
+  if (!selectedId.value) return null
+  return filteredPrompts.value.find((p) => p.id === selectedId.value) ?? null
 })
 
-watch([totalRows, pageSize], () => {
-  const lastPage = Math.max(1, Math.ceil(totalRows.value / pageSize.value))
-  if (page.value > lastPage) page.value = lastPage
-})
+function syncRouteState() {
+  if (route.query.action === 'new') {
+    editingPrompt.value = null
+    showEditDialog.value = true
+  } else if (route.query.edit) {
+    const target = (promptsStore.prompts || []).find((x) => x.id === Number(route.query.edit))
+    if (target) {
+      editingPrompt.value = target
+      selectedId.value = target.id
+      showEditDialog.value = true
+    }
+  } else if (showEditDialog.value) {
+    showEditDialog.value = false
+    editingPrompt.value = null
+  }
+}
 
-// A new prompt defaults to the type currently being browsed: creating from the
-// flow tab should not preselect a role.
+function resetSearch() {
+  keyword.value = ''
+  filter.value = 'all'
+}
+
 function newType(): PromptType {
   return filter.value === 'flow' ? 'flow' : 'role'
 }
@@ -155,6 +125,7 @@ function openCreateDialog() {
 
 function openEditDialog(prompt: Prompt) {
   editingPrompt.value = prompt
+  selectedId.value = prompt.id
   showEditDialog.value = true
   void router.replace({ query: { edit: String(prompt.id) } })
 }
@@ -165,6 +136,15 @@ function onCloseDialog() {
   void router.replace({ query: {} })
 }
 
+async function copyPromptBody(prompt: Prompt) {
+  try {
+    await navigator.clipboard.writeText(prompt.content || '')
+    ElMessage.success(`已复制「${prompt.name}」正文`)
+  } catch {
+    ElMessage.warning('浏览器不支持自动复制，请手动选择复制')
+  }
+}
+
 async function removePrompt(prompt: Prompt) {
   try {
     await ElMessageBox.confirm(
@@ -173,50 +153,20 @@ async function removePrompt(prompt: Prompt) {
       { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', confirmButtonType: 'danger' },
     )
   } catch {
-    // ElMessageBox rejects on cancel and on close; neither is an error.
     return
   }
   try {
     await promptsStore.deletePrompt(prompt.id)
     ElMessage.success(`已删除 AI 提示词「${prompt.name}」`)
+    ensureSelection()
   } catch (err: any) {
     ElMessage.error(promptsStore.error || err?.message || '删除 AI 提示词失败')
   }
 }
 
-
-// Three different silences, told apart: still loading, searched to nothing, and a
-// library with nothing in it. An enum filter alone is not「搜不到」——它是「这一类
-// 还没有」，退路是新建（弹窗会带着该类型打开），所以只有关键词才进 filtered。
-// See ListEmptyState.
 const emptyState = computed<'loading' | 'filtered' | 'empty'>(() => {
   if (promptsStore.loading) return 'loading'
-  return keyword.value ? 'filtered' : 'empty'
-})
-
-const emptyTitle = computed(() =>
-  emptyState.value === 'filtered'
-    ? '没有匹配的提示词'
-    : filter.value === 'all'
-      ? '尚未创建任何提示词'
-      : filter.value === 'role'
-        ? '暂无角色类提示词'
-        : '暂无流程类提示词',
-)
-
-const emptyHint = computed(() => {
-  if (emptyState.value === 'filtered') {
-    return filter.value === 'all'
-      ? `关键词「${keyword.value}」没有命中任何提示词的名称、描述或正文。`
-      : `在${filter.value === 'role' ? '角色类' : '流程类'}里，关键词「${keyword.value}」没有命中任何提示词。`
-  }
-  if (filter.value === 'flow') {
-    return '流程类提示词偏向工作流程与协同任务规范，可在多 Agent 协同团队中统一引用。'
-  }
-  if (filter.value === 'role') {
-    return '角色类提示词用于设定 Agent 人设、专业背景与思考准则，可在助手与数字员工中统一引用。'
-  }
-  return '角色类用于设定 Agent 人设与思考准则，流程类用于工作流程与协同任务规范，均可在助手、数字员工与团队中统一引用。'
+  return keyword.value.trim() ? 'filtered' : 'empty'
 })
 </script>
 
@@ -235,133 +185,173 @@ const emptyHint = computed(() => {
           管理角色类人设与流程类协同提示词，供助手、数字员工与协同团队统一引用。
         </p>
       </div>
-      <!-- 标准单列表：页面级动作槽留空，计数走枚举下拉「全部 (N)」。 -->
     </header>
 
     <div class="page-list-body" data-test="prompt-panel">
-      <section class="surface-card surface-card--flush">
-        <div class="list-band-toolbar">
-          <ListToolbar
-            v-model:keyword="keywordDraft"
-            placeholder="搜索提示词…"
-            hint="搜索提示词名称、描述或正文…"
-            search-test="btn-search-prompts"
-            reset-test="btn-reset-prompts"
-            @search="applySearch"
-            @reset="resetSearch"
-          >
-            <template #actions>
+      <section class="prompt-workbench surface-card surface-card--flush">
+        <!-- Left Master Pane -->
+        <aside class="prompt-master">
+          <div class="prompt-master-head">
+            <div class="prompt-master-actions">
               <el-button
                 type="primary"
+                size="small"
                 :icon="Plus"
+                class="flex-1"
                 data-test="btn-create-prompt"
                 @click="openCreateDialog"
               >
                 新建 AI 提示词
               </el-button>
-            </template>
+            </div>
 
-            <template #filters>
-              <el-select
-                v-model="filter"
-                class="list-page-filter"
-                data-test="select-prompt-type"
-                aria-label="按提示词类型筛选"
+            <div class="prompt-type-tabs" role="tablist" aria-label="按提示词类型筛选">
+              <button
+                type="button"
+                class="type-tab"
+                :class="{ 'is-active': filter === 'all' }"
+                @click="filter = 'all'"
               >
-                <el-option
-                  v-for="option in filterOptions"
-                  :key="option.value"
-                  :label="option.label"
-                  :value="option.value"
-                />
-              </el-select>
-            </template>
-          </ListToolbar>
-        </div>
-
-        <div class="list-band-table">
-          <el-table
-            :data="pagedPrompts"
-            row-key="id"
-            height="100%"
-            data-test="prompt-table"
-          >
-            <el-table-column label="提示词名称" min-width="180">
-              <template #default="{ row }">
-                <span class="font-medium text-foreground" :data-test="`prompt-name-${row.id}`">
-                  {{ row.name }}
-                </span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="类型" width="92">
-              <template #default="{ row }">
-                <!-- 分类 chip：档位由枚举值决定（映射见 shared/styles/entity-chip.css），
-                   语义色在这里不可靠——cool / emerald / 青竹 里 success 与 primary 同色。 -->
-              <el-tag
-                :class="['entity-chip', 'entity-chip--' + row.type]"
-                effect="light"
-                disable-transitions
+                全部 ({{ promptsStore.prompts.length }})
+              </button>
+              <button
+                type="button"
+                class="type-tab"
+                :class="{ 'is-active': filter === 'role' }"
+                @click="filter = 'role'"
               >
-                  {{ row.type === 'role' ? '角色类' : '流程类' }}
-                </el-tag>
-              </template>
-            </el-table-column>
+                角色提示词 ({{ roleCount }})
+              </button>
+              <button
+                type="button"
+                class="type-tab"
+                :class="{ 'is-active': filter === 'flow' }"
+                @click="filter = 'flow'"
+              >
+                流程提示词 ({{ flowCount }})
+              </button>
+            </div>
 
-            <el-table-column label="描述" min-width="320" show-overflow-tooltip>
-              <template #default="{ row }">
-                <span class="text-platform-text-muted">{{ row.description || '—' }}</span>
-              </template>
-            </el-table-column>
+            <el-input
+              v-model="keyword"
+              size="small"
+              clearable
+              :prefix-icon="Search"
+              placeholder="搜索名称、描述或正文…"
+              data-test="input-prompt-keyword"
+            />
+          </div>
 
-            <el-table-column label="更新时间" width="150" align="right">
-              <template #default="{ row }">
-                <span class="text-platform-text-muted">
-                  {{ formatListTime(row.updatedAt || row.createdAt) }}
-                </span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="操作" width="168" align="right" fixed="right">
-              <template #default="{ row }">
-                <div class="inline-flex items-center">
-                  <el-button link size="small" type="primary" @click="openEditDialog(row as Prompt)">编辑</el-button>
-                  <el-button link size="small" type="danger" @click="removePrompt(row as Prompt)">删除</el-button>
-                </div>
-              </template>
-            </el-table-column>
-
-            <template #empty>
+          <div class="prompt-master-list" data-test="prompt-table">
+            <div v-if="filteredPrompts.length === 0" class="prompt-list-empty">
               <ListEmptyState
                 :state="emptyState"
                 :icon="EditPen"
-                :title="emptyTitle"
-                :hint="emptyHint"
+                :title="emptyState === 'filtered' ? '没有匹配的提示词' : '尚未创建提示词'"
+                :hint="emptyState === 'filtered' ? `关键词「${keyword}」未命中任何提示词。` : '点击上方按钮创建角色或流程提示词。'"
                 @reset="resetSearch"
-              >
-                <el-button
-                  type="primary"
-                  :icon="Plus"
-                  data-test="btn-create-prompt-empty"
-                  @click="openCreateDialog"
-                >
-                  新建 AI 提示词
-                </el-button>
-              </ListEmptyState>
-            </template>
-          </el-table>
-        </div>
+              />
+            </div>
 
-        <div class="list-band-footer" data-test="prompt-pagination">
-          <el-pagination
-            v-model:current-page="page"
-            v-model:page-size="pageSize"
-            :total="totalRows"
-            :page-sizes="pageSizes"
-            size="small"
-            background
-            layout="total, sizes, prev, pager, next"
-          />
+            <button
+              v-for="item in filteredPrompts"
+              :key="item.id"
+              type="button"
+              class="prompt-item"
+              :class="{ 'is-active': activePrompt?.id === item.id }"
+              :data-test="`prompt-item-${item.id}`"
+              @click="selectedId = item.id"
+            >
+              <div class="prompt-item-top">
+                <span class="prompt-item-name" :data-test="`prompt-name-${item.id}`">
+                  {{ item.name }}
+                </span>
+                <el-tag
+                  :class="['entity-chip', 'entity-chip--' + item.type]"
+                  effect="light"
+                  disable-transitions
+                >
+                  {{ item.type === 'role' ? '角色' : '流程' }}
+                </el-tag>
+              </div>
+              <p class="prompt-item-desc">{{ item.description || '暂无描述' }}</p>
+              <span class="prompt-item-time font-mono">
+                {{ formatListTime(item.updatedAt || item.createdAt) }}
+              </span>
+            </button>
+          </div>
+        </aside>
+
+        <!-- Right Detail Pane -->
+        <div class="prompt-detail">
+          <template v-if="activePrompt">
+            <header class="prompt-detail-head">
+              <div class="prompt-detail-meta">
+                <div class="prompt-detail-title-row">
+                  <h2 class="prompt-detail-title">{{ activePrompt.name }}</h2>
+                  <el-tag
+                    :class="['entity-chip', 'entity-chip--' + activePrompt.type]"
+                    effect="light"
+                    disable-transitions
+                  >
+                    {{ activePrompt.type === 'role' ? '角色类' : '流程类' }}
+                  </el-tag>
+                </div>
+                <p class="prompt-detail-desc">
+                  {{ activePrompt.description || '暂无描述' }}
+                  <span class="prompt-detail-sep">·</span>
+                  更新于
+                  <span class="font-mono">{{ formatListTime(activePrompt.updatedAt || activePrompt.createdAt) }}</span>
+                </p>
+              </div>
+
+              <div class="prompt-detail-actions">
+                <el-segmented
+                  v-model="previewMode"
+                  size="small"
+                  :options="[
+                    { label: '源码', value: 'source' },
+                    { label: '预览', value: 'preview' },
+                  ]"
+                />
+                <el-button size="small" :icon="CopyDocument" @click="copyPromptBody(activePrompt)">
+                  复制
+                </el-button>
+                <el-button size="small" type="primary" :icon="Edit" @click="openEditDialog(activePrompt)">
+                  编辑
+                </el-button>
+                <el-button size="small" :icon="Delete" @click="removePrompt(activePrompt)">
+                  删除
+                </el-button>
+              </div>
+            </header>
+
+            <div class="prompt-detail-body">
+              <pre v-if="previewMode === 'source'" class="prompt-source code-pre font-mono">{{ activePrompt.content || '（正文为空）' }}</pre>
+              <div v-else class="prompt-preview">
+                <MarkdownPreview :content="activePrompt.content || '（正文为空）'" />
+              </div>
+            </div>
+          </template>
+
+          <div v-else class="prompt-detail-empty">
+            <ListEmptyState
+              :state="emptyState"
+              :icon="EditPen"
+              title="选择或新建一条 AI 提示词"
+              hint="角色类用于设定 Agent 人设与准则，流程类用于协同工作流规范，支持在此直接预览全文。"
+              @reset="resetSearch"
+            >
+              <el-button
+                type="primary"
+                :icon="Plus"
+                data-test="btn-create-prompt-empty"
+                @click="openCreateDialog"
+              >
+                新建 AI 提示词
+              </el-button>
+            </ListEmptyState>
+          </div>
         </div>
       </section>
     </div>
@@ -375,3 +365,260 @@ const emptyHint = computed(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.org-prompts-view {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+.prompt-workbench {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.prompt-master {
+  width: 288px;
+  flex: 0 0 288px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface-muted);
+  border-right: 1px solid var(--color-border);
+}
+
+.prompt-master-head {
+  flex: none;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.prompt-master-actions {
+  display: flex;
+}
+
+.prompt-type-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+}
+
+.type-tab {
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: var(--text-size-10);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.type-tab.is-active {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.prompt-master-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.prompt-list-empty {
+  padding: 12px 4px;
+}
+
+.prompt-item {
+  position: relative;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: background-color 0.12s ease-out, border-color 0.12s ease-out;
+}
+
+.prompt-item:hover {
+  background: var(--color-bg);
+}
+
+.prompt-item.is-active {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+.prompt-item.is-active::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 5px;
+  bottom: 5px;
+  width: 2px;
+  background: var(--color-accent);
+}
+
+.prompt-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.prompt-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-size-12);
+  font-weight: 600;
+}
+
+.prompt-item-desc {
+  margin: 0;
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prompt-item-time {
+  font-size: var(--text-size-10);
+  color: var(--color-text-muted);
+}
+
+.prompt-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+}
+
+.prompt-detail-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.prompt-detail-meta {
+  min-width: 0;
+}
+
+.prompt-detail-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.prompt-detail-title {
+  margin: 0;
+  font-size: var(--text-size-14);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.prompt-detail-desc {
+  margin: 3px 0 0;
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prompt-detail-sep {
+  margin: 0 6px;
+}
+
+.prompt-detail-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.prompt-detail-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.prompt-source {
+  margin: 0;
+  min-height: 100%;
+  padding: 12px 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: var(--text-size-12);
+  line-height: 1.65;
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.prompt-preview {
+  padding: 4px 2px;
+}
+
+.prompt-detail-empty {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 900px) {
+  .prompt-workbench {
+    flex-direction: column;
+  }
+
+  .prompt-master {
+    width: 100%;
+    flex: 0 0 220px;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+}
+</style>

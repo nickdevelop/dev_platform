@@ -53,6 +53,13 @@ const selectedBackend = computed<string>(() => {
   return 'general'
 })
 
+// Inner tab for single-agent configuration inside SettingsModal (breaks the long waterfall).
+const agentInnerTab = ref<'basic' | 'models' | 'data' | 'diag'>('basic')
+
+watch(selectedBackend, () => {
+  agentInnerTab.value = 'basic'
+})
+
 const activeAgent = computed(() => {
   if (selectedBackend.value && selectedBackend.value !== 'general') {
     const found = settings.agents.find((a) => a.backend === selectedBackend.value)
@@ -525,6 +532,57 @@ function runDiagnostics() {
             </div>
           </header>
 
+          <!-- Inner segmented tabs when mounted in SettingsModal -->
+          <div v-if="props.hideHeader" class="agent-inner-tabs" role="tablist" aria-label="Agent 配置分组">
+            <button
+              type="button"
+              role="tab"
+              class="agent-inner-tab"
+              :class="{ active: agentInnerTab === 'basic' }"
+              :aria-selected="agentInnerTab === 'basic'"
+              data-test="agent-inner-tab-basic"
+              @click="agentInnerTab = 'basic'"
+            >
+              常规与权限
+            </button>
+            <button
+              v-if="supportsModels(agent.backend)"
+              type="button"
+              role="tab"
+              class="agent-inner-tab"
+              :class="{ active: agentInnerTab === 'models' }"
+              :aria-selected="agentInnerTab === 'models'"
+              data-test="agent-inner-tab-models"
+              @click="agentInnerTab = 'models'"
+            >
+              模型目录 ({{ (models[agent.backend] ?? []).length }})
+            </button>
+            <button
+              v-if="agent.sessionDataOwner || agent.supportsUsage"
+              type="button"
+              role="tab"
+              class="agent-inner-tab"
+              :class="{ active: agentInnerTab === 'data' }"
+              :aria-selected="agentInnerTab === 'data'"
+              data-test="agent-inner-tab-data"
+              @click="agentInnerTab = 'data'"
+            >
+              数据与用量
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="agent-inner-tab"
+              :class="{ active: agentInnerTab === 'diag' }"
+              :aria-selected="agentInnerTab === 'diag'"
+              data-test="agent-inner-tab-diag"
+              @click="agentInnerTab = 'diag'"
+            >
+              启动诊断
+            </button>
+          </div>
+
+          <div v-show="!props.hideHeader || agentInnerTab === 'basic'" class="space-y-4">
           <!-- Executable path & detection (hidden for in-process backends) -->
           <div v-if="agent.pathSource !== 'embedded'" class="space-y-2">
             <span class="text-xs font-medium text-platform-text block">可执行文件路径</span>
@@ -723,15 +781,20 @@ function runDiagnostics() {
             </div>
           </div>
 
-          <!-- Session data management (platform-persisted transcripts) -->
-          <BuiltinDataPanel v-if="agent.sessionDataOwner" :backend="agent.backend" />
+          </div>
 
-          <!-- Agent usage and quota statistics -->
-          <AgentUsagePanel v-if="agent.supportsUsage" :backend="agent.backend" />
+          <!-- Session data management (platform-persisted transcripts) -->
+          <div v-show="!props.hideHeader || agentInnerTab === 'data'" class="space-y-4">
+            <BuiltinDataPanel v-if="agent.sessionDataOwner" :backend="agent.backend" />
+
+            <!-- Agent usage and quota statistics -->
+            <AgentUsagePanel v-if="agent.supportsUsage" :backend="agent.backend" />
+          </div>
 
           <!-- Agent available models catalog -->
           <div
             v-if="supportsModels(agent.backend)"
+            v-show="!props.hideHeader || agentInnerTab === 'models'"
             class="models inset-block"
             :data-test="`agent-models-${agent.backend}`"
           >
@@ -891,6 +954,7 @@ function runDiagnostics() {
           </div>
 
           <!-- Diagnostics accordion -->
+          <div v-show="!props.hideHeader || agentInnerTab === 'diag'">
           <el-collapse
             class="diagnostics text-xs text-platform-text pt-1 border-t border-platform-border/40"
             :model-value="diagnosticsActive(agent.backend)"
@@ -930,6 +994,7 @@ function runDiagnostics() {
               </div>
             </el-collapse-item>
           </el-collapse>
+          </div>
         </article>
     </template>
     </div>
@@ -966,5 +1031,39 @@ function runDiagnostics() {
 
 .idle-timeout-number :deep(input) {
   font-variant-numeric: tabular-nums;
+}
+
+.agent-inner-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: calc(var(--radius) + 1px);
+  background: var(--color-surface-muted);
+}
+
+.agent-inner-tab {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--text-size-11);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease-out, color 0.12s ease-out;
+}
+
+.agent-inner-tab:hover {
+  color: var(--color-text);
+}
+
+.agent-inner-tab.active {
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--color-border);
 }
 </style>

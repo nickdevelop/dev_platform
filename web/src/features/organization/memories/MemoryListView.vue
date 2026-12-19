@@ -203,6 +203,16 @@ const emptyHint = computed(() => {
 const defaultCreateScope = computed<MemoryScope>(() =>
   scopeFilter.value === 'project' ? 'project' : 'global',
 )
+
+const globalCountOnPage = computed(
+  () => memoriesStore.memories.filter((m) => m.scope !== 'project').length,
+)
+const projectCountOnPage = computed(
+  () => memoriesStore.memories.filter((m) => m.scope === 'project').length,
+)
+const vectorizedCountOnPage = computed(
+  () => memoriesStore.memories.filter((m) => m.hasEmbedding).length,
+)
 </script>
 
 <template>
@@ -223,7 +233,41 @@ const defaultCreateScope = computed<MemoryScope>(() =>
       <!-- 标准单列表：页面级动作槽留空，计数走枚举下拉「全部 (N)」。 -->
     </header>
 
-    <div class="page-list-body" data-test="memory-panel">
+    <div class="page-list-body memory-list-body" data-test="memory-panel">
+      <div class="memory-metrics-bar" role="group" aria-label="记忆作用域快捷筛选">
+        <button
+          type="button"
+          class="metric-card"
+          :class="{ 'is-active': scopeFilter === 'all' }"
+          @click="scopeFilter = 'all'"
+        >
+          <span class="metric-label">总记忆条目</span>
+          <span class="metric-value font-mono">{{ memoriesStore.total || memoriesStore.memories.length }}</span>
+        </button>
+        <button
+          type="button"
+          class="metric-card"
+          :class="{ 'is-active': scopeFilter === 'global' }"
+          @click="scopeFilter = 'global'"
+        >
+          <span class="metric-label">当前页全局记忆</span>
+          <span class="metric-value font-mono">{{ globalCountOnPage }}</span>
+        </button>
+        <button
+          type="button"
+          class="metric-card"
+          :class="{ 'is-active': scopeFilter === 'project' }"
+          @click="scopeFilter = 'project'"
+        >
+          <span class="metric-label">当前页项目记忆</span>
+          <span class="metric-value font-mono">{{ projectCountOnPage }}</span>
+        </button>
+        <div class="metric-card metric-card--static">
+          <span class="metric-label">当前页已向量化</span>
+          <span class="metric-value font-mono">{{ vectorizedCountOnPage }} / {{ memoriesStore.memories.length }}</span>
+        </div>
+      </div>
+
       <section class="surface-card surface-card--flush">
         <div class="list-band-toolbar">
           <ListToolbar
@@ -360,11 +404,19 @@ const defaultCreateScope = computed<MemoryScope>(() =>
               </template>
             </el-table-column>
 
-            <el-table-column label="重要度 / 命中" width="104" align="right">
+            <el-table-column label="重要度 / 命中" width="136" align="right">
               <template #default="{ row }">
-                <span class="font-mono text-platform-text-muted">
-                  P{{ row.importance }} · {{ row.hitCount }}次
-                </span>
+                <div class="mem-importance-cell">
+                  <span class="mem-gauge" :title="`重要度 P${row.importance}`" aria-hidden="true">
+                    <i
+                      v-for="n in 5"
+                      :key="n"
+                      class="mem-gauge-seg"
+                      :class="{ 'is-on': n <= (row.importance || 0) }"
+                    />
+                  </span>
+                  <span class="font-mono text-platform-text-muted">{{ row.hitCount }}次</span>
+                </div>
               </template>
             </el-table-column>
 
@@ -464,6 +516,79 @@ const defaultCreateScope = computed<MemoryScope>(() =>
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+.memory-list-body {
+  gap: 10px;
+}
+
+.memory-metrics-bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.metric-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s ease-out, background-color 0.12s ease-out;
+}
+
+.metric-card--static {
+  cursor: default;
+}
+
+.metric-card:not(.metric-card--static):hover {
+  border-color: var(--color-border-strong);
+}
+
+.metric-card.is-active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.metric-label {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+}
+
+.metric-value {
+  font-size: var(--text-size-20);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.mem-importance-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mem-gauge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.mem-gauge-seg {
+  width: 7px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--color-border-strong);
+}
+
+.mem-gauge-seg.is-on {
+  background: var(--color-accent);
 }
 
 .mem-preview {

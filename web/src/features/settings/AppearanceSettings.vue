@@ -1,14 +1,9 @@
 <script setup lang="ts">
-// Appearance settings section: theme palette and font size.
-// Types of font face are built-in (Google Sans Code + Noto Sans SC).
-// Every change applies immediately and syncs with the server.
-//
-// Element Plus owns the controls: the theme picker is an `el-radio-group` whose
-// options carry a live swatch, the font tier is a three-way radio pair, and the
-// quick-assistant float is an `el-switch` (the `sr-only peer` hand-rolled toggle
-// it replaces had no focus ring and no aria role). Failures go through
-// `ElMessage` once instead of stacking an inline error banner under the form.
-import { computed, onMounted, ref, watch } from 'vue'
+// Appearance & Writing settings section:
+// - section="appearance": theme palette, font size tier, built-in font info
+// - section="writing": PlantUML render mode & server URL, prompt polish toggle & model
+// - section="all" (default): renders both sections for standalone route compatibility
+import { computed, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
 import { useSettingsStore } from '../../stores/settings'
@@ -19,11 +14,16 @@ import { fontSizes, resolveFontSizeKey, themes } from '../../theme/presets'
 const props = withDefaults(
   defineProps<{
     hideHeader?: boolean
+    section?: 'appearance' | 'writing' | 'all'
   }>(),
   {
     hideHeader: false,
+    section: 'all',
   },
 )
+
+const showAppearance = computed(() => props.section === 'all' || props.section === 'appearance')
+const showWriting = computed(() => props.section === 'all' || props.section === 'writing')
 
 const settings = useSettingsStore()
 const modelsStore = useModelsStore()
@@ -38,8 +38,8 @@ const {
 const DEFAULT_PLANTUML_SERVER_URL = 'https://www.plantuml.com/plantuml'
 
 const PLANTUML_MODES = [
-  { value: 'local', label: '离线渲染（本地）', desc: '浏览器本地编译，无数据外传' },
-  { value: 'online', label: '在线渲染（服务器）', desc: '支持复杂图表与高吞吐渲染' },
+  { value: 'local', label: '离线渲染（本地）' },
+  { value: 'online', label: '在线渲染（服务器）' },
 ] as const
 
 onMounted(() => {
@@ -52,8 +52,6 @@ onMounted(() => {
 
 const usableModelOptions = computed(() => modelOptionsById(modelsStore.services))
 
-// The store keeps the last good value on a failed save; the report belongs here
-// rather than in a banner that pushes the rest of the page down (v2 §五).
 watch(error, (message) => {
   if (message) ElMessage.error(message)
 })
@@ -61,8 +59,6 @@ watch(promptPolishError, (message) => {
   if (message) ElMessage.error(message)
 })
 
-// el-radio-group is driven by the store, so every option value has to be a
-// real string the group can compare against; the font tier is a number.
 const themeKey = computed(() => appearance.value.theme)
 const fontSizeKey = computed(() => resolveFontSizeKey(appearance.value.fontSize))
 const plantumlMode = computed(() => appearance.value.plantumlMode || 'local')
@@ -115,29 +111,31 @@ async function onPromptPolishModelChange(value: number | undefined) {
 </script>
 
 <template>
-  <section class="appearance-settings" aria-label="外观设置">
+  <section class="appearance-settings" :aria-label="props.section === 'writing' ? '文档与写作设置' : '外观设置'">
     <header v-if="!props.hideHeader" class="page-header">
       <div class="page-header-left">
         <div class="page-title-row">
           <h1 class="page-title">外观</h1>
         </div>
         <p class="page-subtitle">
-        自定义工作台的主题配色、显示字号以及 PlantUML 架构图渲染方式
+          自定义工作台的主题配色、显示字号以及 PlantUML 架构图渲染方式
         </p>
       </div>
     </header>
-    <div class="page-scroll-body">
 
+    <div class="page-scroll-body">
       <!-- Theme Palette -->
-      <section class="surface-card" aria-labelledby="appearance-theme-title">
-        <header class="surface-card-head">
-          <h2 id="appearance-theme-title" class="surface-card-title">主题配色</h2>
-          <p class="surface-card-desc">选择符合您视觉习惯的配色体系，支持明亮浅色与低眩光暖冷色系</p>
+      <section v-if="showAppearance" class="surface-card" aria-labelledby="appearance-theme-title">
+        <header class="surface-card-head surface-card-head-split">
+          <div>
+            <h2 id="appearance-theme-title" class="surface-card-title">主题配色</h2>
+            <p class="surface-card-desc">选择符合您视觉习惯的配色体系，支持明亮浅色与低眩光暖冷色系</p>
+          </div>
+          <el-tag type="primary" disable-transitions>即时生效</el-tag>
         </header>
         <div class="form-measure">
-
           <el-radio-group
-            class="theme-grid flex flex-wrap gap-2"
+            class="theme-grid"
             :model-value="themeKey"
             @change="onThemeChange"
           >
@@ -150,7 +148,6 @@ async function onPromptPolishModelChange(value: number | undefined) {
               :data-theme-option="theme.key"
             >
               <div class="theme-body">
-                <!-- Live swatch preview: the palette itself, not a decoration. -->
                 <div
                   class="swatch-preview"
                   :style="{
@@ -176,124 +173,141 @@ async function onPromptPolishModelChange(value: number | undefined) {
         </div>
       </section>
 
-      <!-- Font Size -->
-      <section class="surface-card" aria-labelledby="appearance-font-title">
-        <header class="surface-card-head">
-          <h2 id="appearance-font-title" class="surface-card-title">字号</h2>
-          <p class="surface-card-desc">控制全平台界面字体基准大小，各区域文本会按比例缩放</p>
-        </header>
-        <div class="form-measure">
-
-          <el-radio-group
-            class="font-size-row w-full"
-            data-font-size
-            :model-value="fontSizeKey"
-            @change="onFontSizeChange"
-          >
-            <el-radio
-              v-for="opt in fontSizes"
-              :key="opt.key"
-              :value="opt.key"
-              border
-              class="option-card font-size-option"
-              :data-font-size-option="opt.key"
+      <!-- Display Font Size & Built-in Font Stack -->
+      <section v-if="showAppearance" class="surface-card surface-card--rows" aria-labelledby="appearance-font-title">
+        <div class="setting-row">
+          <div class="setting-row-meta">
+            <h2 id="appearance-font-title" class="surface-card-title">字号</h2>
+            <p class="surface-card-desc">控制全平台界面字体基准大小，各区域文本会按比例缩放</p>
+          </div>
+          <div class="setting-row-control">
+            <el-radio-group
+              class="font-size-row"
+              data-font-size
+              :model-value="fontSizeKey"
+              @change="onFontSizeChange"
             >
-              {{ opt.label }}
-            </el-radio>
-          </el-radio-group>
+              <el-radio
+                v-for="opt in fontSizes"
+                :key="opt.key"
+                :value="opt.key"
+                border
+                class="option-card font-size-option"
+                :data-font-size-option="opt.key"
+              >
+                {{ opt.label }}
+              </el-radio>
+            </el-radio-group>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-row-meta">
+            <div class="setting-row-title">内置字体栈</div>
+            <p class="surface-card-desc">离线内置西文/代码与中文字体，零外网请求依赖</p>
+          </div>
+          <div class="setting-row-control">
+            <code class="mono-pill font-mono">Google Sans Code · Noto Sans SC</code>
+          </div>
         </div>
       </section>
 
       <!-- PlantUML Rendering Mode -->
-      <section class="surface-card" aria-labelledby="appearance-plantuml-title">
-        <header class="surface-card-head">
-          <h2 id="appearance-plantuml-title" class="surface-card-title">PlantUML 渲染模式</h2>
-          <p class="surface-card-desc">
-            对话或文档中的时序图与架构图渲染引擎设置，支持内建本地离线生成或私有服务器
-          </p>
+      <section v-if="showWriting" class="surface-card surface-card--rows" aria-labelledby="appearance-plantuml-title">
+        <header class="surface-card-head surface-card-head-split">
+          <div>
+            <h2 id="appearance-plantuml-title" class="surface-card-title">PlantUML 渲染模式</h2>
+            <p class="surface-card-desc">
+              对话或文档中的时序图与架构图渲染引擎设置，支持本地离线生成或私有服务器
+            </p>
+          </div>
+          <el-tag type="primary" disable-transitions>即时生效</el-tag>
         </header>
-        <div class="form-measure">
-
-          <el-radio-group
-            class="mode-row w-full"
-            :model-value="plantumlMode"
-            @change="onPlantumlModeChange"
-          >
-            <el-radio
-              v-for="mode in PLANTUML_MODES"
-              :key="mode.value"
-              :value="mode.value"
-              border
-              class="option-card mode-option"
-              :data-plantuml-mode="mode.value"
+        <div class="setting-row">
+          <div class="setting-row-meta">
+            <div class="setting-row-title">渲染引擎</div>
+            <p class="surface-card-desc">离线模式在浏览器本地编译无数据外传；在线模式适合复杂图表</p>
+          </div>
+          <div class="setting-row-control">
+            <el-radio-group
+              class="mode-row"
+              :model-value="plantumlMode"
+              @change="onPlantumlModeChange"
             >
-              <div class="mode-body">
-                <span class="mode-label">{{ mode.label }}</span>
-                <span class="mode-desc">{{ mode.desc }}</span>
-              </div>
-            </el-radio>
-          </el-radio-group>
-
-          <div
-            v-if="appearance.plantumlMode === 'online'"
-            class="plantuml-url-field pt-1"
-          >
+              <el-radio
+                v-for="mode in PLANTUML_MODES"
+                :key="mode.value"
+                :value="mode.value"
+                border
+                class="option-card mode-option"
+                :data-plantuml-mode="mode.value"
+              >
+                {{ mode.label }}
+              </el-radio>
+            </el-radio-group>
+          </div>
+        </div>
+        <div v-if="appearance.plantumlMode === 'online'" class="setting-row">
+          <div class="setting-row-meta">
+            <div class="setting-row-title">渲染服务器地址</div>
+            <p class="surface-card-desc">支持填入企业内网自建 PlantUML 服务地址，默认使用官方安全端点</p>
+          </div>
+          <div class="setting-row-control">
             <el-input
               data-plantuml-url
+              class="plantuml-url-input font-mono"
               :model-value="appearance.plantumlServerUrl || DEFAULT_PLANTUML_SERVER_URL"
               placeholder="https://www.plantuml.com/plantuml"
               @change="onPlantumlServerUrlChange"
             />
-            <p class="field-hint">
-              支持填入企业内网自建 PlantUML 服务地址，默认使用官方安全渲染端点
-            </p>
           </div>
         </div>
       </section>
 
       <!-- Prompt Polish -->
-      <section class="surface-card" aria-labelledby="appearance-polish-title">
+      <section v-if="showWriting" class="surface-card surface-card--rows" aria-labelledby="appearance-polish-title">
         <header class="surface-card-head">
           <h2 id="appearance-polish-title" class="surface-card-title">提示词润色</h2>
+          <p class="surface-card-desc">开启后可在输入框一键调用内置「提示词润色助手」优化指令表达</p>
         </header>
-        <div class="form-measure">
-
-          <div class="inset-switch-row">
-            <div class="min-w-0">
-              <div class="inset-switch-title">提示词润色</div>
-              <p class="inset-switch-desc">
-                开启后可使用内置「提示词润色助手」优化输入指令；未选模型时请先在此处或润色助手中配置模型
-              </p>
-            </div>
-
-            <div class="flex items-center gap-3 shrink-0">
-              <el-select
-                class="polish-assistant-select"
-                :model-value="promptPolishModelValue"
-                :loading="modelsStore.loading || promptPolishLoading"
-                :disabled="promptPolishSaving"
-                clearable
-                placeholder="未选择模型"
-                aria-label="选择提示词润色模型"
-                data-test="prompt-polish-select"
-                @change="onPromptPolishModelChange"
-              >
-                <el-option
-                  v-for="opt in usableModelOptions"
-                  :key="opt.value"
-                  :label="opt.label"
-                  :value="opt.value"
-                />
-              </el-select>
-
-              <el-switch
-                :model-value="promptPolish.enabled"
-                :disabled="promptPolishSaving || promptPolishLoading"
-                aria-label="启用提示词润色"
-                data-test="prompt-polish-toggle"
-                @change="onPromptPolishToggle($event as boolean)"
+        <div class="setting-row">
+          <div class="setting-row-meta">
+            <div class="setting-row-title">启用提示词润色</div>
+            <p class="surface-card-desc">未选模型时请先在下方或润色助手中配置模型</p>
+          </div>
+          <div class="setting-row-control">
+            <el-switch
+              :model-value="promptPolish.enabled"
+              :disabled="promptPolishSaving || promptPolishLoading"
+              aria-label="启用提示词润色"
+              data-test="prompt-polish-toggle"
+              @change="onPromptPolishToggle($event as boolean)"
+            />
+          </div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-row-meta">
+            <div class="setting-row-title">润色所用模型</div>
+            <p class="surface-card-desc">从已启用的 LLM 模型中选取；切换后即时同步</p>
+          </div>
+          <div class="setting-row-control">
+            <el-select
+              class="polish-assistant-select"
+              :model-value="promptPolishModelValue"
+              :loading="modelsStore.loading || promptPolishLoading"
+              :disabled="promptPolishSaving"
+              clearable
+              placeholder="未选择模型"
+              aria-label="选择提示词润色模型"
+              data-test="prompt-polish-select"
+              @change="onPromptPolishModelChange"
+            >
+              <el-option
+                v-for="opt in usableModelOptions"
+                :key="opt.value"
+                :label="opt.label"
+                :value="opt.value"
               />
-            </div>
+            </el-select>
           </div>
         </div>
       </section>
@@ -302,8 +316,6 @@ async function onPromptPolishModelChange(value: number | undefined) {
 </template>
 
 <style scoped>
-/* The shell hands this slot over; the page owns the full-bleed header and the
-   L0 canvas underneath it. */
 .appearance-settings {
   min-width: 0;
   flex: 1 1 auto;
@@ -315,18 +327,64 @@ async function onPromptPolishModelChange(value: number | undefined) {
   background: var(--color-bg);
 }
 
-/* Only the theme cards' own content lives here: the radio's border, radius,
-   checked edge and the card's own box are the library's (plus the `.option-card`
-   bridge in the token layer). */
+.surface-card--rows {
+  padding: 0;
+}
+
+.surface-card--rows .surface-card-head {
+  padding: 12px 16px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.setting-row:last-child {
+  border-bottom: none;
+}
+
+.setting-row-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.setting-row-title {
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.setting-row-control {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
 .theme-card {
   margin-right: 0;
+  width: 100%;
 }
 
 .theme-body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: 132px;
+  width: 100%;
 }
 
 .swatch-preview {
@@ -334,7 +392,7 @@ async function onPromptPolishModelChange(value: number | undefined) {
   flex-direction: column;
   justify-content: space-between;
   gap: 6px;
-  height: 44px;
+  height: 40px;
   padding: 6px;
   overflow: hidden;
   border: 1px solid var(--color-border);
@@ -348,15 +406,15 @@ async function onPromptPolishModelChange(value: number | undefined) {
 }
 
 .swatch-glyph {
-  padding: 0 3px;
+  padding: 0 4px;
   border-radius: 2px;
   font-size: var(--text-size-11);
   font-weight: 600;
 }
 
 .swatch-dot {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex: none;
 }
@@ -370,59 +428,42 @@ async function onPromptPolishModelChange(value: number | undefined) {
 }
 
 .theme-label {
-  font-size: var(--text-size-12);
+  font-size: var(--text-size-11);
   font-weight: 500;
-}
-
-.font-size-option {
-  font-size: var(--text-size-12);
 }
 
 .font-size-row,
 .mode-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
 }
 
-.font-size-option {
-  margin-right: 0;
-  flex: 1 1 90px;
-}
-
-.mode-row {
-  align-items: stretch;
-}
-
+.font-size-option,
 .mode-option {
   margin-right: 0;
-  flex: 1 1 150px;
 }
 
-.mode-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.mode-label {
-  font-size: var(--text-size-12);
-  font-weight: 500;
-}
-
-.mode-desc {
-  font-size: var(--text-size-11);
-  color: var(--color-text-muted);
-}
-
-.plantuml-url-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border-top: 1px solid var(--color-border);
+.plantuml-url-input {
+  width: 280px;
 }
 
 .polish-assistant-select {
-  width: 200px;
+  width: 220px;
+}
+
+.mono-pill {
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  font-size: var(--text-size-11);
+  color: var(--color-text);
+}
+
+@media (max-width: 720px) {
+  .theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 </style>

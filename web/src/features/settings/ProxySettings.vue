@@ -165,61 +165,57 @@ onMounted(() => {
         </header>
 
         <el-table :data="proxies" row-key="id" data-test="proxy-table">
-          <el-table-column label="代理名称" min-width="104" show-overflow-tooltip>
+          <el-table-column label="名称与类型" min-width="176" show-overflow-tooltip>
             <template #default="{ row }">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="font-medium">{{ row.name }}</span>
-                <span class="id-chip font-mono">#{{ row.id }}</span>
+              <div class="cell-stack">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="font-medium truncate">{{ row.name }}</span>
+                  <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" disable-transitions>
+                    {{ row.type === 'directory' ? '静态目录' : '端口反代' }}
+                  </el-tag>
+                </div>
+                <span class="cell-sub font-mono">#{{ row.id }} · {{ formatListTime(row.updatedAt) }}</span>
               </div>
             </template>
           </el-table-column>
 
-          <el-table-column label="类型" width="74">
+          <el-table-column label="访问路径 / 映射目标" min-width="236">
             <template #default="{ row }">
-              <el-tag class="entity-chip" :class="`entity-chip--${row.type}`" disable-transitions>
-                {{ row.type === 'directory' ? '静态目录' : '端口反代' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="访问路径" min-width="120">
-            <template #default="{ row }">
-              <div class="flex items-center gap-1 min-w-0">
-                <code class="path-code truncate" :title="getFullUrl(row.alias)">
-                  /proxy/{{ row.alias }}/
+              <div class="cell-stack">
+                <div class="flex items-center gap-1 min-w-0">
+                  <code class="path-code truncate" :title="getFullUrl(row.alias)">
+                    /proxy/{{ row.alias }}/
+                  </code>
+                  <el-button
+                    link
+                    type="primary"
+                    size="small"
+                    :icon="CopyDocument"
+                    title="复制访问链接"
+                    aria-label="复制访问链接"
+                    :data-test="`btn-copy-proxy-${row.id}`"
+                    @click="copyUrl(row as ServiceProxy)"
+                  />
+                  <el-button
+                    link
+                    type="primary"
+                    size="small"
+                    :icon="Link"
+                    title="在新窗口打开"
+                    aria-label="在新窗口打开"
+                    :disabled="!row.enabled"
+                    :data-test="`btn-open-proxy-${row.id}`"
+                    @click="openUrl(row as ServiceProxy)"
+                  />
+                </div>
+                <code class="cell-sub font-mono">
+                  → {{ row.type === 'directory' ? row.target : `127.0.0.1:${row.target}` }}
                 </code>
-                <el-button
-                  link
-                  type="primary"
-                  size="small"
-                  :icon="CopyDocument"
-                  title="复制访问链接"
-                  aria-label="复制访问链接"
-                  :data-test="`btn-copy-proxy-${row.id}`"
-                  @click="copyUrl(row as ServiceProxy)"
-                />
-                <el-button
-                  link
-                  type="primary"
-                  size="small"
-                  :icon="Link"
-                  title="在新窗口打开"
-                  aria-label="在新窗口打开"
-                  :disabled="!row.enabled"
-                  :data-test="`btn-open-proxy-${row.id}`"
-                  @click="openUrl(row as ServiceProxy)"
-                />
               </div>
             </template>
           </el-table-column>
 
-          <el-table-column label="映射目标" min-width="100" show-overflow-tooltip>
-            <template #default="{ row }">
-              <code class="path-code">{{ row.type === 'directory' ? row.target : `127.0.0.1:${row.target}` }}</code>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="端口状态" width="72">
+          <el-table-column label="状态" width="76">
             <template #default="{ row }">
               <el-tag
                 v-if="row.type === 'port'"
@@ -232,7 +228,7 @@ onMounted(() => {
             </template>
           </el-table-column>
 
-          <el-table-column label="启用" width="56" align="center">
+          <el-table-column label="启用" width="58" align="center">
             <template #default="{ row }">
               <el-switch
                 :model-value="row.enabled"
@@ -245,13 +241,7 @@ onMounted(() => {
             </template>
           </el-table-column>
 
-          <el-table-column label="更新时间" width="96" show-overflow-tooltip>
-            <template #default="{ row }">
-              <span class="font-mono">{{ formatListTime(row.updatedAt) }}</span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="操作" width="88" align="right" fixed="right">
+          <el-table-column label="操作" width="96" align="right" fixed="right">
             <template #default="{ row }">
               <div class="inline-flex items-center gap-1">
                 <el-button
@@ -315,6 +305,21 @@ onMounted(() => {
 
 /* 表格里两处等宽小片：访问路径与映射目标。字号跟随数据单元格的 12px（v2 §三
    字号阶梯——数据单元格不另写更小的档）。 */
+.cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cell-sub {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .path-code {
   padding: 1px 5px;
   border: 1px solid var(--color-border);

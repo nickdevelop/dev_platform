@@ -1,14 +1,11 @@
 <script setup lang="ts">
-// TeamListView: the multi-agent teams of the organization center.
-//
-// `el-table` for the roster, the shared `ListToolbar` above it (create on the
-// left, keyword `el-input` + 搜索 / 重置 on the right), `ElMessageBox` for
-// deletion and `TeamEditDialog` for the form (including the staffing picker), so
-// opening an editor no longer replaces the whole view.
+// TeamListView: Topology card stream for the multi-agent teams.
+// Each L1 card visualizes the team's orchestration structure:
+// [Orchestrator Model] ──► [Staffing roster & linked tasks].
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Connection, Plus } from '@element-plus/icons-vue'
+import { Connection, Plus, Right } from '@element-plus/icons-vue'
 import { useGroupsStore } from '../../../stores/groups'
 import type { Group, GroupDetail } from '../../../api/groups'
 import ListToolbar from '../../../shared/components/ListToolbar.vue'
@@ -28,7 +25,6 @@ const route = useRoute()
 const router = useRouter()
 const groupsStore = useGroupsStore()
 
-// The keyword in the field is a draft; ListToolbar applies it on 搜索 / Enter.
 const keywordDraft = ref('')
 const keyword = ref('')
 
@@ -109,7 +105,6 @@ const filteredTeams = computed(() => {
   return list
 })
 
-// 分页固定坐在主体底部（v2 §四 三段式）：表格只铺当前页，正文自己滚。
 const page = ref(1)
 const pageSize = ref(10)
 const pageSizes = [10, 20, 50]
@@ -119,7 +114,6 @@ const pagedTeams = computed(() => {
   return filteredTeams.value.slice(start, start + pageSize.value)
 })
 
-// 条件一变就回到第一页，否则用户会停在一张空页上以为被筛选滤空了。
 watch([keyword], () => {
   page.value = 1
 })
@@ -166,8 +160,6 @@ async function removeTeam(team: Group) {
   }
 }
 
-// 三种沉默分别说：还在拉数据 / 搜不到 / 本来就空（见 ListEmptyState）。
-// 团队列表没有枚举筛选，所以退路只有两条：重置关键词，或者组建一个。
 const emptyState = computed<'loading' | 'filtered' | 'empty'>(() => {
   if (groupsStore.loading) return 'loading'
   return keyword.value ? 'filtered' : 'empty'
@@ -195,7 +187,6 @@ const emptyHint = computed(() =>
           中控大脑调度与专职 AI 员工组成的多 Agent 协同作战单元。
         </p>
       </div>
-      <!-- 标准单列表：页面级动作槽留空，计数走枚举下拉「全部 (N)」。 -->
     </header>
 
     <div class="page-list-body" data-test="team-panel">
@@ -224,64 +215,61 @@ const emptyHint = computed(() =>
           </ListToolbar>
         </div>
 
-        <div class="list-band-table">
-          <el-table
-            :data="pagedTeams"
-            row-key="id"
-            height="100%"
-            data-test="team-table"
-          >
-            <el-table-column label="AI 团队" min-width="240" show-overflow-tooltip>
-              <template #default="{ row }">
-                <div class="flex items-center gap-2.5 min-w-0">
+        <div class="team-card-scroll" data-test="team-table">
+          <div v-if="pagedTeams.length === 0" class="team-empty-wrap">
+            <ListEmptyState
+              :state="emptyState"
+              :icon="Connection"
+              :title="emptyTitle"
+              :hint="emptyHint"
+              @reset="resetSearch"
+            >
+              <el-button
+                type="primary"
+                :icon="Plus"
+                data-test="btn-new-team"
+                @click="openCreate"
+              >
+                新建 AI 团队
+              </el-button>
+            </ListEmptyState>
+          </div>
+
+          <div v-else class="team-topo-list">
+            <article
+              v-for="team in pagedTeams"
+              :key="team.id"
+              class="team-topo-card"
+              :data-test="`team-card-${team.id}`"
+            >
+              <div class="team-topo-head">
+                <div class="team-topo-title-group">
                   <span class="team-mark" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8">
-                      <circle cx="12" cy="5" r="3" />
-                      <circle cx="5" cy="19" r="3" />
-                      <circle cx="19" cy="19" r="3" />
-                      <path d="M12 8v4M7.5 17.5 10 13.5M16.5 17.5 14 13.5" />
-                    </svg>
+                    <el-icon :size="14"><Connection /></el-icon>
                   </span>
-                  <span class="font-medium text-foreground truncate">{{ row.name }}</span>
-                  <span class="id-chip font-mono">#{{ row.id }}</span>
+                  <div class="team-topo-meta">
+                    <div class="team-topo-name-row">
+                      <h2 class="team-topo-name">{{ team.name }}</h2>
+                      <span class="id-chip font-mono">#{{ team.id }}</span>
+                      <el-tag effect="light" disable-transitions>
+                        编制 {{ team.memberCount || 0 }} 名
+                      </el-tag>
+                      <el-tag type="info" effect="light" disable-transitions>
+                        协作任务 {{ team.taskCount || 0 }} 项
+                      </el-tag>
+                    </div>
+                    <p class="team-topo-desc">{{ team.description || '暂无团队描述' }}</p>
+                  </div>
                 </div>
-              </template>
-            </el-table-column>
 
-            <el-table-column label="团队定位" min-width="220" show-overflow-tooltip>
-              <template #default="{ row }">
-                <span class="text-platform-text-muted">{{ row.description || '暂无团队描述' }}</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="中控调度大脑" width="200" show-overflow-tooltip>
-              <template #default="{ row }">
-                <span class="font-mono">{{ row.orchestratorModel || '默认调度模型' }}</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="编制员工" width="110" align="right">
-              <template #default="{ row }">
-                <span class="font-mono">{{ row.memberCount || 0 }} 名</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="协作任务" width="100" align="right">
-              <template #default="{ row }">
-                <span class="font-mono text-platform-text-muted">{{ row.taskCount || 0 }} 项</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="操作" width="124" align="right" fixed="right">
-              <template #default="{ row }">
-                <div class="inline-flex items-center gap-1">
+                <div class="team-topo-actions">
                   <el-button
                     link
                     type="primary"
                     size="small"
                     :disabled="loadingDetail"
-                    :data-test="`btn-edit-team-${row.id}`"
-                    @click="openEdit(row as Group)"
+                    :data-test="`btn-edit-team-${team.id}`"
+                    @click="openEdit(team as Group)"
                   >
                     编辑
                   </el-button>
@@ -289,34 +277,44 @@ const emptyHint = computed(() =>
                     link
                     type="danger"
                     size="small"
-                    :data-test="`btn-delete-team-${row.id}`"
-                    @click="removeTeam(row as Group)"
+                    :data-test="`btn-delete-team-${team.id}`"
+                    @click="removeTeam(team as Group)"
                   >
                     删除
                   </el-button>
                 </div>
-              </template>
-            </el-table-column>
+              </div>
 
-            <template #empty>
-              <ListEmptyState
-                :state="emptyState"
-                :icon="Connection"
-                :title="emptyTitle"
-                :hint="emptyHint"
-                @reset="resetSearch"
-              >
+              <div class="team-topo-flow">
+                <div class="flow-node flow-node--brain">
+                  <span class="flow-node-label">中控调度大脑</span>
+                  <code class="flow-node-value font-mono">
+                    {{ team.orchestratorModel || '默认调度模型' }}
+                  </code>
+                </div>
+                <el-icon class="flow-arrow" :size="14" aria-hidden="true"><Right /></el-icon>
+                <div class="flow-node">
+                  <span class="flow-node-label">编制员工</span>
+                  <span class="flow-node-value font-mono">{{ team.memberCount || 0 }} 名</span>
+                </div>
+                <el-icon class="flow-arrow" :size="14" aria-hidden="true"><Right /></el-icon>
+                <div class="flow-node">
+                  <span class="flow-node-label">协同任务</span>
+                  <span class="flow-node-value font-mono">{{ team.taskCount || 0 }} 项</span>
+                </div>
                 <el-button
+                  link
                   type="primary"
-                  :icon="Plus"
-                  data-test="btn-new-team"
-                  @click="openCreate"
+                  size="small"
+                  class="flow-edit-link"
+                  :disabled="loadingDetail"
+                  @click="openEdit(team as Group)"
                 >
-                  新建 AI 团队
+                  查看与调整编制 →
                 </el-button>
-              </ListEmptyState>
-            </template>
-          </el-table>
+              </div>
+            </article>
+          </div>
         </div>
 
         <div class="list-band-footer" data-test="team-pagination">
@@ -343,8 +341,6 @@ const emptyHint = computed(() =>
 </template>
 
 <style scoped>
-/* The shell hands this slot over; the page owns the full-bleed header and the
-   L0 canvas underneath it. */
 .team-list {
   min-width: 0;
   flex: 1 1 auto;
@@ -356,17 +352,65 @@ const emptyHint = computed(() =>
   background: var(--color-bg);
 }
 
-/* Row chrome only: the page frame (header, table wrapper) comes from
-   list-page.css. */
 .loading-hint {
   font-size: var(--text-size-11);
   color: var(--color-text-muted);
 }
 
+.team-card-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+}
+
+.team-empty-wrap {
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.team-topo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.team-topo-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.12s ease-out;
+}
+
+.team-topo-card:hover {
+  border-color: var(--color-border-strong);
+}
+
+.team-topo-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.team-topo-title-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
 .team-mark {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   flex: none;
+  margin-top: 2px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -374,6 +418,83 @@ const emptyHint = computed(() =>
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--color-primary) 8%, var(--color-surface));
   color: var(--color-primary);
+}
+
+.team-topo-meta {
+  min-width: 0;
+}
+
+.team-topo-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.team-topo-name {
+  margin: 0;
+  font-size: var(--text-size-13);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.team-topo-desc {
+  margin: 3px 0 0;
+  font-size: var(--text-size-12);
+  color: var(--color-text-muted);
+}
+
+.team-topo-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.team-topo-flow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.flow-node {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.flow-node--brain {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.flow-node-label {
+  font-size: var(--text-size-10);
+  color: var(--color-text-muted);
+}
+
+.flow-node-value {
+  font-size: var(--text-size-12);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.flow-arrow {
+  color: var(--color-text-muted);
+  flex: none;
+}
+
+.flow-edit-link {
+  margin-left: auto;
 }
 
 .id-chip {

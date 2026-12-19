@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Close, Document, MagicStick, Plus } from '@element-plus/icons-vue'
+import { useRouter } from 'vue-router'
+import { Document, MagicStick, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { describeApiError } from '../../api/client'
 import type { ExecutionMode } from '../../api/sessions'
@@ -13,6 +14,7 @@ import ExecutionModeSwitch from '../chat/composer/ExecutionModeSwitch.vue'
 import ModelSelect from '../../shared/components/ModelSelect.vue'
 import { useComposerKeyboard } from '../chat/composer/useComposerKeyboard'
 
+const router = useRouter()
 const store = useKnowledgeStore()
 const sessionsStore = useSessionsStore()
 const agentsStore = useAgentsStore()
@@ -167,6 +169,7 @@ async function onOpenFileFromAgent(rawPath: string) {
       await store.selectBase(kbSlug)
     }
     await store.openDoc(kbSlug, relPath)
+    void router.push({ name: 'knowledge-base', params: { kbSlug } })
   } catch {
     // Ignore unresolved file link
   }
@@ -207,136 +210,147 @@ async function submitNewSession(overrideText?: string) {
 </script>
 
 <template>
-  <aside class="ai-drawer" aria-label="AI 知识库整理侧栏" data-test="knowledge-ai-drawer">
-    <header class="ai-drawer-head">
-      <div class="ai-drawer-title-group">
-        <el-icon class="ai-drawer-icon"><MagicStick /></el-icon>
-        <span class="ai-drawer-title">AI 知识整理</span>
-        <el-tag type="info" :title="`固定使用 ${backendLabel}`">{{ backendLabel }}</el-tag>
-      </div>
-      <div class="ai-drawer-controls">
-        <el-select
-          v-if="sessionOptions.length > 0"
-          :model-value="activeSessionId ?? undefined"
-          size="small"
-          class="ai-session-select"
-          placeholder="选择会话"
-          data-test="ai-session-select"
-          @update:model-value="onSelectSession($event ?? null)"
-        >
-          <el-option
-            v-for="opt in sessionOptions"
-            :key="opt.id"
-            :label="opt.label"
-            :value="opt.id"
-          />
-        </el-select>
-        <el-button
-          link
-          size="small"
-          :icon="Plus"
-          title="新建整理会话"
-          data-test="ai-new-session-btn"
-          @click="startNewSession"
-        />
-        <el-button
-          link
-          size="small"
-          :icon="Close"
-          title="收起侧栏"
-          data-test="ai-close-drawer-btn"
-          @click="store.setAiDrawerOpen(false)"
-        />
-      </div>
-    </header>
-
-    <div class="ai-scope-bar">
-      <span class="ai-scope-path" :title="store.workspace?.rootPath || '<dataDir>/knowledge/'">
-        &lt;dataDir&gt;/knowledge/
-      </span>
-      <el-tag type="success">AGENTS.md</el-tag>
-    </div>
-
-    <!-- Active Standard Builtin Agent Session -->
-    <div v-if="activeSessionId && organizerProjectId" class="ai-session-host">
-      <SessionChatPanel
-        :key="activeSessionId"
-        :project-id="organizerProjectId"
-        :session-id="activeSessionId"
-        :hide-side-rail="true"
-        :stay-on-delete="true"
-        @deleted="onSessionDeleted"
-        @open-file="onOpenFileFromAgent"
-      />
-    </div>
-
-    <!-- New / Empty Organizer Session -->
-    <div v-else class="ai-new-session-host">
-      <div class="ai-welcome-scroll">
-        <div class="ai-welcome-card">
-          <div class="ai-welcome-head">
-            <el-icon><Document /></el-icon>
-            <span>知识库整理助手已就绪</span>
-          </div>
-          <p class="ai-welcome-desc">
-            已挂载内置知识库工作区与最新 <code>AGENTS.md</code> 清单。你可以点击下方快捷指令，或直接输入整理要求。
-          </p>
+  <el-drawer
+    :model-value="store.aiDrawerOpen"
+    size="520px"
+    direction="rtl"
+    :with-header="false"
+    append-to-body
+    class="kb-organizer-drawer"
+    data-test="knowledge-ai-drawer"
+    @update:model-value="store.setAiDrawerOpen(Boolean($event))"
+  >
+    <div class="ai-drawer">
+      <header class="ai-drawer-head">
+        <div class="ai-drawer-title-group">
+          <el-icon class="ai-drawer-icon"><MagicStick /></el-icon>
+          <span class="ai-drawer-title">AI 知识整理助手</span>
+          <el-tag type="info" :title="`固定使用 ${backendLabel}`">{{ backendLabel }}</el-tag>
         </div>
-      </div>
-
-      <div class="ai-composer-area">
-        <div class="quick-prompts">
-          <el-button
-            v-for="qp in quickPrompts"
-            :key="qp.label"
+        <div class="ai-drawer-controls">
+          <el-select
+            v-if="sessionOptions.length > 0"
+            :model-value="activeSessionId ?? undefined"
             size="small"
-            :disabled="sending"
-            @click="void submitNewSession(qp.text)"
+            class="ai-session-select"
+            placeholder="切换整理会话"
+            data-test="ai-session-select"
+            @update:model-value="onSelectSession($event ?? null)"
           >
-            {{ qp.label }}
+            <el-option
+              v-for="opt in sessionOptions"
+              :key="opt.id"
+              :label="opt.label"
+              :value="opt.id"
+            />
+          </el-select>
+          <el-button
+            size="small"
+            :icon="Plus"
+            title="新建整理会话"
+            data-test="ai-new-session-btn"
+            @click="startNewSession"
+          >
+            新会话
+          </el-button>
+          <el-button
+            link
+            size="small"
+            data-test="ai-close-drawer-btn"
+            @click="store.setAiDrawerOpen(false)"
+          >
+            关闭
           </el-button>
         </div>
+      </header>
 
-        <ChatComposerFrame
-          v-model="draftText"
-          input-id="kb-organizer-input"
-          label="输入整理指令"
-          :placeholder="composerPlaceholder"
-          :min-lines="3"
-          :max-lines="8"
-          :running="sending"
-          :can-send="Boolean(draftText.trim()) && !sending"
-          :send-shortcut="sendShortcut"
-          :send-menu-open="sendMenuOpen"
-          @update:send-menu-open="sendMenuOpen = $event"
-          @set-shortcut="setShortcut"
-          @submit="void submitNewSession()"
-        >
-          <template #bar-left>
-            <ModelSelect
-              v-if="organizerBackend"
-              v-model="selectedModel"
-              :backend="organizerBackend"
-              :model-selection="backendCaps?.modelSelection ?? true"
-            />
-            <ExecutionModeSwitch
-              v-if="backendCaps?.planMode"
-              v-model="selectedExecutionMode"
+      <div class="ai-scope-bar">
+        <span class="ai-scope-path" :title="store.workspace?.rootPath || '<dataDir>/knowledge/'">
+          工作区：{{ store.workspace?.rootPath || '<dataDir>/knowledge/' }}
+        </span>
+        <el-tag type="success">AGENTS.md</el-tag>
+      </div>
+
+      <!-- Active Standard Builtin Agent Session -->
+      <div v-if="activeSessionId && organizerProjectId" class="ai-session-host">
+        <SessionChatPanel
+          :key="activeSessionId"
+          :project-id="organizerProjectId"
+          :session-id="activeSessionId"
+          :hide-side-rail="true"
+          :stay-on-delete="true"
+          @deleted="onSessionDeleted"
+          @open-file="onOpenFileFromAgent"
+        />
+      </div>
+
+      <!-- New / Empty Organizer Session -->
+      <div v-else class="ai-new-session-host">
+        <div class="ai-welcome-scroll">
+          <div class="ai-welcome-card">
+            <div class="ai-welcome-head">
+              <el-icon><Document /></el-icon>
+              <span>知识库整理助手已就绪</span>
+            </div>
+            <p class="ai-welcome-desc">
+              已挂载内置知识库工作区与最新 <code>AGENTS.md</code> 清单。你可以点击下方快捷指令，或直接输入整理要求。
+            </p>
+          </div>
+        </div>
+
+        <div class="ai-composer-area">
+          <div class="quick-prompts">
+            <el-button
+              v-for="qp in quickPrompts"
+              :key="qp.label"
+              size="small"
               :disabled="sending"
-            />
-          </template>
-        </ChatComposerFrame>
+              @click="void submitNewSession(qp.text)"
+            >
+              {{ qp.label }}
+            </el-button>
+          </div>
+
+          <ChatComposerFrame
+            v-model="draftText"
+            input-id="kb-organizer-input"
+            label="输入整理指令"
+            :placeholder="composerPlaceholder"
+            :min-lines="3"
+            :max-lines="8"
+            :running="sending"
+            :can-send="Boolean(draftText.trim()) && !sending"
+            :send-shortcut="sendShortcut"
+            :send-menu-open="sendMenuOpen"
+            @update:send-menu-open="sendMenuOpen = $event"
+            @set-shortcut="setShortcut"
+            @submit="void submitNewSession()"
+          >
+            <template #bar-left>
+              <ModelSelect
+                v-if="organizerBackend"
+                v-model="selectedModel"
+                :backend="organizerBackend"
+                :model-selection="backendCaps?.modelSelection ?? true"
+              />
+              <ExecutionModeSwitch
+                v-if="backendCaps?.planMode"
+                v-model="selectedExecutionMode"
+                :disabled="sending"
+              />
+            </template>
+          </ChatComposerFrame>
+        </div>
       </div>
     </div>
-  </aside>
+  </el-drawer>
 </template>
 
 <style scoped>
 .ai-drawer {
-  width: 390px;
-  flex-shrink: 0;
+  width: 100%;
+  height: 100%;
   background: var(--color-surface);
-  border-left: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -381,7 +395,7 @@ async function submitNewSession(overrideText?: string) {
 }
 
 .ai-session-select {
-  width: 124px;
+  width: 140px;
 }
 
 .ai-scope-bar {

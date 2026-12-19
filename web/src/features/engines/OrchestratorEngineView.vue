@@ -130,46 +130,48 @@ async function save() {
         </div>
       </section>
 
-      <!-- Section 2: Collaboration Tools Summary -->
-      <section class="surface-card" aria-labelledby="orchestrator-tools-title">
-        <header class="surface-card-head">
-          <h2 id="orchestrator-tools-title" class="surface-card-title">中枢协同调度工具集</h2>
-          <p class="surface-card-desc">
-            中枢大脑通过以下 4 项标准编排工具驱动团队成员间的工作流流转。
-          </p>
-        </header>
-        <div class="form-measure">
-          <div class="tool-grid">
-            <div v-for="tool in orchestrationTools" :key="tool.name" class="tool-cell">
-              <div class="tool-head">
-                <code class="tool-name font-mono">{{ tool.name }}</code>
-                <span class="tool-num font-mono">{{ tool.num }}</span>
+      <!-- Section 2: Collaboration Tools Summary (collapsed inside modal) -->
+      <details class="spec-fold" :open="!props.hideHeader" aria-labelledby="orchestrator-tools-title">
+        <summary class="spec-fold-summary">
+          <span id="orchestrator-tools-title">中枢协同调度工具集（只读参考）</span>
+          <span class="field-hint font-mono">4 项工具</span>
+        </summary>
+        <div class="spec-fold-body">
+          <div class="form-measure">
+            <div class="tool-grid">
+              <div v-for="tool in orchestrationTools" :key="tool.name" class="tool-cell">
+                <div class="tool-head">
+                  <code class="tool-name font-mono">{{ tool.name }}</code>
+                  <span class="tool-num font-mono">{{ tool.num }}</span>
+                </div>
+                <p class="tool-desc">{{ tool.desc }}</p>
               </div>
-              <p class="tool-desc">{{ tool.desc }}</p>
             </div>
           </div>
         </div>
-      </section>
+      </details>
 
-      <!-- Section 3: Extensibility Slots -->
-      <section class="surface-card" aria-labelledby="orchestrator-ext-title">
-        <header class="surface-card-head surface-card-head-split">
-          <h2 id="orchestrator-ext-title" class="surface-card-title">规划中扩展能力</h2>
-          <span class="field-hint font-mono">规划中</span>
-        </header>
-        <div class="form-measure">
-          <ul class="roadmap-list">
-            <li>
-              <strong class="roadmap-term">中枢只读代码巡检</strong>
-              <span class="roadmap-desc">允许编排中枢直接查阅 Git 工作区代码树与 Diff 记录，量化校验交付物。</span>
-            </li>
-            <li>
-              <strong class="roadmap-term">动态多中枢竞争与投票</strong>
-              <span class="roadmap-desc">引入副中枢与评审仲裁机制，复杂技术方案由多视角独立打分。</span>
-            </li>
-          </ul>
+      <!-- Section 3: Extensibility Slots (collapsed inside modal) -->
+      <details class="spec-fold" :open="!props.hideHeader" aria-labelledby="orchestrator-ext-title">
+        <summary class="spec-fold-summary">
+          <span id="orchestrator-ext-title">规划中扩展能力（只读参考）</span>
+          <span class="field-hint font-mono">2 项</span>
+        </summary>
+        <div class="spec-fold-body">
+          <div class="form-measure">
+            <ul class="roadmap-list">
+              <li>
+                <strong class="roadmap-term">中枢只读代码巡检</strong>
+                <span class="roadmap-desc">允许编排中枢直接查阅 Git 工作区代码树与 Diff 记录，量化校验交付物。</span>
+              </li>
+              <li>
+                <strong class="roadmap-term">动态多中枢竞争与投票</strong>
+                <span class="roadmap-desc">引入副中枢与评审仲裁机制，复杂技术方案由多视角独立打分。</span>
+              </li>
+            </ul>
+          </div>
         </div>
-      </section>
+      </details>
     </div>
     <div v-else class="page-scroll-body">
       <el-skeleton :rows="3" />
@@ -273,6 +275,36 @@ async function save() {
 
 .roadmap-desc {
   color: var(--color-text-muted);
+}
+
+.spec-fold {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.spec-fold-summary {
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.spec-fold[open] .spec-fold-summary {
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
+.spec-fold-body {
+  padding: 12px 16px;
+  background: var(--color-surface-muted);
 }
 
 @media (max-width: 960px) {

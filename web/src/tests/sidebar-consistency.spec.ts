@@ -3,7 +3,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import UnifiedLeftNav from '../features/workspace/UnifiedLeftNav.vue'
-import TasksSidebar from '../features/tasks/TasksSidebar.vue'
 import KnowledgeSidebar from '../features/knowledge/KnowledgeSidebar.vue'
 import SettingsModal from '../features/settings/SettingsModal.vue'
 import OrganizationView from '../features/organization/OrganizationView.vue'
@@ -98,10 +97,12 @@ describe('v4 Navigation & Sidebar Consistency', () => {
     await flushPromises()
 
     expect(webWrapper.find('[data-test="settings-nav-appearance"]').exists()).toBe(true)
+    expect(webWrapper.find('[data-test="settings-nav-writing"]').exists()).toBe(true)
     expect(webWrapper.find('[data-test="settings-nav-shortcuts"]').exists()).toBe(false)
     expect(webWrapper.find('[data-test="settings-nav-models"]').exists()).toBe(true)
     expect(webWrapper.find('[data-test="settings-nav-agents"]').exists()).toBe(true)
     expect(webWrapper.find('[data-test="settings-nav-engines"]').exists()).toBe(true)
+    await webWrapper.setProps({ activeTab: 'engines', activeSubKey: 'assistant' })
     expect(webWrapper.find('[data-test="settings-sub-engine-assistant"]').exists()).toBe(true)
     expect(webWrapper.find('[data-test="settings-sub-engine-coder"]').exists()).toBe(true)
     expect(webWrapper.find('[data-test="settings-sub-engine-orchestrator"]').exists()).toBe(true)
@@ -130,13 +131,7 @@ describe('v4 Navigation & Sidebar Consistency', () => {
     delete (window as any).desktopAPI
   })
 
-  it('TasksSidebar and KnowledgeSidebar conform to embedded Master-Detail standards', () => {
-    const tasksWrapper = mount(TasksSidebar)
-    expect(tasksWrapper.find('.sidebar-actions').exists()).toBe(true)
-    expect(tasksWrapper.find('[data-test="btn-new-task"]').exists()).toBe(true)
-    expect(tasksWrapper.find('.sidebar-search-bar .el-input').exists()).toBe(true)
-    expect(tasksWrapper.find('.task-list').exists()).toBe(true)
-
+  it('KnowledgeSidebar conforms to embedded Master-Detail standards', () => {
     const kbWrapper = mount(KnowledgeSidebar)
     expect(kbWrapper.find('.sidebar-actions').exists()).toBe(true)
     expect(kbWrapper.find('.sidebar-search-bar .el-input').exists()).toBe(true)

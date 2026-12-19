@@ -3,7 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import FlowRoleBadge from '../shared/components/flow/FlowRoleBadge.vue'
 import FlowMessageItem from '../shared/components/flow/FlowMessageItem.vue'
-import TaskCreatePanel from '../features/tasks/TaskCreatePanel.vue'
+import TaskFormPage from '../features/tasks/TaskFormPage.vue'
 import { useModelsStore } from '../stores/models'
 import { useProjectsStore } from '../stores/projects'
 import { useAgentsStore } from '../stores/agents'
@@ -147,7 +147,7 @@ describe('Collaborative Flow Tasks Unit Tests', () => {
     expect(wrapper.emitted('openSession')?.[0]).toEqual(['sess_999'])
   })
 
-  it('TaskCreatePanel only renders standard task form without flow task mode options', async () => {
+  it('TaskFormPage only renders standard task form without flow task mode options', async () => {
     setActivePinia(createPinia())
     installTestCSRF('csrf-token')
 
@@ -193,7 +193,7 @@ describe('Collaborative Flow Tasks Unit Tests', () => {
 
     // No Teleport stub: el-select owns its own popper teleport, and stubbing
     // Teleport here traps it in a recursive update loop.
-    const wrapper = mount(TaskCreatePanel, {
+    const wrapper = mount(TaskFormPage, {
       props: { initialProjectId: 1 },
     })
     await flushPromises()
@@ -205,7 +205,7 @@ describe('Collaborative Flow Tasks Unit Tests', () => {
     expect(wrapper.text()).not.toContain('中控调度大脑模型')
 
     // Standard task form fields exist
-    expect(wrapper.find('#task-title').exists()).toBe(true)
+    expect(wrapper.find('[data-test="input-task-title"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('创建任务')
   })
 

@@ -32,6 +32,8 @@ const props = withDefaults(
 const terminalStore = useTerminalStore()
 const projectTerminal = useProjectTerminalStore()
 
+const activeSection = ref<'font' | 'shell' | 'ssh'>('font')
+
 const searchKeyword = ref('')
 const loading = ref(false)
 
@@ -317,10 +319,50 @@ async function onDialogSaved() {
         </p>
       </div>
     </header>
+    <div v-if="props.hideHeader" class="modal-subtabs-bar" role="tablist" aria-label="终端配置分页">
+      <button
+        type="button"
+        role="tab"
+        class="modal-subtab"
+        :class="{ active: activeSection === 'font' }"
+        :aria-selected="activeSection === 'font'"
+        data-test="terminal-tab-font"
+        @click="activeSection = 'font'"
+      >
+        显示字体
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="modal-subtab"
+        :class="{ active: activeSection === 'shell' }"
+        :aria-selected="activeSection === 'shell'"
+        data-test="terminal-tab-shell"
+        @click="activeSection = 'shell'"
+      >
+        本地 Shell
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="modal-subtab"
+        :class="{ active: activeSection === 'ssh' }"
+        :aria-selected="activeSection === 'ssh'"
+        data-test="terminal-tab-ssh"
+        @click="activeSection = 'ssh'"
+      >
+        远程 SSH ({{ remoteServers.length }})
+      </button>
+    </div>
+
     <div class="page-scroll-body">
 
       <!-- 终端字体 -->
-      <section class="surface-card" aria-labelledby="terminal-font-title">
+      <section
+        v-show="!props.hideHeader || activeSection === 'font'"
+        class="surface-card"
+        aria-labelledby="terminal-font-title"
+      >
         <header class="surface-card-head">
           <div class="min-w-0">
             <div class="flex items-center gap-2">
@@ -406,7 +448,11 @@ async function onDialogSaved() {
       </section>
 
       <!-- 本地宿主环境 -->
-      <section class="surface-card" aria-labelledby="terminal-local-title">
+      <section
+        v-show="!props.hideHeader || activeSection === 'shell'"
+        class="surface-card"
+        aria-labelledby="terminal-local-title"
+      >
         <header class="surface-card-head">
           <div class="flex items-center gap-2 flex-wrap min-w-0">
             <h2 id="terminal-local-title" class="surface-card-title">本地宿主环境</h2>
@@ -570,7 +616,11 @@ async function onDialogSaved() {
       </section>
 
       <!-- 远程 SSH 服务器 -->
-      <section class="surface-card" aria-labelledby="terminal-remote-title">
+      <section
+        v-show="!props.hideHeader || activeSection === 'ssh'"
+        class="surface-card"
+        aria-labelledby="terminal-remote-title"
+      >
         <header class="surface-card-head">
           <div>
             <h2 id="terminal-remote-title" class="surface-card-title">远程 SSH 服务器</h2>
@@ -595,7 +645,7 @@ async function onDialogSaved() {
         </header>
 
         <el-table :data="remoteServers" row-key="id" data-test="server-list">
-          <el-table-column label="服务器名称" min-width="116" show-overflow-tooltip>
+          <el-table-column label="服务器名称" min-width="156" show-overflow-tooltip>
             <template #default="{ row }">
               <div class="flex items-center gap-2 min-w-0">
                 <el-icon class="row-glyph" :size="14"><Monitor /></el-icon>
@@ -604,19 +654,16 @@ async function onDialogSaved() {
             </template>
           </el-table-column>
 
-          <el-table-column label="主机与端口" width="134">
+          <el-table-column label="主机 / 用户" min-width="180" show-overflow-tooltip>
             <template #default="{ row }">
-              <code class="path-code font-mono">{{ row.host }}:{{ row.port }}</code>
+              <div class="cell-stack">
+                <code class="path-code font-mono">{{ row.host }}:{{ row.port }}</code>
+                <span class="cell-sub font-mono">{{ row.username }}</span>
+              </div>
             </template>
           </el-table-column>
 
-          <el-table-column label="登录用户" width="80" show-overflow-tooltip>
-            <template #default="{ row }">
-              <span class="font-mono">{{ row.username }}</span>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="认证方式" width="72">
+          <el-table-column label="认证" width="68">
             <template #default="{ row }">
               <el-tag class="entity-chip" :class="`entity-chip--${row.auth_type}`" disable-transitions>
                 {{ row.auth_type === 'key' ? '私钥' : '密码' }}
@@ -624,7 +671,7 @@ async function onDialogSaved() {
             </template>
           </el-table-column>
 
-          <el-table-column label="连通性" min-width="104">
+          <el-table-column label="连通性" width="104">
             <template #default="{ row }">
               <span v-if="testingServerId === row.id" class="text-platform-text-muted">检测中…</span>
               <el-tag
@@ -638,7 +685,7 @@ async function onDialogSaved() {
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" width="184" align="right" fixed="right">
+          <el-table-column label="操作" width="172" align="right" fixed="right">
             <template #default="{ row }">
               <div class="inline-flex items-center gap-1">
                 <el-button
@@ -825,5 +872,53 @@ async function onDialogSaved() {
 .row-glyph {
   flex: none;
   color: var(--color-text-muted);
+}
+
+.modal-subtabs-bar {
+  padding: 0 24px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-shrink: 0;
+}
+
+.modal-subtab {
+  height: 36px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--text-size-12);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s ease-out, border-color 0.12s ease-out;
+}
+
+.modal-subtab:hover {
+  color: var(--color-text);
+}
+
+.modal-subtab.active {
+  color: var(--color-primary);
+  font-weight: 600;
+  border-bottom-color: var(--color-accent);
+}
+
+.cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cell-sub {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

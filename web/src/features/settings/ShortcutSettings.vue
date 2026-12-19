@@ -28,7 +28,6 @@ function formatAccelerator(event: KeyboardEvent): string | null {
   const key = event.key
   if (!key) return null
 
-  // Ignore standalone modifier presses
   if (['Control', 'Alt', 'Shift', 'Meta', 'OS'].includes(key)) {
     return null
   }
@@ -39,7 +38,6 @@ function formatAccelerator(event: KeyboardEvent): string | null {
   if (event.altKey) parts.push('Alt')
   if (event.shiftKey) parts.push('Shift')
 
-  // Require at least one modifier for global shortcuts
   if (parts.length === 0) {
     return null
   }
@@ -153,10 +151,12 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="settings-page" data-test="shortcut-settings-page">
+  <section class="shortcut-settings" data-test="shortcut-settings-page" aria-label="全局快捷键设置">
     <header v-if="!props.hideHeader" class="page-header">
-      <div class="page-header-text">
-        <h1 class="page-title">全局快捷键</h1>
+      <div class="page-header-left">
+        <div class="page-title-row">
+          <h1 class="page-title">全局快捷键</h1>
+        </div>
         <p class="page-subtitle">配置桌面端全局呼出快捷助手与独立终端窗口的组合键</p>
       </div>
     </header>
@@ -166,88 +166,145 @@ onMounted(() => {
         <el-empty description="全局快捷键仅在桌面端（Electron）应用中可用" />
       </section>
 
-      <section v-else class="surface-card" aria-labelledby="shortcut-global-title">
-        <header class="surface-card-head">
-          <h2 id="shortcut-global-title" class="surface-card-title">桌面端全局快捷键</h2>
-          <p class="surface-card-desc">
-            点击输入框后直接按下组合键即可录制（如 Alt+E、Alt+T）；按 Backspace 清空，按 Esc 取消录制
-          </p>
+      <section v-else v-loading="loading" class="surface-card surface-card--rows" aria-labelledby="shortcut-global-title">
+        <header class="surface-card-head surface-card-head-split">
+          <div>
+            <h2 id="shortcut-global-title" class="surface-card-title">桌面端全局快捷键</h2>
+            <p class="surface-card-desc">
+              点击输入框后直接按下组合键录制（如 Alt+E、Alt+T）；按 Backspace 清空，按 Esc 取消
+            </p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <el-button :disabled="saving" data-test="shortcut-reset-btn" @click="resetDefaults">
+              恢复默认
+            </el-button>
+            <el-button
+              type="primary"
+              :loading="saving"
+              data-test="shortcut-save-btn"
+              @click="saveShortcuts"
+            >
+              保存并应用
+            </el-button>
+          </div>
         </header>
 
-        <div class="form-measure" v-loading="loading">
-          <el-form label-position="top" @submit.prevent="saveShortcuts">
-            <el-form-item
-              label="呼出 / 隐藏快捷助手"
-              :error="fieldErrors.quickAssistant"
+        <div class="setting-row">
+          <div class="setting-row-meta">
+            <div class="setting-row-title">呼出 / 隐藏快捷助手</div>
+            <p class="surface-card-desc">Switch 切换：未打开或被遮挡时前置聚焦，已聚焦时隐藏并保留现场。</p>
+            <p v-if="fieldErrors.quickAssistant" class="field-error">{{ fieldErrors.quickAssistant }}</p>
+          </div>
+          <div class="setting-row-control">
+            <el-input
+              :model-value="recordingField === 'quickAssistant' ? '请按下组合键...' : form.quickAssistant"
+              readonly
+              class="shortcut-input font-mono"
+              placeholder="例如 Alt+E"
+              data-test="shortcut-input-quick-assistant"
+              @focus="recordingField = 'quickAssistant'"
+              @blur="recordingField = null"
+              @keydown="onShortcutKeydown('quickAssistant', $event)"
+            />
+            <el-button
+              v-if="form.quickAssistant"
+              @click="form.quickAssistant = ''; fieldErrors.quickAssistant = ''"
             >
-              <div class="flex items-center gap-2 w-full">
-                <el-input
-                  :model-value="recordingField === 'quickAssistant' ? '请按下组合键...' : form.quickAssistant"
-                  readonly
-                  placeholder="例如 Alt+E"
-                  data-test="shortcut-input-quick-assistant"
-                  @focus="recordingField = 'quickAssistant'"
-                  @blur="recordingField = null"
-                  @keydown="onShortcutKeydown('quickAssistant', $event)"
-                />
-                <el-button
-                  v-if="form.quickAssistant"
-                  @click="form.quickAssistant = ''; fieldErrors.quickAssistant = ''"
-                >
-                  清空
-                </el-button>
-              </div>
-              <p class="text-xs text-platform-text-muted mt-1">
-                Switch 切换：未打开或被遮挡时前置聚焦，已聚焦时隐藏并保留现场。
-              </p>
-            </el-form-item>
+              清空
+            </el-button>
+          </div>
+        </div>
 
-            <el-form-item
-              label="呼出独立终端窗口"
-              :error="fieldErrors.terminal"
+        <div class="setting-row">
+          <div class="setting-row-meta">
+            <div class="setting-row-title">呼出独立终端窗口</div>
+            <p class="surface-card-desc">只弹出不做隐藏：未打开或被遮挡时前置聚焦，已聚焦时保持当前状态。</p>
+            <p v-if="fieldErrors.terminal" class="field-error">{{ fieldErrors.terminal }}</p>
+          </div>
+          <div class="setting-row-control">
+            <el-input
+              :model-value="recordingField === 'terminal' ? '请按下组合键...' : form.terminal"
+              readonly
+              class="shortcut-input font-mono"
+              placeholder="例如 Alt+T"
+              data-test="shortcut-input-terminal"
+              @focus="recordingField = 'terminal'"
+              @blur="recordingField = null"
+              @keydown="onShortcutKeydown('terminal', $event)"
+            />
+            <el-button
+              v-if="form.terminal"
+              @click="form.terminal = ''; fieldErrors.terminal = ''"
             >
-              <div class="flex items-center gap-2 w-full">
-                <el-input
-                  :model-value="recordingField === 'terminal' ? '请按下组合键...' : form.terminal"
-                  readonly
-                  placeholder="例如 Alt+T"
-                  data-test="shortcut-input-terminal"
-                  @focus="recordingField = 'terminal'"
-                  @blur="recordingField = null"
-                  @keydown="onShortcutKeydown('terminal', $event)"
-                />
-                <el-button
-                  v-if="form.terminal"
-                  @click="form.terminal = ''; fieldErrors.terminal = ''"
-                >
-                  清空
-                </el-button>
-              </div>
-              <p class="text-xs text-platform-text-muted mt-1">
-                只弹出不做隐藏：未打开或被遮挡时前置聚焦，已聚焦时保持当前状态。
-              </p>
-            </el-form-item>
-
-            <div class="flex items-center gap-2 pt-2">
-              <el-button
-                type="primary"
-                :loading="saving"
-                data-test="shortcut-save-btn"
-                @click="saveShortcuts"
-              >
-                保存并应用
-              </el-button>
-              <el-button
-                :disabled="saving"
-                data-test="shortcut-reset-btn"
-                @click="resetDefaults"
-              >
-                恢复默认
-              </el-button>
-            </div>
-          </el-form>
+              清空
+            </el-button>
+          </div>
         </div>
       </section>
     </div>
-  </div>
+  </section>
 </template>
+
+<style scoped>
+.shortcut-settings {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+.surface-card--rows {
+  padding: 0;
+}
+
+.surface-card--rows .surface-card-head {
+  padding: 12px 16px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.setting-row:last-child {
+  border-bottom: none;
+}
+
+.setting-row-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.setting-row-title {
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.setting-row-control {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shortcut-input {
+  width: 180px;
+}
+
+.field-error {
+  margin: 4px 0 0;
+  font-size: var(--text-size-11);
+  color: var(--color-danger);
+}
+</style>

@@ -134,29 +134,31 @@ async function save() {
         </div>
       </section>
 
-      <!-- Section 3: Extensibility Slots -->
-      <section class="surface-card" aria-labelledby="assistant-ext-title">
-        <header class="surface-card-head surface-card-head-split">
-          <h2 id="assistant-ext-title" class="surface-card-title">规划中扩展能力</h2>
-          <span class="field-hint font-mono">规划中</span>
-        </header>
-        <div class="form-measure">
-          <ul class="roadmap-list">
-            <li>
-              <strong class="roadmap-term">细粒度工具权限白名单</strong>
-              <span class="roadmap-desc">支持按助手实例独立勾选开放的平台函数（如仅允许只读类工具，禁止写操作）。</span>
-            </li>
-            <li>
-              <strong class="roadmap-term">联网搜索集成</strong>
-              <span class="roadmap-desc">预留外部搜索引擎适配器，为日常对话助手补充最新互联网知识检索。</span>
-            </li>
-            <li>
-              <strong class="roadmap-term">Model Context Protocol (MCP)</strong>
-              <span class="roadmap-desc">支持通过标准 MCP 协议动态为助手挂载第三方数据源与自定义工具。</span>
-            </li>
-          </ul>
+      <!-- Section 3: Extensibility Slots (collapsed by default inside modal) -->
+      <details class="spec-fold" :open="!props.hideHeader" aria-labelledby="assistant-ext-title">
+        <summary class="spec-fold-summary">
+          <span id="assistant-ext-title">规划中扩展能力（只读参考）</span>
+          <span class="field-hint font-mono">3 项</span>
+        </summary>
+        <div class="spec-fold-body">
+          <div class="form-measure">
+            <ul class="roadmap-list">
+              <li>
+                <strong class="roadmap-term">细粒度工具权限白名单</strong>
+                <span class="roadmap-desc">支持按助手实例独立勾选开放的平台函数（如仅允许只读类工具，禁止写操作）。</span>
+              </li>
+              <li>
+                <strong class="roadmap-term">联网搜索集成</strong>
+                <span class="roadmap-desc">预留外部搜索引擎适配器，为日常对话助手补充最新互联网知识检索。</span>
+              </li>
+              <li>
+                <strong class="roadmap-term">Model Context Protocol (MCP)</strong>
+                <span class="roadmap-desc">支持通过标准 MCP 协议动态为助手挂载第三方数据源与自定义工具。</span>
+              </li>
+            </ul>
+          </div>
         </div>
-      </section>
+      </details>
     </div>
     <div v-else class="page-scroll-body">
       <el-skeleton :rows="3" />
@@ -215,5 +217,35 @@ async function save() {
 
 .roadmap-desc {
   color: var(--color-text-muted);
+}
+
+.spec-fold {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.spec-fold-summary {
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.spec-fold[open] .spec-fold-summary {
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
+.spec-fold-body {
+  padding: 12px 16px;
+  background: var(--color-surface-muted);
 }
 </style>

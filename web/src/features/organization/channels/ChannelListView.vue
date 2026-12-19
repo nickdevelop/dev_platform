@@ -204,10 +204,31 @@ function resetSearch() {
   keywordDraft.value = ''
   keyword.value = ''
   modeFilter.value = 'all'
+  statusFilter.value = 'all'
 }
+
+type ChannelStatusFilter = 'all' | 'connected' | 'waiting' | 'error'
+const statusFilter = ref<ChannelStatusFilter>('all')
+
+const connectedCount = computed(() =>
+  botStore.channels.filter((c) => c.status === 'connected').length,
+)
+const waitingCount = computed(() =>
+  botStore.channels.filter((c) => c.status === 'waiting_qr' || c.status === 'scanned').length,
+)
+const errorCount = computed(() =>
+  botStore.channels.filter((c) => c.status === 'error' || c.status === 'expired').length,
+)
 
 const filteredChannels = computed(() => {
   let list = botStore.channels
+  if (statusFilter.value === 'connected') {
+    list = list.filter((c) => c.status === 'connected')
+  } else if (statusFilter.value === 'waiting') {
+    list = list.filter((c) => c.status === 'waiting_qr' || c.status === 'scanned')
+  } else if (statusFilter.value === 'error') {
+    list = list.filter((c) => c.status === 'error' || c.status === 'expired')
+  }
   if (modeFilter.value === 'assistant') {
     list = list.filter((c) => c.targetMode !== 'agent')
   } else if (modeFilter.value === 'agent') {
@@ -408,7 +429,46 @@ async function confirmDeleteChannel(channel: BotChannel) {
       <!-- 标准单列表：页面级动作槽留空，计数走枚举下拉「全部 (N)」。 -->
     </header>
 
-    <div class="page-list-body" data-test="channel-panel">
+    <div class="page-list-body channel-list-body" data-test="channel-panel">
+      <div class="channel-metrics-bar" role="group" aria-label="渠道状态筛选">
+        <button
+          type="button"
+          class="metric-card"
+          :class="{ 'is-active': statusFilter === 'all' }"
+          @click="statusFilter = 'all'"
+        >
+          <span class="metric-label">全部渠道</span>
+          <span class="metric-value font-mono">{{ botStore.channels.length }}</span>
+        </button>
+        <button
+          type="button"
+          class="metric-card"
+          :class="{ 'is-active': statusFilter === 'connected' }"
+          @click="statusFilter = 'connected'"
+        >
+          <span class="metric-label">已连接</span>
+          <span class="metric-value metric-value--success font-mono">{{ connectedCount }}</span>
+        </button>
+        <button
+          type="button"
+          class="metric-card"
+          :class="{ 'is-active': statusFilter === 'waiting' }"
+          @click="statusFilter = 'waiting'"
+        >
+          <span class="metric-label">待扫码 / 确认</span>
+          <span class="metric-value metric-value--warning font-mono">{{ waitingCount }}</span>
+        </button>
+        <button
+          type="button"
+          class="metric-card"
+          :class="{ 'is-active': statusFilter === 'error' }"
+          @click="statusFilter = 'error'"
+        >
+          <span class="metric-label">异常 / 过期</span>
+          <span class="metric-value metric-value--danger font-mono">{{ errorCount }}</span>
+        </button>
+      </div>
+
       <section class="surface-card surface-card--flush">
         <div class="list-band-toolbar">
           <ListToolbar
@@ -697,6 +757,64 @@ async function confirmDeleteChannel(channel: BotChannel) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.channel-list-body {
+  gap: 10px;
+}
+
+.channel-metrics-bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.metric-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s ease-out, background-color 0.12s ease-out;
+}
+
+.metric-card:hover {
+  border-color: var(--color-border-strong);
+}
+
+.metric-card.is-active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.metric-label {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+}
+
+.metric-value {
+  font-size: var(--text-size-20);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.metric-value--success {
+  color: var(--color-success);
+}
+
+.metric-value--warning {
+  color: var(--color-warning);
+}
+
+.metric-value--danger {
+  color: var(--color-danger);
 }
 
 .id-chip {

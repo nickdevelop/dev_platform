@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import BackendTag from '../shared/components/BackendTag.vue'
 import AgentSwitch from '../features/chat/composer/AgentSwitch.vue'
 import FlowRoleBadge from '../shared/components/flow/FlowRoleBadge.vue'
-import TaskManageDialog from '../features/tasks/TaskManageDialog.vue'
+import TaskFormPage from '../features/tasks/TaskFormPage.vue'
 import { useAgentsStore } from '../stores/agents'
 import { useProjectsStore } from '../stores/projects'
 import type { AgentBackend, Capabilities } from '../api/agents'
@@ -68,15 +68,13 @@ describe('agent backend logos', () => {
     expect(wrapper.find('[data-test="agent-logo-pi"]').exists()).toBe(true)
   })
 
-  it('shows the logo in the task dialog agent choice', async () => {
+  it('shows the logo in the task form agent choice', async () => {
     useProjectsStore().projects = []
-    const wrapper = mount(TaskManageDialog, {
-      props: { task: null },
-      global: { stubs: { UiFormDialog: { template: '<div><slot /></div>' } } },
+    const wrapper = mount(TaskFormPage, {
+      props: { taskId: null },
     })
     await flushPromises()
 
-    expect(wrapper.find('#dlg-task-backend').exists()).toBe(true)
     expect(wrapper.find('[data-test="agent-logo-pi"]').exists()).toBe(true)
   })
 })
