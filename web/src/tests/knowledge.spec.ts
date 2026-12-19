@@ -154,6 +154,16 @@ describe('knowledge feature', () => {
     expect(preview.text()).toContain('标题')
     expect(preview.text()).not.toContain('sourceSession')
     expect(wrapper.text()).not.toContain('分屏')
+
+    // AI organizer drawer defaults to collapsed and can be toggled open/closed
+    expect(store.aiDrawerOpen).toBe(false)
+    const toggleBtn = wrapper.find('[data-test="kb-toggle-ai-btn"]')
+    expect(toggleBtn.text()).toBe('展开 AI 整理')
+    await toggleBtn.trigger('click')
+    expect(store.aiDrawerOpen).toBe(true)
+    expect(toggleBtn.text()).toBe('收起 AI 整理')
+    await toggleBtn.trigger('click')
+    expect(store.aiDrawerOpen).toBe(false)
   })
 
   it('renders KnowledgeSidebar with inbox pinned and custom base cards', async () => {

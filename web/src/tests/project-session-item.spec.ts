@@ -113,6 +113,22 @@ describe('ProjectSessionItem', () => {
     expect(wrapper.find('.title').text()).toBe('未命名会话')
   })
 
+  it('strips line breaks from session title in text, title tooltip and aria-label', () => {
+    const wrapper = mount(ProjectSessionItem, {
+      props: { session: mockSession({ title: '\n第一行\r\n第二行\n第三行\r\n' }) },
+    })
+    expect(wrapper.find('.title').text()).toBe('第一行 第二行 第三行')
+    expect(wrapper.find('.title').attributes('title')).toBe('第一行 第二行 第三行')
+    expect(wrapper.find('.session-open').attributes('aria-label')).toBe('第一行 第二行 第三行')
+
+    const whitespaceOnly = mount(ProjectSessionItem, {
+      props: { session: mockSession({ title: '\r\n  \n' }) },
+    })
+    expect(whitespaceOnly.find('.title').text()).toBe('未命名会话')
+    expect(whitespaceOnly.find('.title').attributes('title')).toBe('未命名会话')
+    expect(whitespaceOnly.find('.session-open').attributes('aria-label')).toBe('未命名会话')
+  })
+
   it('shows running indicator when session turn is running', () => {
     const wrapper = mount(ProjectSessionItem, {
       props: { session: mockSession({ turn: 'running' }) },

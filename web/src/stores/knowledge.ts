@@ -74,7 +74,7 @@ export const useKnowledgeStore = defineStore('knowledge', {
     saveError: '',
     draftContent: '',
     viewMode: 'preview' as DocViewMode,
-    aiDrawerOpen: true,
+    aiDrawerOpen: false,
     expandedFolders: {} as Record<string, boolean>,
     kbSearch: '',
     treeFilter: '',

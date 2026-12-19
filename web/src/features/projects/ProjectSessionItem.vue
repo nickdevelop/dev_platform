@@ -32,6 +32,7 @@ const emit = defineEmits<{
 const sessionsStore = useSessionsStore()
 
 const untitledLabel = '未命名会话'
+const displayTitle = computed(() => (props.session.title ?? '').replace(/[\r\n]+/g, ' ').trim() || untitledLabel)
 const isRunning = computed(() => {
   if (sessionsStore.sessionTurns[props.session.id] !== undefined) {
     return sessionsStore.sessionTurns[props.session.id] === 'running'
@@ -94,7 +95,7 @@ const modelLabel = computed(() => {
     ]"
     role="button"
     tabindex="0"
-    :aria-label="session.title || untitledLabel"
+    :aria-label="displayTitle"
     @click="emit('select', session.id)"
     @keydown.enter.prevent="emit('select', session.id)"
     @keydown.space.prevent="emit('select', session.id)"
@@ -105,9 +106,9 @@ const modelLabel = computed(() => {
       <RunningIndicator v-if="isRunning" class="mt-0.5 shrink-0" />
       <span
         class="title line-clamp-2 break-words text-sm leading-snug font-medium text-platform-text flex-1 min-w-0"
-        :title="session.title || untitledLabel"
+        :title="displayTitle"
       >
-        {{ session.title || untitledLabel }}
+        {{ displayTitle }}
       </span>
       <span
         v-if="session.source === 'bot'"
