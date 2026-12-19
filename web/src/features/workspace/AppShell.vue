@@ -629,9 +629,9 @@ const collabSessionIds = computed<string[]>(() =>
 function selectTab(tab: OpenTab) {
   openTabs.setActiveKey(tabKey(tab))
   if (tab.kind === 'new-session') {
-    const draft = drafts.newSessionDraft
-    const pId = draft.projectId || (projectId.value !== null ? projectId.value : null)
-    if (pId) {
+    const pId = drafts.lastNewSessionProjectId
+    if (pId !== null && pId !== undefined) {
+      const draft = drafts.getNewSessionDraft(pId)
       workspaceDock.setSessionScope(pId, draft.worktreeId ?? 0)
       void router.push({ name: 'session-new', params: { projectId: String(pId) } })
     } else {
@@ -782,9 +782,18 @@ function openNewSession(id: number) {
 }
 
 function onNewTab() {
-  // 新建会话不替用户挑项目：Tab 栏「+」与 Ctrl+N 一律开空白表单，关联项目
-  // 要么由项目行的「新建会话」带入，要么在表单里自己选（过去的 projects[0] 回落
-  // 是把会话建到错的项目上的主要源头）。
+  // 若已存在尚未使用的新建会话 Tab，直接切回它而不重新关联项目
+  const existing = openTabs.tabs.find((tab) => tab.kind === 'new-session')
+  if (existing) {
+    selectTab(existing)
+    return
+  }
+  // 否则若当前处于项目会话中，自动填充当前会话所属项目；无激活项目时开空白表单
+  if (projectId.value !== null) {
+    openNewSession(projectId.value)
+    return
+  }
+  drafts.setActiveNewSessionProject(null)
   void router.push({ name: 'session-new-global' })
 }
 

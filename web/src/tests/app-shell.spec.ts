@@ -806,17 +806,24 @@ describe('app shell desktop-only terminal & quick assistant cleanup', () => {
     expect(rightDock.attributes('style')).toContain('700px')
   })
 
-  it('opens the blank new-session form on Ctrl+N and ignores it outside project mode', async () => {
-    const { router } = await setup('/projects/1', {
+  it('inherits current project on Ctrl+N, reuses existing new-session tab without overriding project, and ignores Ctrl+N outside project mode', async () => {
+    const { router } = await setup('/projects/1/sessions/s1', {
       FileSidebar: true,
       FileViewer: true,
       QuickFileSearchDialog: true,
     })
 
-    // 新建会话不替用户挑项目：即使当前地址指向项目 1，Ctrl+N 也开空白表单
+    // 当前在项目 1 的会话中，Ctrl+N 自动填充项目 1
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true }))
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/sessions/new')
+    expect(router.currentRoute.value.fullPath).toBe('/projects/1/sessions/new')
+
+    // 切到项目 2 的会话，再次按 Ctrl+N 时已存在尚未使用的新建会话 Tab，应直接切回原项目 1 的新建页而不覆盖
+    await router.push('/projects/2/sessions/s2')
+    await flushPromises()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true }))
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/projects/1/sessions/new')
 
     // Outside project mode (e.g. settings), Ctrl+N does not navigate to new-session
     await router.push('/settings/appearance')
