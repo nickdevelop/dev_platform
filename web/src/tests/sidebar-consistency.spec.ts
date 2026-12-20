@@ -63,6 +63,7 @@ describe('v4 Navigation & Sidebar Consistency', () => {
 
     // Cross-project recent & projects sections + task switch & manage button
     expect(wrapper.find('[data-test="recent-sessions-section"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="toggle-recent-section"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="projects-section"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="show-task-sessions"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="btn-projects-management"]').exists()).toBe(true)
@@ -74,6 +75,48 @@ describe('v4 Navigation & Sidebar Consistency', () => {
     expect(connBtn.exists()).toBe(true)
     expect(connBtn.attributes('disabled')).toBeDefined()
     expect(wrapper.find('[data-test="footer-logout-btn"]').exists()).toBe(true)
+  })
+
+  it('UnifiedLeftNav collapses and expands the recent sessions section and persists state', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: { template: '<div />' } },
+        { path: '/tasks', name: 'tasks', component: { template: '<div />' } },
+        { path: '/knowledge', name: 'knowledge', component: { template: '<div />' } },
+        { path: '/org/prompts', name: 'org-prompts', component: { template: '<div />' } },
+        { path: '/mcp/gateway', name: 'mcp-gateway', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/')
+    await router.isReady()
+
+    const wrapper = mount(UnifiedLeftNav, {
+      props: {
+        activeProjectId: null,
+        activeSessionId: null,
+        width: 248,
+      },
+      global: {
+        plugins: [router],
+        stubs: { ProjectTree: true },
+      },
+    })
+    await flushPromises()
+
+    const toggle = wrapper.find('[data-test="toggle-recent-section"]')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find('.recent-empty').exists()).toBe(true)
+
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.recent-empty').exists()).toBe(false)
+    expect(localStorage.getItem('dev-platform-recent-sessions-collapsed')).toBe('true')
+
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find('.recent-empty').exists()).toBe(true)
+    expect(localStorage.getItem('dev-platform-recent-sessions-collapsed')).toBe('false')
   })
 
   it('SettingsModal hides shortcuts in Web mode and shows expandable AI capability menus', async () => {

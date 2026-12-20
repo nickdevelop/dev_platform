@@ -185,7 +185,9 @@ describe('GitCommitDetailBar.vue', () => {
     })
 
     expect(wrapper.find('[data-test="git-commit-detail-bar"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="copy-commit-hash-btn"]').text()).toContain('1234567890abcdef1234567890abcdef12345678')
+    const hashBtn = wrapper.find('[data-test="copy-commit-hash-btn"]')
+    expect(hashBtn.text()).toContain('1234567')
+    expect(hashBtn.attributes('title')).toContain('1234567890abcdef1234567890abcdef12345678')
     expect(wrapper.find('[data-test="commit-message-box"]').text()).toContain('feat(core): implement agent loop')
     expect(wrapper.text()).toContain('Developer <dev@example.com>')
     expect(wrapper.text()).toContain('2026-11-19 18:30')

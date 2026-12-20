@@ -157,7 +157,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1.5rem;
+  padding: 8px;
   animation: fadeIn 0.15s ease-out;
 }
 
@@ -168,8 +168,8 @@ onBeforeUnmount(() => {
 
 .html-modal-dialog {
   position: relative;
-  width: 80vw;
-  height: 80vh;
+  width: 96vw;
+  height: 96vh;
   display: flex;
   flex-direction: column;
   background: var(--color-surface, #14171f);

@@ -139,8 +139,8 @@ async function onSwitchBase(nextSlug: string) {
       </div>
     </header>
 
-    <div class="page-list-body">
-      <div class="surface-card surface-card--flush kb-surface-split">
+    <div class="kb-workspace-body">
+      <div class="kb-surface-split">
         <KnowledgeTreePane
           v-show="!treeCollapsed"
           @new-doc="nodeDialogContext = { mode: 'new-doc', parentDir: $event }"
@@ -212,9 +212,22 @@ async function onSwitchBase(nextSlug: string) {
   width: 168px;
 }
 
-.kb-surface-split {
-  flex-direction: row;
+.kb-workspace-body {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+.kb-surface-split {
+  display: flex;
+  flex-direction: row;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 </style>

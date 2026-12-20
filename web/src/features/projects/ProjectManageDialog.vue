@@ -129,7 +129,22 @@ async function submit() {
       <template v-if="kind === 'register'">
         <div class="flex flex-col gap-1.5">
           <label for="dialog-path" class="text-xs font-semibold text-platform-text">目录的绝对路径</label>
-          <el-input id="dialog-path" v-model="pathInput" autocomplete="off" spellcheck="false" />
+          <div class="flex items-center gap-2">
+            <el-input
+              id="dialog-path"
+              v-model="pathInput"
+              class="flex-1"
+              placeholder="例如：/data/projects/my-app"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <el-button
+              class="shrink-0"
+              @click="showDirPicker = true"
+            >
+              浏览…
+            </el-button>
+          </div>
           <p class="hint text-xs text-platform-text-muted">目录必须位于已授权的工作区内；平台只记录路径，不会修改目录内容</p>
         </div>
       </template>

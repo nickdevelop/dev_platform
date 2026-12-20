@@ -43,7 +43,7 @@ export class WindowManager {
   private webContentsToConnId = new Map<number, string>()
   private tray: Tray | null = null
   private isQuitting = false
-  private topBarVisible = true
+  private topBarVisible = false
 
   constructor(private callbacks: WindowManagerCallbacks) {}
 

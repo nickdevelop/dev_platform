@@ -262,7 +262,7 @@ async function handleSetShortcut(conn: ServerConnection) {
           <div>
             <h2 id="connection-list-title" class="surface-card-title">可用后端连接</h2>
             <p class="surface-card-desc">
-              桌面端支持同时打开多个本地或远程服务并在顶部标签栏秒级切换；未加载的服务将在点击时按需启动。
+              桌面端支持管理本地与多个远程服务，仅展示当前激活连接内容（无顶部标签栏）；切换到其他连接时本地服务保持后台运行，仅手动点击「断开」才会关闭。
             </p>
           </div>
           <el-button

@@ -113,7 +113,9 @@ function getShellState(): ShellState {
 
 function syncTopBarVisibility() {
   if (!windowManager) return
-  windowManager.setTopBarVisible(connectionStore.getOpenIds().length > 1)
+  // Never display the top connection tab bar even when multiple connections exist;
+  // only the active connection view is shown and switching swaps the active view.
+  windowManager.setTopBarVisible(false)
 }
 
 function broadcastStatus() {

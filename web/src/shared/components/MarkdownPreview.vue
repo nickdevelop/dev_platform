@@ -158,12 +158,13 @@ async function onPreviewClick(event: MouseEvent) {
 .markdown-preview-scroll {
   height: 100%;
   overflow-y: auto;
-  padding: 24px 32px;
+  padding: 12px 16px;
 }
 
 .markdown-body {
-  max-width: 860px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
   font-family: var(--font-family);
   font-size: 0.92rem;
   line-height: 1.68;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { Check } from '@element-plus/icons-vue'
 import { commitGitChanges } from '../../api/files'
 import type { GitCommitItem } from './types'
 
@@ -19,9 +20,30 @@ const emit = defineEmits<{
 const commitMessage = ref('')
 const committing = ref(false)
 const localError = ref('')
+const textareaRef = ref<HTMLTextAreaElement | null>(null)
+
+const totalChangeCount = computed(() => props.stagedCount + props.unstagedCount)
 
 const canCommit = computed(() => {
-  return commitMessage.value.trim().length > 0 && (props.stagedCount > 0 || props.unstagedCount > 0)
+  return commitMessage.value.trim().length > 0 && totalChangeCount.value > 0
+})
+
+const statusLabel = computed(() => {
+  if (props.stagedCount > 0) return `已暂存 ${props.stagedCount} 个文件`
+  if (props.unstagedCount > 0) return `将自动暂存 ${props.unstagedCount} 个文件`
+  return '工作区干净'
+})
+
+function resizeTextarea() {
+  const el = textareaRef.value
+  if (!el) return
+  el.style.height = 'auto'
+  const nextHeight = Math.min(144, Math.max(48, el.scrollHeight))
+  el.style.height = `${nextHeight}px`
+}
+
+watch(commitMessage, () => {
+  void nextTick(resizeTextarea)
 })
 
 async function submitCommit() {
@@ -60,70 +82,142 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="git-commit-bar border-t border-slate-200 dark:border-slate-800 p-2 bg-slate-50/70 dark:bg-slate-900/60 shrink-0 select-none">
-    <div class="relative flex flex-col gap-1.5">
-      <div class="relative">
-        <textarea
-          v-model="commitMessage"
-          rows="6"
-          class="w-full text-xs px-2 py-1.5 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-accent resize-none font-mono"
-          placeholder="提交说明 (Ctrl+Enter 提交)"
-          :disabled="committing"
-          @keydown="onKeydown"
-        ></textarea>
-      </div>
+  <div class="git-commit-bar" data-test="git-commit-bar">
+    <div v-if="localError" class="commit-error" role="alert" :title="localError">
+      {{ localError }}
+    </div>
 
-      <div v-if="localError" class="text-2xs text-red-600 dark:text-red-400 truncate" :title="localError">
-        {{ localError }}
-      </div>
+    <div class="commit-card" :class="{ 'is-disabled': committing }">
+      <textarea
+        ref="textareaRef"
+        v-model="commitMessage"
+        rows="2"
+        class="commit-input"
+        placeholder="输入提交说明 (Ctrl+Enter 提交)"
+        aria-label="提交说明"
+        :disabled="committing"
+        @keydown="onKeydown"
+      />
 
-      <div class="flex items-center justify-between gap-1.5">
-        <span class="text-2xs text-slate-400 tabular-nums">
-          <template v-if="props.stagedCount > 0">
-            已暂存 {{ props.stagedCount }} 个
-          </template>
-          <template v-else-if="props.unstagedCount > 0">
-            将全部暂存并提交
-          </template>
-          <template v-else>
-            工作区干净
-          </template>
+      <div class="commit-footer">
+        <span class="commit-status" :class="{ 'has-staged': props.stagedCount > 0 }">
+          <span
+            class="status-dot-sm"
+            :class="props.stagedCount > 0 ? '' : props.unstagedCount > 0 ? 'status-dot-sm--warning' : 'status-dot-sm--muted'"
+            aria-hidden="true"
+          />
+          <span class="status-text">{{ statusLabel }}</span>
         </span>
 
-        <button
-          type="button"
-          class="inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded text-xs font-medium transition-colors"
-          :class="[
-            canCommit
-              ? 'bg-accent hover:opacity-90 text-white cursor-pointer'
-              : 'bg-slate-200/80 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed',
-          ]"
+        <el-button
+          type="primary"
+          size="small"
+          :icon="Check"
+          :loading="committing"
           :disabled="!canCommit || committing"
+          data-test="commit-submit-btn"
           @click="submitCommit"
         >
-          <svg
-            v-if="committing"
-            class="animate-spin -ml-0.5 h-3 w-3 text-white"
-            viewBox="0 0 24 24"
-            fill="none"
-          >
-            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-          <svg
-            v-else
-            viewBox="0 0 16 16"
-            width="12"
-            height="12"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <path d="M13 4L6 11l-3-3" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <span>提交</span>
-        </button>
+          提交
+        </el-button>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.git-commit-bar {
+  padding: 8px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.commit-error {
+  padding: 5px 8px;
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--text-size-11);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.commit-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  overflow: hidden;
+  transition: border-color 0.12s ease-out;
+}
+
+.commit-card:focus-within {
+  border-color: var(--color-accent);
+}
+
+.commit-card.is-disabled {
+  opacity: 0.72;
+}
+
+.commit-input {
+  width: 100%;
+  min-height: 48px;
+  max-height: 144px;
+  padding: 7px 9px;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow-y: auto;
+  background: transparent;
+  color: var(--color-text);
+  font-family: var(--font-family);
+  font-size: var(--text-size-12);
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.commit-input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.commit-input:disabled {
+  cursor: not-allowed;
+}
+
+.commit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.commit-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.commit-status.has-staged {
+  color: var(--color-text);
+}
+
+.status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

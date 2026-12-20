@@ -225,19 +225,19 @@ describe('v4 three-column app shell', () => {
     expect(wrapper.find('.center-stage').classes()).toContain('pane-full')
   })
 
-  it('collapses and restores UnifiedLeftNav and persists the choice', async () => {
+  it('collapses and restores UnifiedLeftNav with a floating top-left button and persists the choice', async () => {
     const { wrapper } = await setup('/')
     expect(wrapper.findComponent(UnifiedLeftNav).exists()).toBe(true)
 
     await wrapper.find('[data-test="collapse-left-nav-btn"]').trigger('click')
     expect(wrapper.findComponent(UnifiedLeftNav).exists()).toBe(false)
-    expect(wrapper.find('[data-test="left-collapsed-rail"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="restore-left-nav-btn"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="left-collapsed-rail"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="restore-left-nav-btn"]').classes()).toContain('left-restore-fab')
     expect(localStorage.getItem('dev-platform-sidebar-v1')).toBe('collapsed')
 
     await wrapper.find('[data-test="restore-left-nav-btn"]').trigger('click')
     expect(wrapper.findComponent(UnifiedLeftNav).exists()).toBe(true)
-    expect(wrapper.find('[data-test="left-collapsed-rail"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="restore-left-nav-btn"]').exists()).toBe(false)
     expect(localStorage.getItem('dev-platform-sidebar-v1')).toBe('expanded')
   })
 

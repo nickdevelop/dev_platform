@@ -185,7 +185,7 @@ const rightDockStyle = computed(() => {
   if (!showWorkspaceDock.value) return undefined
   if (workspaceDock.maximized) {
     return {
-      left: sidebarCollapsed.value ? '40px' : `${sidebarWidth.value}px`,
+      left: sidebarCollapsed.value ? '0px' : `${sidebarWidth.value}px`,
     }
   }
   return {
@@ -545,27 +545,21 @@ async function logout() {
       @resize-reset="resetSidebarWidth"
     />
 
-    <!-- Collapsed narrow rail on left edge when left navigation is hidden -->
-    <aside
+    <!-- Floating restore button in top-left corner when left navigation is hidden -->
+    <button
       v-else
-      class="left-collapsed-rail"
-      aria-label="已收起主导航"
-      data-test="left-collapsed-rail"
+      type="button"
+      class="left-restore-fab"
+      data-test="restore-left-nav-btn"
+      title="展开左侧导航栏 (Alt+1)"
+      aria-label="展开左侧导航栏"
+      @click="setSidebarCollapsed(false)"
     >
-      <button
-        type="button"
-        class="left-restore-toggle"
-        data-test="restore-left-nav-btn"
-        title="展开左侧导航栏 (Alt+1)"
-        aria-label="展开左侧导航栏"
-        @click="setSidebarCollapsed(false)"
-      >
-        <svg class="restore-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="2" />
-          <line x1="9" y1="4" x2="9" y2="20" />
-        </svg>
-      </button>
-    </aside>
+      <svg class="restore-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <line x1="9" y1="4" x2="9" y2="20" />
+      </svg>
+    </button>
 
     <!-- Column 2: Center Main Stage -->
     <main class="center-stage" :class="{ 'pane-full': fullHeightPane }">
@@ -631,20 +625,11 @@ async function logout() {
   font-family: var(--font-family);
 }
 
-.left-collapsed-rail {
-  width: 40px;
-  flex: 0 0 40px;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding-top: 9px;
-  background: var(--color-surface-muted);
-  border-right: 1px solid var(--color-border);
-  flex-shrink: 0;
-}
-
-.left-restore-toggle {
+.left-restore-fab {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 40;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -655,11 +640,12 @@ async function logout() {
   border-radius: var(--radius);
   background: var(--color-surface);
   color: var(--color-text);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
   cursor: pointer;
   transition: background-color 0.12s ease-out, border-color 0.12s ease-out, color 0.12s ease-out;
 }
 
-.left-restore-toggle:hover {
+.left-restore-fab:hover {
   background: var(--color-primary-soft);
   border-color: var(--color-accent);
   color: var(--color-accent);

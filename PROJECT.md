@@ -14,7 +14,7 @@
 4. **组织中心（AI 资产与对象治理）**：一级「组织」中心纯粹负责 AI 资产对象的定义、配置与编排，下辖 **AI 助手**（单模型人设与平台工具配置）、**AI 员工**（具备指定引擎与模型的专职数字员工）、**AI 团队**（由中控调度大脑及编制内 AI 员工构成的作战单元），组织内部不承载事务性执行，专注对象生命周期管理。界面设计遵循统一标准：新增与编辑采用 **`el-dialog` 弹窗 + `el-form` 行内校验**（表单字段错误走行内提示，保存结果用 `ElMessage`），**破坏性操作统一用 `ElMessageBox.confirm` 确认**；AI 助手、AI 员工与 AI 团队三者保持严格一致的弹窗表单结构与字段分区，并保留**路由 Query 双向同步**（`?action=new` / `?edit=id` 可直接链接到具体对象）；列表统一由 `el-table` 承载，多选编制采用 `el-checkbox-group` 卡片网格勾选后回显。详见 `docs/architecture/frontend-ui-system.md`。
 5. **快捷助手与即时交互**：全站移除独立的一级对话菜单与浏览器端内置浮窗，日常即时对话与平台轻量工具交互统一收敛至 Electron 桌面端「快捷助手」独立原生窗口，通过全局快捷键（默认 `Alt+E`）Switch 显隐切换（窗口内全局 `ESC` 在无浮层时切换新会话，点关闭彻底销毁，支持历史会话切换、多模态图片、`@` 知识库文档引用与流式响应）；快捷助手引用知识库时前端复用胶囊标签与 `<knowledge_doc kb="..." path="..." title="..." />` 自闭合标签，后端 `chat.Service` 通过 `chat_messages` 双字段设计（`content` 保留展示原文，`llm_content` 仅在含知识库引用时由 `KnowledgeDocReader` 展开注入正文并固化首轮快照，空值回退 `content`）直接将文档上下文注入 LLM 请求而不依赖 MCP 工具调用。
 6. **服务代理与 Demo 预览**：提供统一的动态 ContextPath 网关，支持将服务器上的静态文件目录（Directory Serving）或本地监听端口的 HTTP 服务（Port Reverse Proxy）通过平台端口以独立 ContextPath（`/proxy/:alias/`）直接暴露；免登录公开访问，支持外部快速分享与查看 demo，全协议透传并支持 WebSocket 升级（完美兼容 Vite/Webpack 等开发工具的 HMR 热更新）。
-7. **桌面端多连接并发协同**：提供原生桌面客户端外壳（Electron 架构），支持“本地单机自带服务（Sidecar 按需拉起与优雅停机）”与多台“远程云端/团队服务”并发运行；主窗口顶部提供 36px 服务连接标签栏（Host Shell），内容区基于 Electron 34 `WebContentsView` 视图池与按连接分配独立 `127.0.0.1:0` 端口的 `ProxyManager` + 独立 `persist:conn_<id>` Partition 实现物理与会话完全隔离，切换标签秒级无重载且后台 SSE/WS 与本地 Go 服务持续运行；无缝穿透跨域与 SameSite Cookie 限制，并动态对齐 Origin 保证终端 WebSocket CSWSH 安全校验 100% 契约一致；支持系统托盘驻留、按连接独立的终端多 Tab 窗口、以及固定绑定 `shortcutConnectionId`（支持静默按需拉起）的全局快捷键（默认 `Alt+E` 快捷助手、`Alt+T` 独立终端）。
+7. **桌面端多连接并发协同**：提供原生桌面客户端外壳（Electron 架构），支持“本地单机自带服务（Sidecar 按需拉起与优雅停机）”与多台“远程云端/团队服务”并发运行；多连接场景下不显示顶部连接标签栏，界面始终仅展示当前激活连接内容，通过左下角「连接」弹层或设置页切换展示对象；切换到本地连接时自动启动本地服务，切离本地连接时本地后端保持后台运行，仅在用户手动点击「断开」时才停止；内容区基于 Electron 34 `WebContentsView` 视图池与按连接分配独立 `127.0.0.1:0` 端口的 `ProxyManager` + 独立 `persist:conn_<id>` Partition 实现物理与会话完全隔离；无缝穿透跨域与 SameSite Cookie 限制，并动态对齐 Origin 保证终端 WebSocket CSWSH 安全校验 100% 契约一致；支持系统托盘驻留、按连接独立的终端多 Tab 窗口、以及固定绑定 `shortcutConnectionId`（支持静默按需拉起）的全局快捷键（默认 `Alt+E` 快捷助手、`Alt+T` 独立终端）。
 
 ---
 
@@ -221,7 +221,7 @@ web/src/
 | 模块文件 | 核心职责与架构说明 |
 |---|---|
 | **`desktop/src/main/index.ts`** | Electron 主进程入口。负责单实例锁校验（防止重复运行）、生命周期监控（`before-quit` 级联停机）、按需拉起连接（`ensureConnectionReady`）、维护运行态活动计数（`connectionActivities`）与统一 IPC 分发（含连接打开/关闭/快捷默认绑定、顶部 Shell 菜单、目录、快捷键及按来源连接路由独立终端窗口）。 |
-| **`desktop/src/main/window-manager.ts`** | 桌面端多视图池、多窗口、系统托盘与全局快捷键管理中心。主窗口加载顶部连接栏（`assets/shell.html`，仅多连接同时打开时显示 36px，单连接打开时隐藏为 0px），下方通过 `Map<connId, WebContentsView>` 管理独立 `persist:conn_<id>` 视图池；终端窗口按连接隔离为 `Map<connId, TerminalWindowEntry>`；快捷助手窗口绑定 `shortcutConnectionId`（变更时自动销毁重建）；全局快捷键与托盘通过回调委托主进程按需静默拉起绑定连接。 |
+| **`desktop/src/main/window-manager.ts`** | 桌面端多视图池、多窗口、系统托盘与全局快捷键管理中心。顶部连接栏默认且始终隐藏（`topBarVisible = false`，高度 0px），界面仅展示当前激活连接内容；下方通过 `Map<connId, WebContentsView>` 管理独立 `persist:conn_<id>` 视图池；终端窗口按连接隔离为 `Map<connId, TerminalWindowEntry>`；快捷助手窗口绑定 `shortcutConnectionId`（变更时自动销毁重建）；全局快捷键与托盘通过回调委托主进程按需静默拉起绑定连接。 |
 | **`desktop/src/main/shortcut-store.ts`** | 桌面端全局快捷键配置持久化存储。管理本机 `shortcuts.json`（默认 `Alt+E` 快捷助手、`Alt+T` 终端），支持保存更新与重置默认。 |
 | **`desktop/src/main/icon.ts`** | 桌面端图标路径调度器。提供自适应环境感知（兼容未打包开发调试态、纯 Node.js 测试态及 asar 生产打包态），安全解析窗口与任务栏应用图标路径。 |
 | **`desktop/src/main/shortcuts.ts`** | 桌面端窗口快捷键调度器。通过 `WebContents`（统一适配 `BrowserWindow` 与 `WebContentsView`）的 `before-input-event` 在输入事件下发前置阶段精确捕获快捷键，稳定支持 `Ctrl+R` / `Cmd+R`（普通重载）、`Ctrl+Shift+R` / `Cmd+Shift+R`（忽略缓存强制重载）、`F5` 刷新及 `Ctrl+Shift+I` / `Cmd+Shift+I`（切换 Electron 开发人员工具）。 |
@@ -561,7 +561,8 @@ web/src/
                     ▼
 2. 主框架 (web/src/features/workspace/AppShell.vue)
    - 开关开启时挂载 QuickAssistantLauncher
-   - 左侧导航栏（`UnifiedLeftNav`）可通过顶栏折叠按钮或 `Alt+1` 收折/展开，收折后在视口左侧保留 40px 折叠窄轨（`.left-collapsed-rail`）及顶部显式展开图标按钮（`.left-restore-toggle`）
+   - 左侧导航栏（`UnifiedLeftNav`）可通过顶栏折叠按钮或 `Alt+1` 收折/展开，收折后不保留窄边工具栏，仅在视口左上角固定悬浮展开按钮（`.left-restore-fab`）；「最近（跨项目）」分组支持折叠/展开并持久化至 `localStorage`
+   - Markdown / HTML / PlantUML 预览界面与知识库工作台（`MarkdownPreview`、`KnowledgeWorkspacePage`、`HtmlPreviewModal`、`PlantumlArtifactView`）去掉多余留白与限宽，铺满可用容器空间
    - 工具栏呈现为横向方形按钮组，默认在视口右上角贴边固定，上下左右无边距限制且支持自由拖拽到界面任意位置，默认半透明，鼠标悬停完全显示；位置独立持久化
                     │
                     ▼

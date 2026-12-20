@@ -183,7 +183,7 @@ watch(
 .diagram-stage {
   position: relative;
   min-height: 100%;
-  padding: 24px;
+  padding: 8px;
   background: #ffffff;
 }
 

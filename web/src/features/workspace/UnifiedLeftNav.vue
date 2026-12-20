@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  ArrowDown,
+  ArrowRight,
   Clock,
   Connection,
   Fold,
@@ -53,10 +55,29 @@ const {
   isDesktop,
   status: desktopStatus,
   connections,
+  openConnectionIds,
   openTarget,
+  closeTarget,
 } = useDesktopConnection()
 
 const showAllRecent = ref(false)
+const RECENT_COLLAPSED_STORAGE_KEY = 'dev-platform-recent-sessions-collapsed'
+const recentCollapsed = ref(false)
+try {
+  recentCollapsed.value = localStorage.getItem(RECENT_COLLAPSED_STORAGE_KEY) === 'true'
+} catch {
+  recentCollapsed.value = false
+}
+
+function toggleRecentCollapsed() {
+  recentCollapsed.value = !recentCollapsed.value
+  try {
+    localStorage.setItem(RECENT_COLLAPSED_STORAGE_KEY, String(recentCollapsed.value))
+  } catch {
+    // Persistence is best-effort only.
+  }
+}
+
 const search = ref('')
 const connPopoverOpen = ref(false)
 
@@ -146,7 +167,7 @@ const reconciledRecent = computed(() => {
 })
 
 const visibleRecent = computed(() =>
-  showAllRecent.value ? reconciledRecent.value : reconciledRecent.value.slice(0, 4),
+  showAllRecent.value ? reconciledRecent.value : reconciledRecent.value.slice(0, 6),
 )
 
 function navigateTo(name: string) {
@@ -185,9 +206,27 @@ async function handleDeleteRecent(item: { projectId: number; id: string; title?:
   emit('delete-session', item.projectId, item.id)
 }
 
+function isConnectionOpened(id: string): boolean {
+  return openConnectionIds.value.includes(id)
+}
+
+function canCloseConnection(id: string): boolean {
+  if (!isConnectionOpened(id)) return false
+  return !(openConnectionIds.value.length <= 1 && id === 'local')
+}
+
 async function handleSwitchConnection(id: string) {
   connPopoverOpen.value = false
   await openTarget(id)
+}
+
+async function handleCloseConnection(id: string) {
+  if (!canCloseConnection(id)) return
+  try {
+    await closeTarget(id)
+  } catch (err: any) {
+    ElMessage.error(err?.message || '断开连接失败')
+  }
 }
 
 function openConnectionsSettings() {
@@ -306,9 +345,25 @@ async function handleLogoutClick() {
     <div class="left-scroll">
       <section class="nav-section" aria-label="最近会话" data-test="recent-sessions-section">
         <div class="section-head">
-          <span class="section-title">最近（跨项目）</span>
+          <button
+            type="button"
+            class="section-toggle"
+            :aria-expanded="!recentCollapsed"
+            :title="recentCollapsed ? '展开最近会话' : '折叠最近会话'"
+            data-test="toggle-recent-section"
+            @click="toggleRecentCollapsed"
+          >
+            <el-icon class="section-chevron">
+              <ArrowRight v-if="recentCollapsed" />
+              <ArrowDown v-else />
+            </el-icon>
+            <span class="section-title">最近（跨项目）</span>
+            <span v-if="recentCollapsed && reconciledRecent.length > 0" class="section-count font-mono">
+              {{ reconciledRecent.length }}
+            </span>
+          </button>
           <el-button
-            v-if="reconciledRecent.length > 4"
+            v-if="!recentCollapsed && reconciledRecent.length > 6"
             link
             size="small"
             data-test="toggle-more-recent"
@@ -318,23 +373,25 @@ async function handleLogoutClick() {
           </el-button>
         </div>
 
-        <div v-if="visibleRecent.length === 0" class="recent-empty">
-          暂无最近会话
-        </div>
-        <div v-else class="recent-list">
-          <ProjectSessionItem
-            v-for="item in visibleRecent"
-            :key="item.id"
-            variant="recent"
-            :session="item"
-            :project-name="item.projectName"
-            :is-selected="activeSessionId === item.id"
-            data-test="recent-session-row"
-            :data-session-id="item.id"
-            @select="handleSelectRecent(item.projectId, $event)"
-            @delete="handleDeleteRecent(item)"
-          />
-        </div>
+        <template v-if="!recentCollapsed">
+          <div v-if="visibleRecent.length === 0" class="recent-empty">
+            暂无最近会话
+          </div>
+          <div v-else class="recent-list">
+            <ProjectSessionItem
+              v-for="item in visibleRecent"
+              :key="item.id"
+              variant="recent"
+              :session="item"
+              :project-name="item.projectName"
+              :is-selected="activeSessionId === item.id"
+              data-test="recent-session-row"
+              :data-session-id="item.id"
+              @select="handleSelectRecent(item.projectId, $event)"
+              @delete="handleDeleteRecent(item)"
+            />
+          </div>
+        </template>
       </section>
 
       <section class="nav-section" aria-label="项目列表" data-test="projects-section">
@@ -426,10 +483,9 @@ async function handleLogoutClick() {
             <el-button link size="small" @click="openConnectionsSettings">管理</el-button>
           </div>
           <div class="conn-popover-list">
-            <button
+            <div
               v-for="conn in connections"
               :key="conn.id"
-              type="button"
               class="conn-row"
               :class="{ active: conn.id === desktopStatus?.activeConnectionId }"
               data-test="conn-option"
@@ -442,18 +498,40 @@ async function handleLogoutClick() {
               <div class="conn-row-main">
                 <div class="conn-row-name">{{ conn.name }}</div>
                 <div class="conn-row-sub font-mono">
-                  {{ desktopStatus?.runtimes?.[conn.id]?.runningSessions ?? 0 }} 运行中 ·
-                  {{ desktopStatus?.runtimes?.[conn.id]?.pendingInteractions ?? 0 }} 待审批
+                  <template v-if="isConnectionOpened(conn.id)">
+                    {{ desktopStatus?.runtimes?.[conn.id]?.runningSessions ?? 0 }} 运行中 ·
+                    {{ desktopStatus?.runtimes?.[conn.id]?.pendingInteractions ?? 0 }} 待审批
+                  </template>
+                  <template v-else>未连接</template>
                 </div>
               </div>
-              <el-tag
-                v-if="conn.id === desktopStatus?.activeConnectionId"
-                type="primary"
-                disable-transitions
-              >
-                当前
-              </el-tag>
-            </button>
+              <div class="conn-row-actions">
+                <el-tag
+                  v-if="conn.id === desktopStatus?.activeConnectionId"
+                  type="primary"
+                  disable-transitions
+                >
+                  当前
+                </el-tag>
+                <el-tag
+                  v-else-if="isConnectionOpened(conn.id)"
+                  type="success"
+                  disable-transitions
+                >
+                  运行中
+                </el-tag>
+                <el-button
+                  v-if="canCloseConnection(conn.id)"
+                  link
+                  type="warning"
+                  size="small"
+                  :data-test="`popover-close-${conn.id}`"
+                  @click.stop="handleCloseConnection(conn.id)"
+                >
+                  断开
+                </el-button>
+              </div>
+            </div>
           </div>
         </div>
       </el-popover>
@@ -646,6 +724,35 @@ async function handleLogoutClick() {
   color: var(--color-text-muted);
 }
 
+.section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 0;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+  color: var(--color-text-muted);
+  transition: color 0.12s ease-out;
+}
+
+.section-toggle:hover,
+.section-toggle:hover .section-title {
+  color: var(--color-text);
+}
+
+.section-chevron {
+  font-size: var(--text-size-11);
+  flex-shrink: 0;
+}
+
+.section-count {
+  font-size: var(--text-size-10);
+  color: var(--color-text-muted);
+  opacity: 0.8;
+}
+
 .section-head-actions {
   display: flex;
   align-items: center;
@@ -780,6 +887,13 @@ async function handleLogoutClick() {
 .conn-row-sub {
   font-size: var(--text-size-10);
   color: var(--color-text-muted);
+}
+
+.conn-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .left-nav-resizer {
