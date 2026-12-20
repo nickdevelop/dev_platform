@@ -93,6 +93,40 @@ type legacyNote struct {
 
 func (legacyNote) TableName() string { return "notes" }
 
+// legacyTask is the shadow type for the tasks table as originally created by
+// migration 20 and extended by migration 21, keeping the historical columns
+// retired from the live Task model.
+type legacyTask struct {
+	ID                uint       `gorm:"primaryKey;column:id"`
+	Title             string     `gorm:"column:title;not null"`
+	Description       string     `gorm:"column:description"`
+	TaskType          string     `gorm:"column:task_type;not null;default:'standard'"`
+	ProjectID         uint       `gorm:"column:project_id;not null;index"`
+	Backend           string     `gorm:"column:backend;not null"`
+	Model             string     `gorm:"column:model;not null"`
+	PromptTemplate    string     `gorm:"column:prompt_template;type:text"`
+	ScheduleType      string     `gorm:"column:schedule_type;not null;default:'manual'"`
+	ScheduledAt       *time.Time `gorm:"column:scheduled_at"`
+	CronExpr          string     `gorm:"column:cron_expr"`
+	ScheduleEnabled   bool       `gorm:"column:schedule_enabled;not null;default:false"`
+	LastRunAt         *time.Time `gorm:"column:last_run_at"`
+	NextRunAt         *time.Time `gorm:"column:next_run_at"`
+	LastRunStatus     string     `gorm:"column:last_run_status"`
+	Status            string     `gorm:"column:status;not null;default:'active'"`
+	OrchestratorModel string     `gorm:"column:orchestrator_model"`
+	FlowType          string     `gorm:"column:flow_type"`
+	CurrentStep       int        `gorm:"column:current_step"`
+	StepStatus        string     `gorm:"column:step_status"`
+	IsConfirmed       bool       `gorm:"column:is_confirmed"`
+	StepsData         string     `gorm:"column:steps_data;type:text"`
+	ActiveSessionID   string     `gorm:"column:active_session_id;index"`
+	ExecutionPrompt   string     `gorm:"column:execution_prompt;type:text"`
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+func (legacyTask) TableName() string { return "tasks" }
+
 type legacyManagedResourceFile struct {
 	ID              uint   `gorm:"primaryKey;column:id"`
 	ProjectID       uint   `gorm:"column:project_id;not null;uniqueIndex:idx_managed_file_target"`
@@ -236,11 +270,11 @@ var migrationSteps = []migrationStep{
 		return nil
 	}},
 	{version: 20, name: "create_tasks", run: func(tx *gorm.DB) error {
-		return tx.Migrator().CreateTable(&Task{})
+		return tx.Migrator().CreateTable(&legacyTask{})
 	}},
 	{version: 21, name: "task_runs_and_execution_prompt", run: func(tx *gorm.DB) error {
-		if !tx.Migrator().HasColumn(&Task{}, "execution_prompt") {
-			if err := tx.Migrator().AddColumn(&Task{}, "execution_prompt"); err != nil {
+		if !tx.Migrator().HasColumn(&legacyTask{}, "execution_prompt") {
+			if err := tx.Migrator().AddColumn(&legacyTask{}, "execution_prompt"); err != nil {
 				return err
 			}
 		}
@@ -272,7 +306,7 @@ var migrationSteps = []migrationStep{
 				if err := tx.Migrator().AddColumn(&Task{}, "prompt_template"); err != nil {
 					return err
 				}
-				if tx.Migrator().HasColumn(&Task{}, "execution_prompt") {
+				if tx.Migrator().HasColumn(&legacyTask{}, "execution_prompt") {
 					_ = tx.Exec("UPDATE tasks SET prompt_template = execution_prompt WHERE prompt_template IS NULL OR prompt_template = ''").Error
 				}
 			}

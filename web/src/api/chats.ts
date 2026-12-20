@@ -4,7 +4,7 @@
 // carries the session cookie.
 
 import { get, mutate, streamPost } from './client'
-import { subscribeEventBus, unsubscribeEventBus } from './events'
+import { subscribeEventBus } from './events'
 import type { ImageAttachment, MessageUsage } from './messageTypes'
 
 export type ChatRole = 'user' | 'assistant'
@@ -214,21 +214,6 @@ export async function subscribeChatEventBus(
     return res as unknown as ChatSnapshot
   }
   return undefined as unknown as ChatSnapshot
-}
-
-export function unsubscribeChatEventBus(
-  uuid: string,
-  chatId: number,
-): Promise<{ success: boolean }> {
-  return unsubscribeEventBus(uuid, 'chat', String(chatId))
-}
-
-export function listChatEventBusSubscriptions(
-  uuid: string,
-): Promise<{ subscriptions: number[] }> {
-  return get<{ subscriptions: number[] }>(
-    `/chat-events/${encodeURIComponent(uuid)}/subscriptions`,
-  )
 }
 
 export function listChatGroups(): Promise<ChatGroupList> {

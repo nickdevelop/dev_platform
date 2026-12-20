@@ -133,7 +133,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocumentClick)
   </div>
 </template>
 
-<style scoped src="../composer/composer-select.css"></style>
+<style scoped src="../../../shared/styles/composer-select.css"></style>
 
 <style scoped>
 .chat-model-name {

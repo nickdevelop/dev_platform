@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import GitCommitBar from '../features/files/GitCommitBar.vue'
 import GitCommitDetailBar from '../features/files/GitCommitDetailBar.vue'
-import BranchSelector from '../features/files/BranchSelector.vue'
 import ChangeTree from '../features/files/ChangeTree.vue'
 import * as filesApi from '../api/files'
 
@@ -75,52 +74,6 @@ describe('GitCommitBar.vue', () => {
 
     expect(wrapper.emitted('stageAllAndCommit')).toBeTruthy()
     expect(wrapper.emitted('stageAllAndCommit')?.[0]).toEqual(['feat: auto stage all'])
-  })
-})
-
-describe('BranchSelector.vue', () => {
-  it('renders current branch and opens dropdown on click', async () => {
-    vi.spyOn(filesApi, 'getGitBranches').mockResolvedValue({
-      branches: ['main', 'feat/login', 'bugfix/nav'],
-      current: 'main',
-    })
-
-    const wrapper = mount(BranchSelector, {
-      props: {
-        projectId: 1,
-        currentBranch: 'main',
-      },
-    })
-
-    // Click trigger button to open
-    const trigger = wrapper.find('button')
-    expect(trigger.text()).toContain('main')
-
-    await trigger.trigger('click')
-    expect(wrapper.find('input').exists()).toBe(true)
-  })
-
-  it('triggers checkoutGitBranch on branch selection', async () => {
-    vi.spyOn(filesApi, 'getGitBranches').mockResolvedValue({
-      branches: ['main', 'feat/login'],
-      current: 'main',
-    })
-    const checkoutSpy = vi.spyOn(filesApi, 'checkoutGitBranch').mockResolvedValue({ ok: true })
-
-    const wrapper = mount(BranchSelector, {
-      props: {
-        projectId: 1,
-        currentBranch: 'main',
-      },
-    })
-
-    await wrapper.find('button').trigger('click')
-    const branchItems = wrapper.findAll('.max-h-48 button')
-    expect(branchItems.length).toBe(2)
-
-    await branchItems[1].trigger('click')
-    expect(checkoutSpy).toHaveBeenCalledWith(1, 'feat/login', false, undefined)
-    expect(wrapper.emitted('branchChanged')).toBeTruthy()
   })
 })
 

@@ -4,7 +4,7 @@
 // operations live here. DTOs mirror docs/api/openapi.yaml
 // (PermissionRequest/FormInfo) and stay JSON-stable.
 
-import { get, mutate } from './client'
+import { mutate } from './client'
 
 export type PermissionDecision = 'once' | 'always' | 'reject'
 export type FormReplyAction = 'accept' | 'decline' | 'cancel'
@@ -27,24 +27,6 @@ export interface FormInfo {
   fields?: unknown
 }
 
-interface PermissionListResponse {
-  permissions: PermissionRequest[]
-}
-
-interface FormListResponse {
-  forms: FormInfo[]
-}
-
-// GET /api/projects/{id}/sessions/{sessionId}/permission
-export function listPermissionRequests(
-  projectId: number,
-  sessionId: string,
-): Promise<PermissionListResponse> {
-  return get<PermissionListResponse>(
-    `/projects/${projectId}/sessions/${encodeURIComponent(sessionId)}/permission`,
-  )
-}
-
 // POST /api/projects/{id}/sessions/{sessionId}/permission/{requestId}/reply
 export function replyPermissionRequest(
   projectId: number,
@@ -56,13 +38,6 @@ export function replyPermissionRequest(
     'POST',
     `/projects/${projectId}/sessions/${encodeURIComponent(sessionId)}/permission/${encodeURIComponent(requestId)}/reply`,
     body,
-  )
-}
-
-// GET /api/projects/{id}/sessions/{sessionId}/form
-export function listFormInfos(projectId: number, sessionId: string): Promise<FormListResponse> {
-  return get<FormListResponse>(
-    `/projects/${projectId}/sessions/${encodeURIComponent(sessionId)}/form`,
   )
 }
 

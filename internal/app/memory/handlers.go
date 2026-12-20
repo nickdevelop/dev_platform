@@ -6,6 +6,8 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+
+	"devplatform/internal/transport/httpx"
 )
 
 // RegisterRoutes mounts memory management and policy endpoints under /api.
@@ -48,9 +50,8 @@ func (s *Service) handleList(c *gin.Context) {
 }
 
 func (s *Service) handleGet(c *gin.Context) {
-	id, err := parseUintParam(c, "id")
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_id"})
+	id, ok := httpx.ParseUintParam(c, "id", "invalid_id")
+	if !ok {
 		return
 	}
 	item, err := s.Get(id)
@@ -79,9 +80,8 @@ func (s *Service) handleCreate(c *gin.Context) {
 }
 
 func (s *Service) handleUpdate(c *gin.Context) {
-	id, err := parseUintParam(c, "id")
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_id"})
+	id, ok := httpx.ParseUintParam(c, "id", "invalid_id")
+	if !ok {
 		return
 	}
 	var req struct {
@@ -115,9 +115,8 @@ func (s *Service) handleUpdate(c *gin.Context) {
 }
 
 func (s *Service) handleDelete(c *gin.Context) {
-	id, err := parseUintParam(c, "id")
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_id"})
+	id, ok := httpx.ParseUintParam(c, "id", "invalid_id")
+	if !ok {
 		return
 	}
 	if err := s.Delete(id); err != nil {
@@ -171,14 +170,6 @@ func (s *Service) handleUpdatePolicy(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, cfg)
-}
-
-func parseUintParam(c *gin.Context, name string) (uint, error) {
-	v, err := strconv.ParseUint(c.Param(name), 10, 64)
-	if err != nil || v == 0 {
-		return 0, errors.New("invalid id")
-	}
-	return uint(v), nil
 }
 
 func respondMemoryError(c *gin.Context, err error) {

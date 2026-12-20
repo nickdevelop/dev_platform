@@ -3,7 +3,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import UnifiedLeftNav from '../features/workspace/UnifiedLeftNav.vue'
-import KnowledgeSidebar from '../features/knowledge/KnowledgeSidebar.vue'
 import SettingsModal from '../features/settings/SettingsModal.vue'
 import OrganizationView from '../features/organization/OrganizationView.vue'
 import McpView from '../features/mcp/McpView.vue'
@@ -177,12 +176,6 @@ describe('v4 Navigation & Sidebar Consistency', () => {
     await flushPromises()
     expect(desktopWrapper.find('[data-test="settings-nav-shortcuts"]').exists()).toBe(true)
     delete (window as any).desktopAPI
-  })
-
-  it('KnowledgeSidebar conforms to embedded Master-Detail standards', () => {
-    const kbWrapper = mount(KnowledgeSidebar)
-    expect(kbWrapper.find('.sidebar-actions').exists()).toBe(true)
-    expect(kbWrapper.find('.sidebar-search-bar .el-input').exists()).toBe(true)
   })
 
   it('OrganizationView and McpView render top Sub-Nav tabs', async () => {

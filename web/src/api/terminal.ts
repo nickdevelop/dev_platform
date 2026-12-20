@@ -84,10 +84,6 @@ export async function listTerminalServers(): Promise<TerminalServer[]> {
   return get<TerminalServer[]>('/terminal/servers')
 }
 
-export async function getTerminalServer(id: number): Promise<TerminalServer> {
-  return get<TerminalServer>(`/terminal/servers/${id}`)
-}
-
 export async function createTerminalServer(
   payload: CreateServerPayload,
 ): Promise<TerminalServer> {

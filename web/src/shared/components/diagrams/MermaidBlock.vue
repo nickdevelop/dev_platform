@@ -3,7 +3,7 @@
 // Shows the rendered diagram by default, with source toggle and zoomable modal.
 import { computed, ref, watch } from 'vue'
 import { renderMermaidDiagram } from '../../../mermaid/renderer'
-import DiagramViewer from '../DiagramViewer.vue'
+import PlantumlViewer from '../PlantumlViewer.vue'
 import { isDarkTheme } from '../../../theme/presets'
 import { useSettingsStore } from '../../../stores/settings'
 
@@ -134,7 +134,7 @@ watch(
       data-test="mermaid-source"
     >{{ source }}</pre>
 
-    <DiagramViewer
+    <PlantumlViewer
       :svg="svg"
       :dark="dark"
       :open="viewerOpen"

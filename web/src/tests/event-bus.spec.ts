@@ -7,8 +7,8 @@ import {
   subscribeSessionOnBus,
   unsubscribeSessionFromBus,
   closeBus,
-} from '../features/chat/execution/EventBusClient'
-import type { StreamStore } from '../features/chat/execution/SessionEventStream'
+} from '../shared/chat/EventBusClient'
+import type { StreamStore } from '../shared/chat/SessionEventStream'
 import type { SubscriptionSnapshot } from '../api/events'
 import { installTestCSRF } from './csrf-fixture'
 

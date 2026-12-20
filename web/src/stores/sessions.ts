@@ -135,7 +135,7 @@ function historyEntriesFromEvents(sessionId: string, events: NormalizedEvent[]):
 
 // The store keeps the data (session index, logs, per-session state) in this
 // file and delegates stream machinery to the chat feature's execution layer
-// (see ../features/chat/execution/SessionEventStream.ts) and the log model to
+// (see ../shared/chat/SessionEventStream.ts) and the log model to
 // ../features/chat/state/sessionLog.ts. The blocks below are the pure derivations
 // and mutations the store owns on top of that vocabulary.
 
@@ -508,7 +508,7 @@ export const useSessionsStore = defineStore('sessions', {
       return true
     },
 
-    // The stream machinery lives in ../features/chat/execution/SessionEventStream.ts;
+    // The stream machinery lives in ../shared/chat/SessionEventStream.ts;
     // these actions are thin delegations so the store's public API is unchanged.
     async subscribe(projectId: number, sessionId: string) {
       return subscribeSession(this, projectId, sessionId)

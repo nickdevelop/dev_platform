@@ -260,8 +260,8 @@ type ChatGroup struct {
 	MaxToolSteps        int    `gorm:"column:max_tool_steps;not null;default:5"`
 	EnableMCP           bool   `gorm:"column:enable_mcp;not null;default:false"`
 	EnabledMCPServers   string `gorm:"column:enabled_mcp_servers;type:text"`
-	// SystemKey was used for legacy platform-reserved groups. It is now kept
-	// nullable and unused as fixed groups are removed.
+	// SystemKey identifies platform-owned built-in assistants (e.g.
+	// "quick-assistant", "prompt-polish") for unique lookup and deletion protection.
 	SystemKey *string `gorm:"column:system_key;size:64;uniqueIndex:idx_chat_group_system_key"`
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -339,19 +339,8 @@ type Task struct {
 	LastRunStatus     string     `gorm:"column:last_run_status"`                  // "idle" | "running" | "success" | "failed"
 	Status            string     `gorm:"column:status;not null;default:'active'"` // "active" | "disabled"
 	OrchestratorModel string     `gorm:"column:orchestrator_model"`
-
-	// Deprecated: Retained strictly for historical GORM schema migration reflection (versions 21 & 25).
-	// Domain logic in internal/app/tasks MUST NOT read or write these fields.
-	FlowType        string `gorm:"column:flow_type"`
-	CurrentStep     int    `gorm:"column:current_step"`
-	StepStatus      string `gorm:"column:step_status"`
-	IsConfirmed     bool   `gorm:"column:is_confirmed"`
-	StepsData       string `gorm:"column:steps_data;type:text"`
-	ActiveSessionID string `gorm:"column:active_session_id;index"`
-	ExecutionPrompt string `gorm:"column:execution_prompt;type:text"`
-
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // TableName pins the table name for Task.

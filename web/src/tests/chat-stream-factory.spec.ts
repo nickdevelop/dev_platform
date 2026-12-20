@@ -3,7 +3,7 @@
 // stream different conversations simultaneously over a single SSE connection.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createChatStream, type ChatStreamStore } from '../features/chat/pure/useChatStream'
-import { closeChatBus, resetChatBusId, setChatBusId } from '../features/chat/pure/ChatEventBusClient'
+import { closeChatBus, resetChatBusId, setChatBusId } from '../shared/chat/ChatEventBusClient'
 import { installTestCSRF } from './csrf-fixture'
 
 class FakeEventSource {

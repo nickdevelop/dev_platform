@@ -7,7 +7,6 @@ import { useAgentsStore } from '../stores/agents'
 import { useKnowledgeStore } from '../stores/knowledge'
 import { useSessionsStore } from '../stores/sessions'
 import KnowledgeView from '../features/knowledge/KnowledgeView.vue'
-import KnowledgeSidebar from '../features/knowledge/KnowledgeSidebar.vue'
 import KnowledgeDocPane from '../features/knowledge/KnowledgeDocPane.vue'
 
 vi.mock('../api/knowledge', () => ({
@@ -204,25 +203,6 @@ describe('knowledge feature', () => {
     expect(toggleBtn.text()).toBe('收起 AI 整理')
     await toggleBtn.trigger('click')
     expect(store.aiDrawerOpen).toBe(false)
-  })
-
-  it('renders KnowledgeSidebar with inbox pinned and custom base cards', async () => {
-    const router = createAppRouter()
-    await router.push('/knowledge/inbox')
-    await router.isReady()
-
-    const store = useKnowledgeStore()
-    await store.initialize()
-
-    const wrapper = mount(KnowledgeSidebar, {
-      global: {
-        plugins: [router],
-      },
-    })
-    await flushPromises()
-
-    expect(wrapper.find('[data-test="kb-card-inbox"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="kb-card-arch-specs"]').exists()).toBe(true)
   })
 
   it('switches KnowledgeDocPane between preview and source and tracks dirty state', async () => {

@@ -14,7 +14,7 @@ import { FolderOpened } from '@element-plus/icons-vue'
 import { createProxy, updateProxy, type ServiceProxy, type ProxyType } from '../../api/proxies'
 import { useProjectsStore } from '../../stores/projects'
 import EntityFormDialog from '../../shared/components/EntityFormDialog.vue'
-import ProxyDirectoryPicker from './ProxyDirectoryPicker.vue'
+import ServerDirectoryPicker from '../../shared/components/ServerDirectoryPicker.vue'
 
 const props = defineProps<{
   proxy?: ServiceProxy | null
@@ -275,7 +275,7 @@ async function submit() {
     </el-form>
 
     <!-- Second-level directory picker: the shared server browser over this form. -->
-    <ProxyDirectoryPicker
+    <ServerDirectoryPicker
       v-if="showDirPicker"
       :initial-path="form.target"
       @close="showDirPicker = false"

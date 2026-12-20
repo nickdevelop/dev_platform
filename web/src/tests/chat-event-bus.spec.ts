@@ -9,7 +9,7 @@ import {
   closeChatBus,
   getSubscribedChatIds,
   hasSubscribedChat,
-} from '../features/chat/pure/ChatEventBusClient'
+} from '../shared/chat/ChatEventBusClient'
 import type { ChatStreamStore } from '../features/chat/pure/useChatStream'
 import type { ChatSnapshot } from '../api/chats'
 import { installTestCSRF } from './csrf-fixture'

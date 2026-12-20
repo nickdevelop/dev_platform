@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ProxyEditDialog from '../features/proxies/ProxyEditDialog.vue'
-import ProxyDirectoryPicker from '../features/proxies/ProxyDirectoryPicker.vue'
+import ServerDirectoryPicker from '../shared/components/ServerDirectoryPicker.vue'
 import ProxySettings from '../features/settings/ProxySettings.vue'
 import * as proxiesApi from '../api/proxies'
 import { useAuthStore } from '../stores/auth'
@@ -128,7 +128,7 @@ describe('Service Proxies UI Components', () => {
     )
   })
 
-  it('ProxyDirectoryPicker lists directories and emits selection', async () => {
+  it('ServerDirectoryPicker lists directories and emits selection', async () => {
     vi.spyOn(proxiesApi, 'browseDirectories').mockResolvedValue({
       current: '/data/projects',
       parent: '/data',
@@ -138,7 +138,7 @@ describe('Service Proxies UI Components', () => {
       ],
     })
 
-    const wrapper = mount(ProxyDirectoryPicker, {
+    const wrapper = mount(ServerDirectoryPicker, {
       props: { initialPath: '/data/projects' },
       attachTo: document.body,
     })

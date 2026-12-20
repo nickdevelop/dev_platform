@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useChatsStore } from '../stores/chats'
 import { installTestCSRF, testCSRFToken } from './csrf-fixture'
 import type { Chat, ChatMessage, ChatSnapshot } from '../api/chats'
-import { closeChatBus, resetChatBusId } from '../features/chat/pure/ChatEventBusClient'
+import { closeChatBus, resetChatBusId } from '../shared/chat/ChatEventBusClient'
 
 class FakeEventSource {
   static instances: FakeEventSource[] = []

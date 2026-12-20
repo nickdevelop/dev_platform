@@ -3,12 +3,12 @@ package mcp
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"devplatform/internal/core/agents"
+	"devplatform/internal/transport/httpx"
 )
 
 // RegisterRoutes mounts the MCP management endpoints under /api.
@@ -125,9 +125,8 @@ func (s *Service) handleCreateServer(c *gin.Context) {
 }
 
 func (s *Service) handleUpdateServer(c *gin.Context) {
-	id, err := parseUintParam(c, "id")
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_id"})
+	id, ok := httpx.ParseUintParam(c, "id", "invalid_id")
+	if !ok {
 		return
 	}
 	var req ServerInput
@@ -144,9 +143,8 @@ func (s *Service) handleUpdateServer(c *gin.Context) {
 }
 
 func (s *Service) handleDeleteServer(c *gin.Context) {
-	id, err := parseUintParam(c, "id")
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_id"})
+	id, ok := httpx.ParseUintParam(c, "id", "invalid_id")
+	if !ok {
 		return
 	}
 	if err := s.DeleteServer(c.Request.Context(), id); err != nil {
@@ -171,9 +169,8 @@ func (s *Service) handleTestServer(c *gin.Context) {
 }
 
 func (s *Service) handleReconnectServer(c *gin.Context) {
-	id, err := parseUintParam(c, "id")
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_id"})
+	id, ok := httpx.ParseUintParam(c, "id", "invalid_id")
+	if !ok {
 		return
 	}
 	item, err := s.ReconnectServer(c.Request.Context(), id)
@@ -205,14 +202,6 @@ func (s *Service) handleUpdateToolConfig(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, item)
-}
-
-func parseUintParam(c *gin.Context, name string) (uint, error) {
-	v, err := strconv.ParseUint(c.Param(name), 10, 64)
-	if err != nil || v == 0 {
-		return 0, errors.New("invalid id")
-	}
-	return uint(v), nil
 }
 
 func respondMCPError(c *gin.Context, err error) {

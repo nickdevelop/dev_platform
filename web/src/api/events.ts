@@ -1,4 +1,4 @@
-import { get, mutate } from './client'
+import { mutate } from './client'
 import type { InteractionSnapshot, TurnPayload, TurnSnapshot } from './sessions'
 
 export interface EventEnvelope<T = unknown> {
@@ -55,44 +55,4 @@ export function unsubscribeEventBus(
     'DELETE',
     `/events/bus/${encodeURIComponent(uuid)}/subscriptions/${encodeURIComponent(channel)}/${encodeURIComponent(targetId)}`,
   )
-}
-
-// GET /api/events/bus/{uuid}/subscriptions
-export function listEventBusSubscriptions(uuid: string): Promise<{ subscriptions: Record<string, string[]> }> {
-  return get<{ subscriptions: Record<string, string[]> }>(`/events/bus/${encodeURIComponent(uuid)}/subscriptions`)
-}
-
-// Convenience wrapper for session subscription
-export async function subscribeEventBusSession(
-  uuid: string,
-  projectId: number,
-  sessionId: string,
-  lastEventId?: number,
-): Promise<SubscriptionSnapshot> {
-  const res = await subscribeEventBus<SubscriptionSnapshot>(uuid, {
-    channel: 'sessions',
-    targetId: sessionId,
-    projectId,
-    lastEventId,
-  })
-  if (res && res.snapshot) {
-    return res.snapshot
-  }
-  if (res && (res as any).sessionId) {
-    return res as unknown as SubscriptionSnapshot
-  }
-  return {
-    sessionId,
-    turn: null,
-    interactions: { permissions: [], forms: [] },
-    resync: false,
-  }
-}
-
-// Convenience wrapper for session unsubscription
-export function unsubscribeEventBusSession(
-  uuid: string,
-  sessionId: string,
-): Promise<{ success: boolean }> {
-  return unsubscribeEventBus(uuid, 'sessions', sessionId)
 }

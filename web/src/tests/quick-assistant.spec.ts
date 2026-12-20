@@ -12,7 +12,7 @@ import { installTestCSRF } from './csrf-fixture'
 import * as chatsApi from '../api/chats'
 import * as knowledgeApi from '../api/knowledge'
 import type { Chat, ChatMessage, ChatSnapshot } from '../api/chats'
-import { closeChatBus, resetChatBusId } from '../features/chat/pure/ChatEventBusClient'
+import { closeChatBus, resetChatBusId } from '../shared/chat/ChatEventBusClient'
 
 class FakeEventSource {
   static instances: FakeEventSource[] = []

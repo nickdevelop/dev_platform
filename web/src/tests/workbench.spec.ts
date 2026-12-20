@@ -8,7 +8,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import CapabilityControls from '../features/chat/CapabilityControls.vue'
 import MessageView from '../features/chat/rendering/MessageView.vue'
-import SessionList from '../features/workspace/SessionList.vue'
 import { useAgentsStore } from '../stores/agents'
 import { backendFixtures } from './backend-fixtures'
 import { useSessionsStore, type ChatEntry } from '../stores/sessions'
@@ -218,48 +217,6 @@ afterEach(() => {
 // The transport refuses mutating requests without a token source; the app
 // installs the real provider in main.ts, which these specs never run.
 installTestCSRF()
-
-describe('session list', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
-    useAgentsStore().backends = backendFixtures()
-  })
-
-  it('opens a session with the keyboard (Enter and Space) as well as the pointer', async () => {
-    const wrapper = mount(SessionList, {
-      props: { sessions: [session({ id: 'sess-1', title: 'Demo' })] },
-      // Attach so focus behaves like a browser (a detached tree cannot focus).
-      attachTo: document.body,
-    })
-    mounted.push(wrapper)
-
-    // The row exposes a focusable, keyboard-operable control.
-    const open = wrapper.find('.session-open')
-    expect(open.exists()).toBe(true)
-    expect(open.attributes('role')).toBe('button')
-    expect(open.attributes('tabindex')).toBe('0')
-
-    ;(open.element as HTMLElement).focus()
-    expect(document.activeElement).toBe(open.element)
-
-    await open.trigger('keydown', { key: 'Enter' })
-    await open.trigger('keydown', { key: ' ' })
-    await open.trigger('click')
-
-    const selections = wrapper.emitted('select') ?? []
-    expect(selections.map((entry) => entry[0])).toEqual(['sess-1', 'sess-1', 'sess-1'])
-  })
-
-  it('shows the untitled placeholder instead of leaking the internal session id', () => {
-    const wrapper = mount(SessionList, {
-      props: { sessions: [session({ id: 'sess-untitled', title: '' })] },
-    })
-    mounted.push(wrapper)
-
-    expect(wrapper.text()).toContain('未命名会话')
-    expect(wrapper.text()).not.toContain('sess-untitled')
-  })
-})
 
 describe('capability-gated controls', () => {
   it('omits the tool-confirmation control when unsupported', () => {

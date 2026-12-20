@@ -47,10 +47,6 @@ export async function listProxies(): Promise<ServiceProxy[]> {
   return res.proxies
 }
 
-export async function getProxy(id: number): Promise<ServiceProxy> {
-  return get<ServiceProxy>(`/proxies/${id}`)
-}
-
 export async function createProxy(payload: CreateProxyPayload): Promise<ServiceProxy> {
   return mutate<ServiceProxy>('POST', '/proxies', payload)
 }

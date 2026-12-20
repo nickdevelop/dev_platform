@@ -32,7 +32,7 @@ web-build: ## Build the frontend into web/dist (served by the Go service)
 web-test: ## Run the frontend unit tests once
 	cd web && npm test -- --run
 
-web-typecheck: ## Type-check the frontend (tsc; .vue SFCs are not covered)
+web-typecheck: ## Type-check the frontend (vue-tsc, including .vue SFCs)
 	cd web && npm run typecheck
 
 desktop-install: ## Install desktop app dependencies (desktop/)
