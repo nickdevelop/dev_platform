@@ -10,7 +10,7 @@ const FILETREE_COLLAPSED_STORAGE_KEY = 'dev-platform-chat-filetree-collapsed-v1'
 const DEFAULT_PREVIEW_WIDTH = 580
 const MIN_PREVIEW_WIDTH = 320
 
-// Module-level singleton refs so SessionTabs in the header and SessionChatPanel in the body
+// Module-level singleton refs shared across the session header and SessionChatPanel in the body
 // share the exact same reactive state without prop drilling.
 const previewCollapsed = ref(true)
 const previewWidth = ref(DEFAULT_PREVIEW_WIDTH)

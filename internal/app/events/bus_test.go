@@ -546,3 +546,65 @@ func TestManagerGCCollectsOrphanSubscriptionWithoutSSEStream(t *testing.T) {
 		t.Fatal("orphan bus should be removed from manager after gcTTL")
 	}
 }
+
+func TestManagerBroadcastDoesNotHoldManagerLockDuringBackpressure(t *testing.T) {
+	mgr := NewManager()
+	mgr.bufSize = 1
+
+	bus := mgr.GetOrCreate("slow-bus")
+	bus.mu.Lock()
+	bus.subs[ChannelSessions] = map[string]struct{}{"sess-slow": {}}
+	bus.mu.Unlock()
+	// Fill the single-slot buffer so a critical event enters the 100ms enqueue wait.
+	bus.out <- EventEnvelope{Channel: ChannelSessions, TargetID: "sess-slow", EventType: "message"}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		mgr.Broadcast(EventEnvelope{Channel: ChannelSessions, TargetID: "sess-slow", EventType: "turn_ended"})
+	}()
+
+	// Give Broadcast a moment to enter bus.enqueue's wait while buffer is full.
+	time.Sleep(15 * time.Millisecond)
+
+	lockAcquired := make(chan struct{})
+	go func() {
+		mgr.mu.Lock()
+		mgr.mu.Unlock()
+		close(lockAcquired)
+	}()
+
+	select {
+	case <-lockAcquired:
+	case <-time.After(40 * time.Millisecond):
+		t.Fatal("m.mu.Lock blocked while Broadcast was waiting on a full client bus buffer")
+	}
+
+	<-done
+}
+
+func TestClientBusOnConnectCountsDroppedMigrationEvents(t *testing.T) {
+	mgr := NewManager()
+	mgr.bufSize = 2
+
+	bus := mgr.GetOrCreate("migrate-bus")
+	// Over-provision oldOut to simulate shrinking buffer or race during migration.
+	oldOut := make(chan EventEnvelope, 4)
+	for i := 1; i <= 4; i++ {
+		oldOut <- EventEnvelope{ID: uint64(i), Channel: ChannelSessions, TargetID: "s1", EventType: "message"}
+	}
+	bus.mu.Lock()
+	bus.out = oldOut
+	bus.mu.Unlock()
+
+	_, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, newOut := bus.onConnect(cancel)
+
+	if got := len(newOut); got != 2 {
+		t.Fatalf("newOut len = %d, want 2", got)
+	}
+	if got := bus.DroppedCount(); got != 2 {
+		t.Fatalf("DroppedCount = %d, want 2", got)
+	}
+}

@@ -13,7 +13,6 @@ import {
   ConnectionState,
   DesktopStatus,
   OpenTerminalTabPayload,
-  ShellState,
   ShortcutConfig,
   TestConnectionResult,
 } from '../shared/types'
@@ -101,32 +100,10 @@ function getDesktopStatus(selfConnectionId?: string): DesktopStatus {
   }
 }
 
-function getShellState(): ShellState {
-  return {
-    connections: connectionStore.getConnections(),
-    activeConnectionId: connectionStore.getActiveConnection().id,
-    openConnectionIds: connectionStore.getOpenIds(),
-    shortcutConnectionId: connectionStore.getShortcutConnectionId(),
-    runtimes: buildRuntimes(),
-  }
-}
-
-function syncTopBarVisibility() {
-  if (!windowManager) return
-  // Never display the top connection tab bar even when multiple connections exist;
-  // only the active connection view is shown and switching swaps the active view.
-  windowManager.setTopBarVisible(false)
-}
-
 function broadcastStatus() {
   if (!windowManager) return
-  syncTopBarVisibility()
   for (const { webContents, connId } of windowManager.getAllWebContentsWithConnId()) {
     webContents.send('desktop:status-changed', getDesktopStatus(connId))
-  }
-  const mainWin = windowManager.getMainWindow()
-  if (mainWin && !mainWin.webContents.isDestroyed()) {
-    mainWin.webContents.send('shell:state-changed', getShellState())
   }
 }
 
@@ -416,101 +393,6 @@ function registerIpcHandlers() {
   ipcMain.on('desktop:respond-terminal-close', (event, allowClose: boolean) => {
     windowManager.respondTerminalClose(event.sender.id, allowClose)
   })
-
-  // Top host shell IPC
-  ipcMain.handle('shell:get-state', () => {
-    return getShellState()
-  })
-
-  ipcMain.handle('shell:activate-connection', async (_event, id: string) => {
-    await openAndActivateConnection(id)
-  })
-
-  ipcMain.handle('shell:close-connection', async (_event, id: string) => {
-    await closeAndCleanupConnection(id)
-  })
-
-  ipcMain.handle('shell:show-tab-context-menu', (_event, connId: string) => {
-    const mainWin = windowManager.getMainWindow()
-    if (!mainWin) return
-    const conn = connectionStore.getRawConnection(connId)
-    if (!conn) return
-
-    const openIds = connectionStore.getOpenIds()
-    const shortcutId = connectionStore.getShortcutConnectionId()
-    const isLoaded = windowManager.isConnectionViewLoaded(connId)
-    const canClose = !(openIds.length <= 1 && connId === 'local')
-
-    const menu = Menu.buildFromTemplate([
-      {
-        label: '重新加载视图',
-        enabled: isLoaded,
-        click: () => {
-          windowManager.reloadConnectionView(connId)
-        },
-      },
-      {
-        label: '设为快捷键默认连接',
-        type: 'checkbox',
-        checked: shortcutId === connId,
-        click: () => {
-          void setShortcutConnection(connId)
-        },
-      },
-      {
-        label: '打开此服务的独立终端',
-        click: () => {
-          void openConnectionTerminal(connId)
-        },
-      },
-      { type: 'separator' },
-      {
-        label: '关闭标签',
-        enabled: canClose,
-        click: () => {
-          void closeAndCleanupConnection(connId)
-        },
-      },
-    ])
-
-    menu.popup({ window: mainWin })
-  })
-
-  ipcMain.handle('shell:show-add-connection-menu', () => {
-    const mainWin = windowManager.getMainWindow()
-    if (!mainWin) return
-
-    const connections = connectionStore.getConnections()
-    const openIds = new Set(connectionStore.getOpenIds())
-
-    const template: Electron.MenuItemConstructorOptions[] = connections.map((conn) => ({
-      label: conn.type === 'local' ? `${conn.name}（本地）` : conn.name,
-      type: 'checkbox',
-      checked: openIds.has(conn.id),
-      click: () => {
-        void openAndActivateConnection(conn.id)
-      },
-    }))
-
-    template.push({ type: 'separator' })
-    template.push({
-      label: '管理 / 添加远程服务…',
-      click: async () => {
-        const res = await windowManager.navigateActiveViewToConnections()
-        if (!res.navigated && res.reason === 'login') {
-          await dialog.showMessageBox(mainWin, {
-            type: 'info',
-            title: '请先登录',
-            message: '当前激活的服务视图尚未登录',
-            detail: '请先登录当前服务，或切换到已登录的服务标签（如本地内置服务）后再打开服务连接管理。',
-          })
-        }
-      },
-    })
-
-    const menu = Menu.buildFromTemplate(template)
-    menu.popup({ window: mainWin })
-  })
 }
 
 async function init() {
@@ -539,7 +421,6 @@ async function init() {
     broadcastStatus()
   })
 
-  syncTopBarVisibility()
   registerIpcHandlers()
   windowManager.initTray()
   windowManager.registerGlobalShortcuts(shortcutStore.getShortcuts())

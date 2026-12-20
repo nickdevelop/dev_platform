@@ -14,7 +14,6 @@ import (
 	"devplatform/internal/app/modelconfig"
 	"devplatform/internal/app/sessions"
 	"devplatform/internal/app/tasks"
-	"devplatform/internal/core/agents"
 )
 
 var (
@@ -36,14 +35,6 @@ type ModelResolver interface {
 type Completer interface {
 	Stream(ctx context.Context, req chat.CompletionRequest, onDelta func(chat.CompletionDelta) error) error
 	Complete(ctx context.Context, req chat.CompletionRequest, maxTokens int) (string, *chat.Usage, error)
-}
-
-// SessionLauncher abstracts dispatching coding agent sessions in real project workspaces.
-type SessionLauncher interface {
-	Create(ctx context.Context, projectID uint, backend agents.BackendID, title, message, model string, images ...[]agents.ImageAttachment) (sessions.CreateOutcome, error)
-	CreateInWorktree(ctx context.Context, projectID uint, worktreeID uint, backend agents.BackendID, title, message, model string, images ...[]agents.ImageAttachment) (sessions.CreateOutcome, error)
-	Send(ctx context.Context, projectID uint, sessionID, text, model string, images ...[]agents.ImageAttachment) (sessions.Session, error)
-	Get(projectID uint, sessionID string) (sessions.Session, error)
 }
 
 // TaskRepository abstracts database operations for flow runs and messages.

@@ -3,6 +3,7 @@ package proxy
 import (
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -14,6 +15,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"devplatform/internal/app/auth"
+	"devplatform/internal/transport/httpx"
 )
 
 // RegisterGateway mounts the transparent proxy gateway onto the Gin engine.
@@ -27,7 +31,7 @@ func createGatewayHandler(service *Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		raw := strings.TrimPrefix(c.Param("any"), "/")
 		if raw == "" {
-			c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "proxy_alias_required"})
+			httpx.RespondError(c, http.StatusNotFound, "proxy_alias_required")
 			return
 		}
 
@@ -47,7 +51,7 @@ func createGatewayHandler(service *Service) gin.HandlerFunc {
 
 		p, err := service.GetByAlias(alias)
 		if err != nil || !p.Enabled {
-			c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "proxy_not_found_or_disabled"})
+			httpx.RespondError(c, http.StatusNotFound, "proxy_not_found_or_disabled")
 			return
 		}
 
@@ -62,7 +66,7 @@ func createGatewayHandler(service *Service) gin.HandlerFunc {
 		case TypePort:
 			servePort(c, p, subpath)
 		default:
-			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "unsupported_proxy_type"})
+			httpx.RespondError(c, http.StatusInternalServerError, "unsupported_proxy_type")
 		}
 	}
 }
@@ -124,7 +128,7 @@ func stripPlatformHeaders(h http.Header) {
 	parsedReq := http.Request{Header: http.Header{"Cookie": rawCookies}}
 	var kept []string
 	for _, c := range parsedReq.Cookies() {
-		if c.Name == "platform_session" || c.Name == "platform_csrf" {
+		if c.Name == auth.SessionCookieName || c.Name == auth.CSRFCookieName {
 			continue
 		}
 		kept = append(kept, c.String())
@@ -146,7 +150,7 @@ func servePort(c *gin.Context, p ServiceProxy, subpath string) {
 
 	targetURL, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%s", p.Target))
 	if err != nil {
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "invalid_proxy_target"})
+		httpx.RespondError(c, http.StatusInternalServerError, "invalid_proxy_target")
 		return
 	}
 
@@ -172,9 +176,10 @@ func servePort(c *gin.Context, p ServiceProxy, subpath string) {
 	}
 
 	revProxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, proxyErr error) {
+		log.Printf("proxy: upstream error for %s: %v", prefix, proxyErr)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadGateway)
-		_, _ = w.Write([]byte(fmt.Sprintf(`{"error":"bad_gateway","details":%q}`, proxyErr.Error())))
+		_, _ = w.Write([]byte(`{"error":"bad_gateway"}`))
 	}
 
 	revProxy.ServeHTTP(c.Writer, c.Request)
@@ -189,20 +194,22 @@ func handleWebSocketProxy(c *gin.Context, p ServiceProxy, subpath string) {
 	backendAddr := fmt.Sprintf("127.0.0.1:%s", p.Target)
 	backendConn, err := net.DialTimeout("tcp", backendAddr, 5*time.Second)
 	if err != nil {
-		c.AbortWithStatusJSON(http.StatusBadGateway, gin.H{"error": "bad_gateway", "details": err.Error()})
+		log.Printf("proxy: websocket dial %s failed: %v", backendAddr, err)
+		httpx.RespondError(c, http.StatusBadGateway, "bad_gateway")
 		return
 	}
 	defer backendConn.Close()
 
 	hijacker, ok := c.Writer.(http.Hijacker)
 	if !ok {
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "hijacking_not_supported"})
+		httpx.RespondError(c, http.StatusInternalServerError, "hijacking_not_supported")
 		return
 	}
 
 	clientConn, clientBuf, err := hijacker.Hijack()
 	if err != nil {
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "hijack_failed", "details": err.Error()})
+		log.Printf("proxy: websocket hijack failed: %v", err)
+		httpx.RespondError(c, http.StatusInternalServerError, "hijack_failed")
 		return
 	}
 	defer clientConn.Close()

@@ -2,6 +2,7 @@ package memory
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -43,7 +44,8 @@ func (s *Service) handleList(c *gin.Context) {
 		Offset:    offset,
 	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error", "message": err.Error()})
+		log.Printf("memory: list failed: %v", err)
+		httpx.RespondError(c, http.StatusInternalServerError, "internal_error")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"memories": items, "total": total})
@@ -65,7 +67,7 @@ func (s *Service) handleGet(c *gin.Context) {
 func (s *Service) handleCreate(c *gin.Context) {
 	var req CreateInput
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	if req.Source == "" {
@@ -94,7 +96,7 @@ func (s *Service) handleUpdate(c *gin.Context) {
 		Importance *int     `json:"importance"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	item, err := s.Update(c.Request.Context(), id, UpdateInput{
@@ -129,7 +131,7 @@ func (s *Service) handleDelete(c *gin.Context) {
 func (s *Service) handleSearch(c *gin.Context) {
 	var req SearchQuery
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	results, err := s.Search(c.Request.Context(), req)
@@ -152,7 +154,8 @@ func (s *Service) handleReindex(c *gin.Context) {
 func (s *Service) handleGetPolicy(c *gin.Context) {
 	cfg, err := s.GetPolicy()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error"})
+		log.Printf("memory: get policy failed: %v", err)
+		httpx.RespondError(c, http.StatusInternalServerError, "internal_error")
 		return
 	}
 	c.JSON(http.StatusOK, cfg)
@@ -161,7 +164,7 @@ func (s *Service) handleGetPolicy(c *gin.Context) {
 func (s *Service) handleUpdatePolicy(c *gin.Context) {
 	var req PolicyConfig
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	cfg, err := s.UpdatePolicy(req)
@@ -175,10 +178,11 @@ func (s *Service) handleUpdatePolicy(c *gin.Context) {
 func respondMemoryError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrMemoryNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": "memory_not_found", "message": err.Error()})
+		httpx.RespondErrorWithMessage(c, http.StatusNotFound, "memory_not_found", err.Error())
 	case errors.Is(err, ErrInvalidMemory), errors.Is(err, ErrInvalidPolicy):
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request", "message": err.Error()})
+		httpx.RespondErrorWithMessage(c, http.StatusBadRequest, "invalid_request", err.Error())
 	default:
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error", "message": err.Error()})
+		log.Printf("memory: internal error: %v", err)
+		httpx.RespondError(c, http.StatusInternalServerError, "internal_error")
 	}
 }

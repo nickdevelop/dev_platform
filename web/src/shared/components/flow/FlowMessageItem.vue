@@ -172,7 +172,7 @@ function handleOpenSession() {
         <!-- Completion Announcement Pill if finished -->
         <div
           v-if="isCompletedFlag"
-          class="mb-2.5 p-2 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold text-xs flex items-center gap-2 select-none"
+          class="mb-2.5 p-2 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 font-semibold text-xs flex items-center gap-2 select-none"
         >
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="3 8.5 6.5 12 13 4.5" />

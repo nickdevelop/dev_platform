@@ -206,11 +206,11 @@ defineExpose({
           :class="[
             `git-${props.gitChangesMap.get(node.path)}`,
             props.gitChangesMap.get(node.path) === 'added'
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800'
+              ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30'
               : props.gitChangesMap.get(node.path) === 'modified'
-              ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800'
+              ? 'bg-amber-500/10 text-amber-600 border-amber-500/30'
               : props.gitChangesMap.get(node.path) === 'deleted'
-              ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border-red-200 dark:border-red-800'
+              ? 'bg-red-500/10 text-red-600 border-red-500/30'
               : 'bg-platform-surface-muted text-platform-text-muted border-platform-border',
           ]"
           :title="getChangeBadge(props.gitChangesMap.get(node.path))?.label"

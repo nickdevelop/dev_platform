@@ -6,15 +6,30 @@ import UnifiedLeftNav from '../features/workspace/UnifiedLeftNav.vue'
 import SettingsModal from '../features/settings/SettingsModal.vue'
 import OrganizationView from '../features/organization/OrganizationView.vue'
 import McpView from '../features/mcp/McpView.vue'
+import { installCSRF } from '../api/client'
 
 describe('v4 Navigation & Sidebar Consistency', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    installCSRF({ get: () => 'test-csrf', refresh: async () => 'test-csrf' })
     localStorage.clear()
     delete (window as any).desktopAPI
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify({}), { status: 200 })),
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            prompts: [],
+            groups: [],
+            roles: [],
+            memories: [],
+            channels: [],
+            descriptors: [],
+            total: 0,
+          }),
+          { status: 200 },
+        ),
+      ),
     )
   })
 
@@ -193,11 +208,11 @@ describe('v4 Navigation & Sidebar Consistency', () => {
 
     const orgWrapper = mount(OrganizationView, { global: { plugins: [router] } })
     expect(orgWrapper.find('[data-test="org-subnav"]').exists()).toBe(true)
-    expect(orgWrapper.findAll('[data-test="org-subnav"] .el-tabs__item')).toHaveLength(6)
+    expect(orgWrapper.findAll('[data-test="org-subnav"] .org-tab-btn')).toHaveLength(6)
 
     await router.push('/mcp/gateway')
     const mcpWrapper = mount(McpView, { global: { plugins: [router] } })
     expect(mcpWrapper.find('[data-test="mcp-subnav"]').exists()).toBe(true)
-    expect(mcpWrapper.findAll('[data-test="mcp-subnav"] .el-tabs__item')).toHaveLength(4)
+    expect(mcpWrapper.findAll('[data-test="mcp-subnav"] .mcp-tab-btn')).toHaveLength(5)
   })
 })

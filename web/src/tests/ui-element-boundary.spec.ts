@@ -115,4 +115,18 @@ describe('Element Plus boundary', () => {
     )
     expect(count).toBeLessThanOrEqual(UI_PRIMITIVE_BASELINE)
   })
+
+  it('forbids dead Tailwind dark: utility classes in feature and shared components', () => {
+    // applyAppearance never adds .dark to <html> (frontend-ui-system.md §1.4),
+    // so Tailwind dark:* variants never match. Match class tokens only (exclude
+    // JS object keys like `dark: dark.value`).
+    const offenders: string[] = []
+    const pattern = /\bdark:(?:bg|text|border|ring|fill|stroke|from|via|to|placeholder|divide|outline|shadow)-/
+    for (const { file, text } of sources) {
+      for (const line of lines(text, pattern)) {
+        offenders.push(`${file}:${line}`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
 })

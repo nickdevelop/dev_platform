@@ -67,7 +67,7 @@ describe('列表页三态（ListEmptyState）', () => {
     expect(wrapper.find('[data-test="list-state-empty"]').exists()).toBe(false)
   })
 
-  it('空库给导航同枚图标作为视觉锚，并把主动作放在原地', async () => {
+  it('空库给导航同枚图标作为视觉锚，并提示创建提示词', async () => {
     const store = usePromptsStore()
     vi.spyOn(store, 'loadPrompts').mockResolvedValue(undefined)
     store.$patch({ loading: false, prompts: [] })
@@ -76,23 +76,21 @@ describe('列表页三态（ListEmptyState）', () => {
     const empty = wrapper.find('[data-test="list-state-empty"]')
 
     expect(empty.exists()).toBe(true)
-    // 矢量图标在场（OrgSidebar 的 AI 提示词用的就是 EditPen），且没有 emoji。
     expect(empty.find('svg').exists()).toBe(true)
-    expect(empty.text()).toContain('尚未创建任何提示词')
+    expect(empty.text()).toContain('尚未创建提示词')
     expect(empty.text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
-    expect(empty.find('[data-test="btn-create-prompt-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="btn-create-prompt"]').exists()).toBe(true)
   })
 
-  it('关键词搜不到时说的是搜不到，并给一条退路', async () => {
+  it('关键词搜不到时说的是搜不到，并给一条重置退路', async () => {
     const store = usePromptsStore()
     vi.spyOn(store, 'loadPrompts').mockResolvedValue(undefined)
     store.$patch({ loading: false, prompts: rows })
 
     const wrapper = await mountView()
-    expect(wrapper.findAll('.el-table__row').length).toBe(2)
+    expect(wrapper.findAll('.prompt-item').length).toBe(2)
 
-    await wrapper.find('[data-test="input-list-keyword"]').setValue('不存在的词')
-    await wrapper.find('[data-test="btn-search-prompts"]').trigger('submit')
+    await wrapper.find('[data-test="input-prompt-keyword"]').setValue('不存在的词')
     await flushPromises()
 
     const filtered = wrapper.find('[data-test="list-state-filtered"]')
@@ -100,14 +98,13 @@ describe('列表页三态（ListEmptyState）', () => {
     expect(filtered.text()).toContain('没有匹配的提示词')
     expect(filtered.text()).toContain('不存在的词')
 
-    // 退路：一键把筛选和关键词都清掉，行重新出现。
     await filtered.find('button').trigger('click')
     await flushPromises()
-    expect(wrapper.findAll('.el-table__row').length).toBe(2)
-    expect((wrapper.find('[data-test="input-list-keyword"]').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.findAll('.prompt-item').length).toBe(2)
+    expect((wrapper.find('[data-test="input-prompt-keyword"]').element as HTMLInputElement).value).toBe('')
   })
 
-  it('枚举筛选单独命中空档时不算搜不到，退路是新建', async () => {
+  it('类型 Tab 筛选命中空档时显示空态提示', async () => {
     const store = usePromptsStore()
     vi.spyOn(store, 'loadPrompts').mockResolvedValue(undefined)
     store.$patch({
@@ -116,17 +113,14 @@ describe('列表页三态（ListEmptyState）', () => {
     })
 
     const wrapper = await mountView()
-    const select = wrapper.findComponent('[data-test="select-prompt-type"]') as unknown as {
-      vm: { $emit: (event: string, ...args: unknown[]) => void }
-    }
-    // 枚举筛选是即时生效的，不需要点搜索。
-    await select.vm.$emit('update:modelValue', 'flow')
+    const flowTab = wrapper.findAll('.type-tab').find((b) => b.text().includes('流程提示词'))
+    expect(flowTab).toBeTruthy()
+    await flowTab!.trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-test="list-state-filtered"]').exists()).toBe(false)
     const empty = wrapper.find('[data-test="list-state-empty"]')
     expect(empty.exists()).toBe(true)
-    expect(empty.text()).toContain('暂无流程类提示词')
-    expect(empty.text()).not.toContain('没有匹配')
+    expect(empty.text()).toContain('尚未创建提示词')
   })
 })

@@ -239,7 +239,7 @@ function closePreview() {
   <form class="chat-composer flex flex-col gap-2" @submit.prevent="submit">
     <div
       v-if="props.editing"
-      class="chat-edit-banner flex items-center justify-between gap-3 px-3 py-1.5 rounded bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200"
+      class="chat-edit-banner flex items-center justify-between gap-3 px-3 py-1.5 rounded bg-warning-soft border border-warning text-xs text-warning"
       data-test="chat-edit-banner"
       role="status"
     >

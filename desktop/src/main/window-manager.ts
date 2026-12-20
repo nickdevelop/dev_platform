@@ -12,8 +12,6 @@ import { getAppIconPath } from './icon'
 import { registerWebContentsShortcuts } from './shortcuts'
 import { OpenTerminalTabPayload, SaveShortcutsResult, ShortcutConfig } from '../shared/types'
 
-export const TOP_BAR_HEIGHT = 36
-
 export function getPartitionForConnection(connId: string): string {
   return `persist:conn_${connId}`
 }
@@ -43,7 +41,6 @@ export class WindowManager {
   private webContentsToConnId = new Map<number, string>()
   private tray: Tray | null = null
   private isQuitting = false
-  private topBarVisible = false
 
   constructor(private callbacks: WindowManagerCallbacks) {}
 
@@ -161,7 +158,6 @@ export class WindowManager {
       ...(iconPath ? { icon: iconPath } : {}),
       autoHideMenuBar: true,
       webPreferences: {
-        preload: path.join(__dirname, '../preload/shell.js'),
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: false,
@@ -198,19 +194,7 @@ export class WindowManager {
     })
 
     this.mainWindow = win
-    const shellPath = path.join(__dirname, '../../assets/shell.html')
-    await win.loadFile(shellPath)
     return win
-  }
-
-  public getTopBarHeight(): number {
-    return this.topBarVisible ? TOP_BAR_HEIGHT : 0
-  }
-
-  public setTopBarVisible(visible: boolean): void {
-    if (this.topBarVisible === visible) return
-    this.topBarVisible = visible
-    this.layoutActiveView()
   }
 
   public layoutActiveView(): void {
@@ -219,13 +203,12 @@ export class WindowManager {
     const view = this.connectionViews.get(this.activeViewConnId)
     if (!view || view.webContents.isDestroyed()) return
 
-    const topBarHeight = this.getTopBarHeight()
     const [contentWidth, contentHeight] = win.getContentSize()
     view.setBounds({
       x: 0,
-      y: topBarHeight,
+      y: 0,
       width: Math.max(0, contentWidth),
-      height: Math.max(0, contentHeight - topBarHeight),
+      height: Math.max(0, contentHeight),
     })
   }
 

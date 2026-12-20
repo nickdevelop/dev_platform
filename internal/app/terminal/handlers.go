@@ -93,7 +93,7 @@ func (s *Service) handleUpdateLocalShell(c *gin.Context) {
 	}
 	dto, err := s.UpdateLocalShell(c.Request.Context(), req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.RespondErrorWithMessage(c, http.StatusBadRequest, "invalid_shell_path", err.Error())
 		return
 	}
 	c.JSON(http.StatusOK, dto)
@@ -302,13 +302,14 @@ func (s *Service) handleWebSocket(c *gin.Context) {
 	cwd := strings.TrimSpace(c.Query("cwd"))
 	session, err := s.Connect(c.Request.Context(), uint(serverID), rows, cols, cwd)
 	if err != nil {
+		log.Printf("terminal: connect server %d failed: %v", serverID, err)
 		if errors.Is(err, platform.ErrUnsupported) {
 			_ = conn.WriteMessage(websocket.TextMessage, []byte("\r\n\x1b[31m[错误] 宿主平台不支持本地终端（仅限 Linux）\x1b[0m\r\n"))
 		} else {
-			_ = conn.WriteMessage(websocket.TextMessage, []byte("\r\n\x1b[31m[连接失败] "+err.Error()+"\x1b[0m\r\n"))
+			_ = conn.WriteMessage(websocket.TextMessage, []byte("\r\n\x1b[31m[连接失败] 无法建立终端会话，请检查服务器配置或服务端日志\x1b[0m\r\n"))
 		}
 		_ = conn.WriteControl(websocket.CloseMessage,
-			websocket.FormatCloseMessage(websocket.CloseInternalServerErr, err.Error()),
+			websocket.FormatCloseMessage(websocket.CloseInternalServerErr, "connection_failed"),
 			time.Now().Add(time.Second))
 		return
 	}

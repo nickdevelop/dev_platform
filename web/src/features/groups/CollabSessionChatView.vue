@@ -351,7 +351,7 @@ function onViewSession(sessionId: string) {
     <footer class="collab-footer p-3 bg-[var(--color-surface)] border-t border-[var(--color-border)] shrink-0 space-y-2">
       <div
         v-if="isWaitingUser"
-        class="text-xs px-3 py-1.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-between gap-2"
+        class="text-xs px-3 py-1.5 rounded bg-warning-soft border border-warning text-warning flex items-center justify-between gap-2"
       >
         <span>中控大脑已挂起，等待您的人工决策指令。请在下方输入意见唤醒中控。</span>
       </div>

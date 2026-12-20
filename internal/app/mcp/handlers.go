@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 
@@ -32,7 +33,8 @@ func (s *Service) RegisterRoutes(group *gin.RouterGroup) {
 func (s *Service) handleOverview(c *gin.Context) {
 	dto, err := s.Overview(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error", "message": err.Error()})
+		log.Printf("mcp: overview failed: %v", err)
+		httpx.RespondError(c, http.StatusInternalServerError, "internal_error")
 		return
 	}
 	c.JSON(http.StatusOK, dto)
@@ -44,12 +46,13 @@ func (s *Service) handleUpdateGatewaySettings(c *gin.Context) {
 		AutoSyncAgents bool `json:"autoSyncAgents"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	cfg, err := s.UpdateGatewaySettings(c.Request.Context(), req.Enabled, req.AutoSyncAgents)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error", "message": err.Error()})
+		log.Printf("mcp: update gateway settings failed: %v", err)
+		httpx.RespondError(c, http.StatusInternalServerError, "internal_error")
 		return
 	}
 	c.JSON(http.StatusOK, cfg)
@@ -58,7 +61,8 @@ func (s *Service) handleUpdateGatewaySettings(c *gin.Context) {
 func (s *Service) handleRevealToken(c *gin.Context) {
 	token, err := s.EnsureGatewayToken(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error", "message": err.Error()})
+		log.Printf("mcp: reveal gateway token failed: %v", err)
+		httpx.RespondError(c, http.StatusInternalServerError, "internal_error")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"token": token})
@@ -67,7 +71,8 @@ func (s *Service) handleRevealToken(c *gin.Context) {
 func (s *Service) handleRotateToken(c *gin.Context) {
 	token, err := s.RotateGatewayToken(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error", "message": err.Error()})
+		log.Printf("mcp: rotate gateway token failed: %v", err)
+		httpx.RespondError(c, http.StatusInternalServerError, "internal_error")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"token": token, "tokenMasked": maskToken(token)})
@@ -76,7 +81,7 @@ func (s *Service) handleRotateToken(c *gin.Context) {
 func (s *Service) handleSyncAgent(c *gin.Context) {
 	backend := agents.BackendID(strings.TrimSpace(c.Param("backend")))
 	if !backend.Valid() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_backend"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_backend")
 		return
 	}
 	item, err := s.SyncAgent(c.Request.Context(), backend)
@@ -90,7 +95,7 @@ func (s *Service) handleSyncAgent(c *gin.Context) {
 func (s *Service) handleUnsyncAgent(c *gin.Context) {
 	backend := agents.BackendID(strings.TrimSpace(c.Param("backend")))
 	if !backend.Valid() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_backend"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_backend")
 		return
 	}
 	item, err := s.UnsyncAgent(c.Request.Context(), backend)
@@ -104,7 +109,8 @@ func (s *Service) handleUnsyncAgent(c *gin.Context) {
 func (s *Service) handleListServers(c *gin.Context) {
 	servers, err := s.ListServers(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error", "message": err.Error()})
+		log.Printf("mcp: list servers failed: %v", err)
+		httpx.RespondError(c, http.StatusInternalServerError, "internal_error")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"servers": servers})
@@ -113,7 +119,7 @@ func (s *Service) handleListServers(c *gin.Context) {
 func (s *Service) handleCreateServer(c *gin.Context) {
 	var req ServerInput
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	item, err := s.CreateServer(c.Request.Context(), req)
@@ -131,7 +137,7 @@ func (s *Service) handleUpdateServer(c *gin.Context) {
 	}
 	var req ServerInput
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	item, err := s.UpdateServer(c.Request.Context(), id, req)
@@ -157,12 +163,13 @@ func (s *Service) handleDeleteServer(c *gin.Context) {
 func (s *Service) handleTestServer(c *gin.Context) {
 	var req ServerInput
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	tools, err := s.TestServer(c.Request.Context(), req)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "mcp_connect_failed", "message": err.Error()})
+		log.Printf("mcp: test server failed: %v", err)
+		httpx.RespondErrorWithMessage(c, http.StatusBadGateway, "mcp_connect_failed", err.Error())
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true, "tools": tools})
@@ -188,12 +195,12 @@ func (s *Service) handleReconnectServer(c *gin.Context) {
 func (s *Service) handleUpdateToolConfig(c *gin.Context) {
 	slug := strings.TrimSpace(c.Param("slug"))
 	if slug == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_slug"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_slug")
 		return
 	}
 	var req ToolConfigInput
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request"})
+		httpx.RespondError(c, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	item, err := s.UpdateToolConfig(c.Request.Context(), slug, req)
@@ -207,20 +214,21 @@ func (s *Service) handleUpdateToolConfig(c *gin.Context) {
 func respondMCPError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrServerNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": "mcp_server_not_found", "message": err.Error()})
+		httpx.RespondErrorWithMessage(c, http.StatusNotFound, "mcp_server_not_found", err.Error())
 	case errors.Is(err, ErrServerConflict):
-		c.JSON(http.StatusConflict, gin.H{"error": "mcp_server_conflict", "message": err.Error()})
+		httpx.RespondErrorWithMessage(c, http.StatusConflict, "mcp_server_conflict", err.Error())
 	case errors.Is(err, ErrToolConflict):
-		c.JSON(http.StatusConflict, gin.H{"error": "mcp_tool_conflict", "message": err.Error()})
+		httpx.RespondErrorWithMessage(c, http.StatusConflict, "mcp_tool_conflict", err.Error())
 	case errors.Is(err, ErrInvalidServer):
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request", "message": err.Error()})
+		httpx.RespondErrorWithMessage(c, http.StatusBadRequest, "invalid_request", err.Error())
 	case errors.Is(err, ErrInvalidTool):
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_tool_config", "message": err.Error()})
+		httpx.RespondErrorWithMessage(c, http.StatusBadRequest, "invalid_tool_config", err.Error())
 	case errors.Is(err, ErrToolNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": "mcp_tool_not_found", "message": err.Error()})
+		httpx.RespondErrorWithMessage(c, http.StatusNotFound, "mcp_tool_not_found", err.Error())
 	case errors.Is(err, ErrUnsupported):
-		c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported_capability", "message": err.Error()})
+		httpx.RespondErrorWithMessage(c, http.StatusBadRequest, "unsupported_capability", err.Error())
 	default:
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error", "message": err.Error()})
+		log.Printf("mcp: internal error: %v", err)
+		httpx.RespondError(c, http.StatusInternalServerError, "internal_error")
 	}
 }

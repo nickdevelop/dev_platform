@@ -175,9 +175,24 @@ export class ConnectionProxy {
       return
     }
 
-    // Check if path exists and is a file
+    // Check if path exists, is a file, and does not escape rootDir via symlinks
     if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-      this.sendFile(res, filePath)
+      let realRoot = rootDir
+      let realFile = filePath
+      try {
+        realRoot = fs.realpathSync(rootDir)
+        realFile = fs.realpathSync(filePath)
+      } catch {
+        res.writeHead(403, { 'Content-Type': 'text/plain' })
+        res.end('Forbidden')
+        return
+      }
+      if (realFile !== realRoot && !realFile.startsWith(realRoot + path.sep)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain' })
+        res.end('Forbidden')
+        return
+      }
+      this.sendFile(res, realFile)
       return
     }
 
@@ -298,14 +313,16 @@ export class ConnectionProxy {
     // Crucial for terminal's checkSameOrigin: ensure Origin exactly matches target Host
     headers.origin = `${target.isHttps ? 'https' : 'http'}://${target.host}:${target.port}`
 
-    let requestHeaderLines = `${req.method} ${targetPath} HTTP/1.1\r\n`
+    const sanitizeHeader = (s: string) => s.replace(/[\r\n]+/g, '')
+    let requestHeaderLines = `${sanitizeHeader(req.method || 'GET')} ${sanitizeHeader(targetPath)} HTTP/1.1\r\n`
     for (const [key, value] of Object.entries(headers)) {
+      const safeKey = sanitizeHeader(key)
       if (Array.isArray(value)) {
         for (const v of value) {
-          requestHeaderLines += `${key}: ${v}\r\n`
+          requestHeaderLines += `${safeKey}: ${sanitizeHeader(v)}\r\n`
         }
       } else if (value !== undefined) {
-        requestHeaderLines += `${key}: ${value}\r\n`
+        requestHeaderLines += `${safeKey}: ${sanitizeHeader(String(value))}\r\n`
       }
     }
     requestHeaderLines += '\r\n'
@@ -321,6 +338,8 @@ export class ConnectionProxy {
         this.activeConnections.delete(wsEntry)
         socket.off('close', wsCleanup)
         targetSocket.off('close', wsCleanup)
+        if (!socket.destroyed) socket.destroy()
+        if (!targetSocket.destroyed) targetSocket.destroy()
       }
       socket.on('close', wsCleanup)
       targetSocket.on('close', wsCleanup)

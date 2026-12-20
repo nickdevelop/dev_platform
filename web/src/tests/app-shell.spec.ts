@@ -17,6 +17,7 @@ import UnifiedLeftNav from '../features/workspace/UnifiedLeftNav.vue'
 import WorkspaceDockPanel from '../features/workspace/WorkspaceDockPanel.vue'
 import SettingsModal from '../features/settings/SettingsModal.vue'
 import { createAppRouter } from '../router'
+import { installCSRF } from '../api/client'
 import { useAgentsStore } from '../stores/agents'
 import { useAuthStore } from '../stores/auth'
 import { useProjectsStore } from '../stores/projects'
@@ -47,10 +48,12 @@ async function setup(
   prepare: () => void = () => {},
 ) {
   localStorage.clear()
+  window.history.replaceState({}, '', '/')
   const pinia = createPinia()
   setActivePinia(pinia)
+  installCSRF({ get: () => 'test-csrf', refresh: async () => 'test-csrf' })
   const auth = useAuthStore()
-  auth.$patch({ authenticated: true, sessionChecked: true })
+  auth.$patch({ authenticated: true, sessionChecked: true, csrfToken: 'test-csrf' })
   const projects = useProjectsStore()
   projects.projects = [{ id: 1, name: 'alpha', path: '/workspace/alpha' } as never]
   vi.spyOn(projects, 'load').mockResolvedValue(undefined)
@@ -75,8 +78,15 @@ describe('v4 three-column app shell', () => {
     vi.unstubAllGlobals()
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/api/auth/session')) {
+          return new Response(
+            JSON.stringify({ authenticated: true, csrfToken: 'test-csrf' }),
+            { status: 200 },
+          )
+        }
+        return new Response(
           JSON.stringify({
             assistants: [],
             groups: [],
@@ -87,10 +97,17 @@ describe('v4 three-column app shell', () => {
             agents: [],
             bases: [],
             nodes: [],
+            prompts: [],
+            roles: [],
+            memories: [],
+            channels: [],
+            descriptors: [],
+            providers: [],
+            total: 0,
           }),
           { status: 200 },
-        ),
-      ),
+        )
+      }),
     )
   })
 

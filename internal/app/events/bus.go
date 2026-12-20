@@ -108,6 +108,7 @@ func (b *ClientBus) onConnect(cancel context.CancelFunc) (uint64, chan EventEnve
 		bufSize = defaultBusBufSize
 	}
 	newOut = make(chan EventEnvelope, bufSize)
+	var migratedDropped uint64
 	if oldOut != nil {
 	drainLoop:
 		for {
@@ -116,7 +117,17 @@ func (b *ClientBus) onConnect(cancel context.CancelFunc) (uint64, chan EventEnve
 				select {
 				case newOut <- env:
 				default:
-					break drainLoop
+					// Count this envelope plus any remaining buffered envelopes
+					// that cannot fit into newOut.
+					migratedDropped++
+					for {
+						select {
+						case <-oldOut:
+							migratedDropped++
+						default:
+							break drainLoop
+						}
+					}
 				}
 			default:
 				break drainLoop
@@ -125,6 +136,12 @@ func (b *ClientBus) onConnect(cancel context.CancelFunc) (uint64, chan EventEnve
 	}
 	b.out = newOut
 	b.mu.Unlock()
+
+	if migratedDropped > 0 {
+		total := b.droppedCount.Add(migratedDropped)
+		log.Printf("[EventBus] bus %s reconnect migration dropped %d buffered event(s) (total dropped: %d)",
+			b.id, migratedDropped, total)
+	}
 
 	if oldCancel != nil {
 		oldCancel()
@@ -491,18 +508,24 @@ func (m *Manager) PushToBus(uuid string, env EventEnvelope) {
 }
 
 // Broadcast sends an event to all client buses that subscribed to (channel, targetID).
+// Target buses are snapshotted under m.mu.RLock and enqueued outside the lock so a
+// slow client's backpressure wait never stalls manager-level operations.
 func (m *Manager) Broadcast(env EventEnvelope) {
 	if env.Timestamp == 0 {
 		env.Timestamp = NowMillis()
 	}
 
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-
+	var targets []*ClientBus
 	for _, bus := range m.buses {
 		if bus.hasSubscription(env.Channel, env.TargetID) {
-			bus.enqueue(env)
+			targets = append(targets, bus)
 		}
+	}
+	m.mu.RUnlock()
+
+	for _, bus := range targets {
+		bus.enqueue(env)
 	}
 }
 

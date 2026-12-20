@@ -425,7 +425,9 @@ func runServer(args []string) error {
 	}
 	builtinAdapter := builtin.New(builtin.Options{
 		// TranscriptStore persists the builtin agent's sessions in the
-		// platform database; the session data settings manage them.
+		// platform database. Built separately from the HTTP agentData service
+		// because the session index purger and activity gate depend on
+		// sessionService and builtinAdapter constructed below.
 		TranscriptStore: newBuiltinTranscriptStore(agentdata.NewService(db)),
 		// ModelResolver shares the platform's OpenAI-compatible services.
 		ModelResolver: newBuiltinModelResolver(modelConfig),
@@ -560,7 +562,7 @@ func runServer(args []string) error {
 		}),
 	)
 	if err := chatService.EnsureBuiltinGroups(); err != nil {
-		log.Fatalf("ensure builtin chat groups: %v", err)
+		return fmt.Errorf("ensure builtin chat groups: %w", err)
 	}
 	settingsService.SetPromptPolishModelAccessor(chatService)
 	// Cancel in-flight generations before the database closes. Defers unwind

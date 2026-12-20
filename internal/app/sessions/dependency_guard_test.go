@@ -14,15 +14,7 @@ import (
 // layers backend-neutral: they may depend on the agents contract, never on a concrete
 // backend package in internal/providers.
 func TestGenericLayersDoNotImportBackendPackages(t *testing.T) {
-	forbidden := []string{
-		"devplatform/internal/providers/opencode",
-		"devplatform/internal/providers/pi",
-		"devplatform/internal/providers/deepseek",
-		"devplatform/internal/providers/builtin",
-		"devplatform/internal/providers/agy",
-		"devplatform/internal/providers/channels/wechat",
-	}
-
+	const providerPrefix = "devplatform/internal/providers/"
 	roots := []string{"..", "../../transport"}
 	fset := token.NewFileSet()
 
@@ -44,10 +36,8 @@ func TestGenericLayersDoNotImportBackendPackages(t *testing.T) {
 			}
 			for _, imp := range file.Imports {
 				impPath := strings.Trim(imp.Path.Value, `"`)
-				for _, bad := range forbidden {
-					if impPath == bad {
-						t.Errorf("%s imports backend package %s; generic layers must depend on internal/core/agents only", path, impPath)
-					}
+				if strings.HasPrefix(impPath, providerPrefix) {
+					t.Errorf("%s imports backend package %s; generic layers must depend on internal/core/agents only", path, impPath)
 				}
 			}
 			return nil

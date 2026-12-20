@@ -189,7 +189,7 @@ func (m *EventBusManager) SubscribeSessionWithDetail(ctx context.Context, uuid s
 		bus.instances[row.InstanceID] = instSub
 
 		// Forward instance events to the bus channel.
-		go bus.forwardInstanceEvents(subCtx, row.InstanceID, events)
+		go bus.forwardInstanceEvents(subCtx, row.InstanceID, instSub, events)
 	}
 
 	sub := &busSessionSub{
@@ -360,7 +360,7 @@ type bufferedDelta struct {
 
 // forwardInstanceEvents continuously forwards events for an instance to the bus out channel,
 // filtering per-session detail levels and coalescing rapid non-final message deltas.
-func (b *ClientBus) forwardInstanceEvents(ctx context.Context, instanceID string, normEvents <-chan agents.NormalizedEvent) {
+func (b *ClientBus) forwardInstanceEvents(ctx context.Context, instanceID string, myInstSub *busInstanceSub, normEvents <-chan agents.NormalizedEvent) {
 	pending := make(map[deltaBufferKey]*bufferedDelta)
 	orderSeq := 0
 	var flushTimer *time.Timer
@@ -433,7 +433,14 @@ func (b *ClientBus) forwardInstanceEvents(ctx context.Context, instanceID string
 		}
 	}
 
-	defer stopTimer()
+	defer func() {
+		stopTimer()
+		b.mu.Lock()
+		if !b.retired && b.instances[instanceID] == myInstSub {
+			delete(b.instances, instanceID)
+		}
+		b.mu.Unlock()
+	}()
 
 	for {
 		select {
@@ -457,7 +464,7 @@ func (b *ClientBus) forwardInstanceEvents(ctx context.Context, instanceID string
 
 			b.mu.Lock()
 			instSub, ok := b.instances[instanceID]
-			if !ok {
+			if !ok || instSub != myInstSub {
 				b.mu.Unlock()
 				return
 			}
@@ -470,17 +477,16 @@ func (b *ClientBus) forwardInstanceEvents(ctx context.Context, instanceID string
 				if !matchesSessionRow(sub, ev) {
 					continue
 				}
-				var ok bool
-				ev, ok = sub.filterForDelivery(ev)
+				filteredEv, ok := sub.filterForDelivery(ev)
 				if !ok {
 					continue
 				}
-				cloned := ev
+				cloned := filteredEv
 				if cloned.SessionID != "" {
 					cloned.SessionID = sub.sessionID
 				}
 				if isCoalesceableDelta {
-					key := deltaBufferKey{sessionID: sub.sessionID, role: ev.Message.Role}
+					key := deltaBufferKey{sessionID: sub.sessionID, role: filteredEv.Message.Role}
 					if existing, exists := pending[key]; exists {
 						msgCopy := *existing.ev.Message
 						msgCopy.Text += cloned.Message.Text
@@ -620,9 +626,6 @@ func (m *EventBusManager) RebindNativeSession(sessionID, nativeSessionID string)
 
 // BroadcastTurnEnded notifies connected client buses that a session's turn has ended.
 func (m *EventBusManager) BroadcastTurnEnded(nativeSessionID string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	ev := agents.NormalizedEvent{
 		Type:      agents.EventTurn,
 		Timestamp: time.Now().UTC(),
@@ -633,6 +636,10 @@ func (m *EventBusManager) BroadcastTurnEnded(nativeSessionID string) {
 		},
 	}
 
+	var envelopes []events.EventEnvelope
+
+	m.mu.RLock()
+	eventsMgr := m.eventsMgr
 	for _, bus := range m.buses {
 		bus.mu.Lock()
 		for _, sub := range bus.sessions {
@@ -642,8 +649,8 @@ func (m *EventBusManager) BroadcastTurnEnded(nativeSessionID string) {
 				cloned.InstanceID = sub.instanceID
 				cloned.Backend = sub.backend
 				payload, err := json.Marshal(cloned)
-				if err == nil && m.eventsMgr != nil {
-					m.eventsMgr.Broadcast(events.EventEnvelope{
+				if err == nil && eventsMgr != nil {
+					envelopes = append(envelopes, events.EventEnvelope{
 						Channel:   events.ChannelSessions,
 						TargetID:  sub.sessionID,
 						EventType: string(cloned.Type),
@@ -654,5 +661,13 @@ func (m *EventBusManager) BroadcastTurnEnded(nativeSessionID string) {
 			}
 		}
 		bus.mu.Unlock()
+	}
+	m.mu.RUnlock()
+
+	if eventsMgr == nil {
+		return
+	}
+	for _, env := range envelopes {
+		eventsMgr.Broadcast(env)
 	}
 }

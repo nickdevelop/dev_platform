@@ -174,7 +174,6 @@ class FakeWebContentsView {
 describe('WindowManager multi-connection pool', () => {
   const originalLoad = (Module as any)._load
   let WindowManager: typeof import('../src/main/window-manager').WindowManager
-  let TOP_BAR_HEIGHT: number
   let getPartitionForConnection: typeof import('../src/main/window-manager').getPartitionForConnection
 
   before(async () => {
@@ -209,7 +208,6 @@ describe('WindowManager multi-connection pool', () => {
 
     const mod = await import('../src/main/window-manager')
     WindowManager = mod.WindowManager
-    TOP_BAR_HEIGHT = mod.TOP_BAR_HEIGHT
     getPartitionForConnection = mod.getPartitionForConnection
   })
 
@@ -217,14 +215,7 @@ describe('WindowManager multi-connection pool', () => {
     ;(Module as any)._load = originalLoad
   })
 
-  it('ships shell.html asset and compiles shell preload', () => {
-    const shellHtmlPath = path.resolve(__dirname, '../../assets/shell.html')
-    assert.ok(fs.existsSync(shellHtmlPath), 'desktop/assets/shell.html should exist')
-    const html = fs.readFileSync(shellHtmlPath, 'utf-8')
-    assert.ok(html.includes('shellAPI'))
-  })
-
-  it('creates isolated WebContentsViews per connection, layouts below 36px bar, and toggles visibility without reload', async () => {
+  it('creates isolated WebContentsViews per connection, layouts full window bounds, and toggles visibility without reload', async () => {
     const wm = new WindowManager({
       onQuitRequested: () => {},
       onOpenShortcutQuickAssistant: () => {},
@@ -233,7 +224,7 @@ describe('WindowManager multi-connection pool', () => {
 
     const viewLocal = (await wm.activateConnectionView('local', 30001)) as unknown as FakeWebContentsView
     assert.strictEqual(viewLocal.options.webPreferences.partition, getPartitionForConnection('local'))
-    assert.deepStrictEqual(viewLocal.bounds, { x: 0, y: TOP_BAR_HEIGHT, width: 1280, height: 800 - TOP_BAR_HEIGHT })
+    assert.deepStrictEqual(viewLocal.bounds, { x: 0, y: 0, width: 1280, height: 800 })
     assert.strictEqual(viewLocal.visible, true)
     assert.deepStrictEqual(viewLocal.webContents.loadedUrls, ['http://127.0.0.1:30001'])
     assert.strictEqual(wm.getConnectionIdBySender(viewLocal.webContents.id), 'local')
@@ -297,35 +288,6 @@ describe('WindowManager multi-connection pool', () => {
     assert.strictEqual(wm.getQuickAssistantConnId(), 'rem-1')
     wm.resetQuickAssistantWindow()
     assert.strictEqual(wm.hasQuickAssistantWindow(), false)
-
-    wm.cleanup()
-  })
-
-  it('dynamically toggles top bar height between 0 and 36px and relayouts active view', async () => {
-    const wm = new WindowManager({
-      onQuitRequested: () => {},
-      onOpenShortcutQuickAssistant: () => {},
-      onOpenShortcutTerminal: () => {},
-    })
-
-    wm.setTopBarVisible(false)
-    assert.strictEqual(wm.getTopBarHeight(), 0)
-
-    const viewLocal = (await wm.activateConnectionView('local', 30001)) as unknown as FakeWebContentsView
-    assert.deepStrictEqual(viewLocal.bounds, { x: 0, y: 0, width: 1280, height: 800 })
-
-    wm.setTopBarVisible(true)
-    assert.strictEqual(wm.getTopBarHeight(), TOP_BAR_HEIGHT)
-    assert.deepStrictEqual(viewLocal.bounds, { x: 0, y: TOP_BAR_HEIGHT, width: 1280, height: 800 - TOP_BAR_HEIGHT })
-
-    wm.setTopBarVisible(false)
-    assert.strictEqual(wm.getTopBarHeight(), 0)
-    assert.deepStrictEqual(viewLocal.bounds, { x: 0, y: 0, width: 1280, height: 800 })
-
-    const shellHtmlPath = path.resolve(__dirname, '../../assets/shell.html')
-    const html = fs.readFileSync(shellHtmlPath, 'utf-8')
-    assert.ok(html.includes('is-hidden'))
-    assert.ok(html.includes('openIds.length <= 1'))
 
     wm.cleanup()
   })

@@ -47,14 +47,6 @@ export interface DesktopStatus {
   runtimes: Record<string, ConnectionRuntimeInfo>
 }
 
-export interface ShellState {
-  connections: ServerConnection[]
-  activeConnectionId: string
-  openConnectionIds: string[]
-  shortcutConnectionId: string
-  runtimes: Record<string, ConnectionRuntimeInfo>
-}
-
 export interface TestConnectionResult {
   ok: boolean
   status?: number
@@ -104,13 +96,4 @@ export interface DesktopIpcApi {
   onTerminalTabAppend: (callback: (payload: OpenTerminalTabPayload) => void) => () => void
   onTerminalCheckClose: (callback: () => void) => () => void
   respondTerminalClose: (allowClose: boolean) => void
-}
-
-export interface ShellIpcApi {
-  getState: () => Promise<ShellState>
-  onStateChanged: (callback: (state: ShellState) => void) => () => void
-  activateConnection: (id: string) => Promise<void>
-  closeConnection: (id: string) => Promise<void>
-  showTabContextMenu: (id: string) => Promise<void>
-  showAddConnectionMenu: () => Promise<void>
 }

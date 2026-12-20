@@ -373,3 +373,106 @@ func TestEventBusConnectionDisplacement(t *testing.T) {
 		}
 	}
 }
+
+// TestEventBusFilterDoesNotLeakAcrossSubscribers verifies that a summary-mode
+// subscriber filtering a shared (non-session-strict) event does not mutate the
+// event seen by a full-mode subscriber attached to the same instance.
+func TestEventBusFilterDoesNotLeakAcrossSubscribers(t *testing.T) {
+	env := newTestEnv(t)
+	eventsMgr := events.NewManager()
+	env.svc.SetEventsManager(eventsMgr)
+
+	sSummary := createNativeSession(t, env, "native-summary")
+	sFull := createNativeSession(t, env, "native-full")
+
+	busID := "uuid-multi-detail-bus"
+	bus := env.svc.eventBus.GetOrCreate(busID)
+
+	longOut := string(bytes.Repeat([]byte("a"), summaryToolOutputMaxBytes+200))
+	instSub := &busInstanceSub{
+		instanceID: env.instanceID,
+		sessions: map[string]*busSessionSub{
+			sSummary.ID: {
+				projectID:       env.projectID,
+				sessionID:       sSummary.ID,
+				nativeSessionID: "native-summary",
+				instanceID:      env.instanceID,
+				detailMode:      detailSummary,
+				questionCalls:   map[string]struct{}{},
+			},
+			sFull.ID: {
+				projectID:       env.projectID,
+				sessionID:       sFull.ID,
+				nativeSessionID: "native-full",
+				instanceID:      env.instanceID,
+				detailMode:      detailFull,
+				questionCalls:   map[string]struct{}{},
+			},
+		},
+	}
+
+	// Simulate the forwarding loop across both subscribers using a shared
+	// non-session-strict event (empty SessionID). Run multiple iterations to
+	// defeat randomized map order.
+	for i := 0; i < 20; i++ {
+		sharedEv := agents.NormalizedEvent{
+			Type:       agents.EventToolResult,
+			InstanceID: env.instanceID,
+			Sequence:   uint64(i + 1),
+			Timestamp:  time.Now().UTC(),
+			ToolResult: &agents.ToolResultPayload{
+				CallID: "call-1",
+				Output: longOut,
+			},
+		}
+		for _, sub := range instSub.sessions {
+			filteredEv, ok := sub.filterForDelivery(sharedEv)
+			if !ok {
+				t.Fatalf("unexpected drop for %s", sub.sessionID)
+			}
+			if sub.detailMode == detailFull && len(filteredEv.ToolResult.Output) != len(longOut) {
+				t.Fatalf("full subscriber received truncated output: len=%d, want=%d", len(filteredEv.ToolResult.Output), len(longOut))
+			}
+			if sub.detailMode == detailSummary && len(filteredEv.ToolResult.Output) >= len(longOut) {
+				t.Fatalf("summary subscriber did not truncate output: len=%d", len(filteredEv.ToolResult.Output))
+			}
+		}
+	}
+	_ = bus
+}
+
+// TestEventBusForwarderRemovesInstanceOnChannelClose verifies that when the
+// upstream normalized event channel closes, forwardInstanceEvents removes the
+// dead busInstanceSub entry so subsequent subscriptions start a fresh forwarder.
+func TestEventBusForwarderRemovesInstanceOnChannelClose(t *testing.T) {
+	env := newTestEnv(t)
+	bus := env.svc.eventBus.GetOrCreate("uuid-close-cleanup")
+	ch := make(chan agents.NormalizedEvent)
+	instSub := &busInstanceSub{
+		instanceID: "inst-close",
+		sessions:   map[string]*busSessionSub{},
+	}
+	bus.mu.Lock()
+	bus.instances["inst-close"] = instSub
+	bus.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		bus.forwardInstanceEvents(context.Background(), "inst-close", instSub, ch)
+	}()
+
+	close(ch)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("forwardInstanceEvents did not exit after channel close")
+	}
+
+	bus.mu.Lock()
+	_, exists := bus.instances["inst-close"]
+	bus.mu.Unlock()
+	if exists {
+		t.Fatal("expected dead busInstanceSub entry to be removed after channel close")
+	}
+}

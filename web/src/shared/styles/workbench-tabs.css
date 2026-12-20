@@ -1,4 +1,4 @@
-/* Unified VS Code-like workbench tab strip shared by SessionTabs and WorkspaceDockPanel.
+/* Unified VS Code-like workbench tab strip used by WorkspaceDockPanel.
    All visual tokens strictly trace back to platform CSS variables in style.css / apply.ts. */
 
 .wb-tab-strip {

@@ -2,8 +2,10 @@
 package http
 
 import (
+	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -251,15 +253,56 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	return router
 }
 
+// mcpStatusWriter records the HTTP status code written by the MCP gateway handler
+// while preserving Flusher and ResponseController Unwrap compatibility for SSE.
+type mcpStatusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *mcpStatusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *mcpStatusWriter) Flush() {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func (w *mcpStatusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func wrapMCPGateway(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &mcpStatusWriter{ResponseWriter: w, status: http.StatusOK}
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("mcp gateway panic: %v", rec)
+				if sw.status == http.StatusOK {
+					sw.Header().Set("Content-Type", "application/json")
+					sw.WriteHeader(http.StatusInternalServerError)
+					_, _ = sw.Write([]byte(`{"error":"internal_error"}`))
+				}
+			}
+			log.Printf("http %s %s -> %d (%s)", r.Method, r.URL.Path, sw.status, time.Since(start).Round(time.Millisecond))
+		}()
+		next.ServeHTTP(sw, r)
+	})
+}
+
 // NewHTTPHandler builds the top-level HTTP handler combining the CSRF-protected
 // Gin management router with the Bearer-Token-authenticated unified MCP gateway
-// mounted at /mcp.
+// mounted at /mcp (wrapped with access logging and panic recovery).
 func NewHTTPHandler(deps Dependencies) http.Handler {
 	router := NewRouter(deps)
 	if deps.MCP == nil {
 		return router
 	}
-	mcpHandler := deps.MCP.GatewayHandler()
+	mcpHandler := wrapMCPGateway(deps.MCP.GatewayHandler())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/") {
 			mcpHandler.ServeHTTP(w, r)
