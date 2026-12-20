@@ -24,7 +24,7 @@ import { useProjectsStore } from '../stores/projects'
 import { useSessionsStore } from '../stores/sessions'
 import { useOpenTabsStore } from '../stores/openTabs'
 import { useWorkspaceDockStore } from '../stores/workspaceDock'
-import { pickOption, selectedValue } from './helpers/elSelect'
+import ContextLabelPicker from '../features/chat/composer/ContextLabelPicker.vue'
 import type { Capabilities } from '../api/sessions'
 
 function capabilities(): Capabilities {
@@ -389,9 +389,14 @@ describe('v4 three-column app shell', () => {
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/projects/1/sessions/new')
 
+    const projectPicker = () =>
+      wrapper
+        .findAllComponents(ContextLabelPicker)
+        .find((entry) => entry.attributes('data-test') === 'project-select')
+
     await router.push('/sessions/new')
     await flushPromises()
-    expect(selectedValue(wrapper, 'project-select')).toBeNull()
+    expect((projectPicker() as any)?.props('modelValue')).toBeNull()
     expect(wrapper.find('[data-test="composer-send-btn"]').attributes('disabled')).toBeDefined()
   }, 15000)
 
@@ -400,7 +405,10 @@ describe('v4 three-column app shell', () => {
 
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/projects/1/sessions/new')
-    expect(selectedValue(wrapper, 'project-select')).toBe(1)
+    const projectPicker = wrapper
+      .findAllComponents(ContextLabelPicker)
+      .find((entry) => entry.attributes('data-test') === 'project-select')
+    expect((projectPicker as any)?.props('modelValue')).toBe(1)
     expect(wrapper.find('[data-test="composer-send-btn"]').attributes('title')).not.toBe('请先选择关联的项目')
   }, 15000)
 })

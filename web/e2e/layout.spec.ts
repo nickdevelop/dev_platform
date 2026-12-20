@@ -71,7 +71,8 @@ async function createSession(
   // register their own projects in the same isolated workspace.
   await projectRow(page, projectName).locator('.project-new-session').click()
   await expect(page.getByRole('heading', { name: '新建会话' })).toBeVisible()
-  await page.locator(`[data-test="agent-switch"] [data-backend="${backendName}"]`).click()
+  await page.locator('[data-test="agent-picker-trigger"]').click()
+  await page.locator(`[data-test="agent-picker-menu"] [data-backend="${backendName}"]`).click()
   await page.locator('#first-message').fill(title)
   await page.locator('form.create-session [data-test="composer-send-btn"]').click()
   await expect(sessionRow(page, title)).toBeVisible()

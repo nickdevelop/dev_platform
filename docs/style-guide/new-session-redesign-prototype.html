@@ -1,0 +1,1704 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>新建会话界面重构原型 · dev_platform</title>
+  <style>
+    /* =========================================================================
+       Theme Tokens — 严格对应 web/src/theme/presets.ts
+       ========================================================================= */
+    :root,
+    html[data-theme="light"] {
+      color-scheme: light;
+      --color-bg: #f4f5f7;
+      --color-surface: #ffffff;
+      --color-surface-muted: #f8fafc;
+      --color-text: #1f2328;
+      --color-text-muted: #64748b;
+      --color-border: #e3e6eb;
+      --color-border-strong: #cbd5e1;
+      --color-primary: #2563eb;
+      --color-primary-hover: #1d4ed8;
+      --color-primary-soft: #e8effd;
+      --color-on-primary: #ffffff;
+      --color-accent: #4a8ad6;
+      --color-accent-soft: #edf3fb;
+      --color-success: #15803d;
+      --color-success-soft: #ecfdf5;
+      --color-success-border: #86efac;
+      --color-warning: #92400e;
+      --color-warning-soft: #fffbeb;
+      --color-warning-border: #fcd34d;
+      --color-danger: #b91c1c;
+      --color-danger-soft: #fee2e2;
+      --color-danger-border: #fca5a5;
+      --color-info: #0369a1;
+      --color-info-soft: #eff6ff;
+      --color-info-border: #93c5fd;
+      --rail-bg: #1e2330;
+      --shadow-popover: 0 8px 24px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06);
+    }
+
+    html[data-theme="warm"] {
+      color-scheme: light;
+      --color-bg: #f6f1e7;
+      --color-surface: #fffaf0;
+      --color-surface-muted: #f1e8d8;
+      --color-text: #3a3226;
+      --color-text-muted: #7a6f5c;
+      --color-border: #e4d9c5;
+      --color-border-strong: #d3c4a8;
+      --color-primary: #b45309;
+      --color-primary-hover: #92400e;
+      --color-primary-soft: #f9ead7;
+      --color-on-primary: #ffffff;
+      --color-accent: #b45309;
+      --color-accent-soft: #fdf6eb;
+      --color-success: #15803d;
+      --color-success-soft: #ecf8ee;
+      --color-success-border: #86c997;
+      --color-warning: #92400e;
+      --color-warning-soft: #fdf3dc;
+      --color-warning-border: #e2b969;
+      --color-danger: #b91c1c;
+      --color-danger-soft: #fbe3e3;
+      --color-danger-border: #e0a3a3;
+      --color-info: #0369a1;
+      --color-info-soft: #ebf3fa;
+      --color-info-border: #95bfe0;
+      --rail-bg: #2b241c;
+      --shadow-popover: 0 8px 24px rgba(58, 50, 38, 0.14), 0 1px 2px rgba(58, 50, 38, 0.08);
+    }
+
+    html[data-theme="midnight"] {
+      color-scheme: dark;
+      --color-bg: #0b1120;
+      --color-surface: #111827;
+      --color-surface-muted: #1e293b;
+      --color-text: #f1f5f9;
+      --color-text-muted: #94a3b8;
+      --color-border: #1f293d;
+      --color-border-strong: #334155;
+      --color-primary: #38bdf8;
+      --color-primary-hover: #0ea5e9;
+      --color-primary-soft: #082f49;
+      --color-on-primary: #0f172a;
+      --color-accent: #38bdf8;
+      --color-accent-soft: #0c4a6e;
+      --color-success: #22c55e;
+      --color-success-soft: #052e16;
+      --color-success-border: #14532d;
+      --color-warning: #f59e0b;
+      --color-warning-soft: #451a03;
+      --color-warning-border: #78350f;
+      --color-danger: #ef4444;
+      --color-danger-soft: #450a0a;
+      --color-danger-border: #7f1d1d;
+      --color-info: #38bdf8;
+      --color-info-soft: #082f49;
+      --color-info-border: #0284c7;
+      --rail-bg: #060a12;
+      --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
+    }
+
+    :root {
+      --radius: 3px;
+      --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Google Sans Code", monospace;
+      --control-height: 28px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: var(--font-family);
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--color-text);
+      background: var(--color-bg);
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, textarea {
+      font-family: inherit;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =========================================================================
+       原型评审顶栏（仅用于原型演示，不属于产品界面）
+       ========================================================================= */
+    .proto-bar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 16px;
+      background: var(--color-surface);
+      border-bottom: 1px solid var(--color-border-strong);
+      font-size: 12px;
+    }
+
+    .proto-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .proto-badge {
+      display: inline-flex;
+      align-items: center;
+      height: 18px;
+      padding: 0 6px;
+      border: 1px solid var(--color-accent);
+      border-radius: var(--radius);
+      background: var(--color-accent-soft);
+      color: var(--color-accent);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .proto-title {
+      font-weight: 600;
+      color: var(--color-text);
+      white-space: nowrap;
+    }
+
+    .proto-desc {
+      color: var(--color-text-muted);
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .proto-controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .proto-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border: 1px solid var(--color-border);
+      border-radius: calc(var(--radius) + 1px);
+      background: var(--color-surface-muted);
+    }
+
+    .proto-group-label {
+      padding: 0 6px;
+      font-size: 11px;
+      color: var(--color-text-muted);
+      user-select: none;
+    }
+
+    .proto-btn {
+      height: 22px;
+      padding: 0 8px;
+      border: 1px solid transparent;
+      border-radius: 2px;
+      background: transparent;
+      color: var(--color-text-muted);
+      font-size: 11px;
+      cursor: pointer;
+      transition: color 0.12s ease-out, background-color 0.12s ease-out, border-color 0.12s ease-out;
+    }
+
+    .proto-btn:hover {
+      color: var(--color-text);
+    }
+
+    .proto-btn.is-active {
+      background: var(--color-surface);
+      border-color: var(--color-border-strong);
+      color: var(--color-text);
+      font-weight: 500;
+    }
+
+    /* =========================================================================
+       工作台三栏外壳预览（左侧简化导航 + 主内容区）
+       ========================================================================= */
+    .app-shell {
+      display: flex;
+      height: calc(100vh - 41px);
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .left-nav {
+      width: 248px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--color-surface-muted);
+      border-right: 1px solid var(--color-border);
+      padding: 12px 0;
+      user-select: none;
+    }
+
+    .nav-section {
+      padding: 0 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: var(--radius);
+      color: var(--color-text-muted);
+      font-size: 12px;
+    }
+
+    .nav-item.is-active {
+      color: var(--color-text);
+      font-weight: 500;
+      background: var(--color-surface);
+    }
+
+    .nav-item.is-active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 4px;
+      bottom: 4px;
+      width: 2px;
+      background: var(--color-accent);
+    }
+
+    .nav-divider {
+      height: 1px;
+      background: var(--color-border);
+      margin: 10px 10px;
+    }
+
+    .nav-caption {
+      padding: 0 20px 6px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--color-text-muted);
+    }
+
+    .nav-project {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--radius);
+      font-size: 12px;
+      color: var(--color-text);
+    }
+
+    .nav-project-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .nav-project-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .nav-project-git {
+      font-size: 10px;
+      padding: 0 4px;
+      height: 16px;
+      line-height: 14px;
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius);
+      color: var(--color-text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .nav-footer {
+      margin-top: auto;
+      padding: 10px 10px 0;
+      border-top: 1px solid var(--color-border);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+
+    .nav-footer-btn {
+      height: 26px;
+      border: 1px solid transparent;
+      border-radius: var(--radius);
+      background: transparent;
+      color: var(--color-text-muted);
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    /* =========================================================================
+       主内容区：新建会话
+       ========================================================================= */
+    .new-session-main {
+      flex: 1 1 0%;
+      min-width: 0;
+      height: 100%;
+      overflow-y: auto;
+      background: var(--color-bg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 10vh 24px 48px;
+    }
+
+    .new-session-inner {
+      width: min(48rem, 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* 页头 */
+    .new-session-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 4px;
+    }
+
+    .new-session-header h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1.3;
+      color: var(--color-text);
+    }
+
+    .new-session-subtitle {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: var(--color-text-muted);
+    }
+
+    /* 单 Agent / 团队协同 切换器 */
+    .mode-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border: 1px solid var(--color-border-strong);
+      border-radius: calc(var(--radius) + 1px);
+      background: var(--color-surface-muted);
+      flex-shrink: 0;
+    }
+
+    .mode-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 10px;
+      border: 1px solid transparent;
+      border-radius: 2px;
+      background: transparent;
+      color: var(--color-text-muted);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: color 0.12s ease-out, background-color 0.12s ease-out, border-color 0.12s ease-out;
+    }
+
+    .mode-btn:hover {
+      color: var(--color-text);
+    }
+
+    .mode-btn.is-active {
+      background: var(--color-surface);
+      border-color: var(--color-border-strong);
+      color: var(--color-text);
+    }
+
+    /* 协同团队信息条（仅在协同模式且已选团队时轻提示展示） */
+    .collab-summary {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 7px 12px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius);
+      background: var(--color-surface);
+      font-size: 12px;
+    }
+
+    .collab-summary.is-visible {
+      display: flex;
+    }
+
+    .collab-summary-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--color-accent);
+      flex-shrink: 0;
+    }
+
+    .collab-meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--color-text-muted);
+      white-space: nowrap;
+    }
+
+    /* =========================================================================
+       核心输入区（还原 ChatComposerFrame.vue）
+       ========================================================================= */
+    .composer-frame {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 10px;
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius);
+      background: var(--color-surface);
+      transition: border-color 0.12s ease-out;
+    }
+
+    .composer-frame:focus-within {
+      border-color: var(--color-accent);
+    }
+
+    .composer-resizer {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 8px;
+      margin-top: -4px;
+      cursor: ns-resize;
+    }
+
+    .resizer-handle {
+      width: 32px;
+      height: 3px;
+      border-radius: 9999px;
+      background: var(--color-border-strong);
+      opacity: 0.7;
+    }
+
+    .composer-textarea {
+      width: 100%;
+      min-height: 110px;
+      max-height: 220px;
+      padding: 2px 2px 6px;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: var(--color-text);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .composer-textarea::placeholder {
+      color: var(--color-text-muted);
+      opacity: 0.85;
+    }
+
+    .composer-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid var(--color-border);
+    }
+
+    .composer-tools,
+    .composer-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .composer-tool-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 28px;
+      padding: 0 8px;
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius);
+      background: var(--color-surface-muted);
+      color: var(--color-text);
+      font-size: 12px;
+      cursor: pointer;
+      gap: 5px;
+      transition: border-color 0.12s ease-out, background-color 0.12s ease-out, color 0.12s ease-out;
+    }
+
+    .composer-tool-btn:hover {
+      border-color: var(--color-accent);
+      background: var(--color-surface);
+    }
+
+    .composer-plus-btn {
+      width: 28px;
+      padding: 0;
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .composer-mode-pill {
+      display: inline-flex;
+      align-items: center;
+      height: 28px;
+      padding: 2px;
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius);
+      background: var(--color-surface-muted);
+      gap: 2px;
+    }
+
+    .composer-mode-opt {
+      height: 22px;
+      padding: 0 8px;
+      border: none;
+      border-radius: 2px;
+      background: transparent;
+      color: var(--color-text-muted);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .composer-mode-opt.is-active {
+      background: var(--color-surface);
+      color: var(--color-text);
+      border: 1px solid var(--color-border);
+    }
+
+    .send-split-group {
+      display: inline-flex;
+      align-items: stretch;
+      height: 28px;
+    }
+
+    .send-main-btn {
+      height: 28px;
+      padding: 0 12px;
+      border: 1px solid var(--color-primary);
+      border-right: none;
+      border-radius: var(--radius) 0 0 var(--radius);
+      background: var(--color-primary);
+      color: var(--color-on-primary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.12s ease-out, border-color 0.12s ease-out, opacity 0.12s ease-out;
+    }
+
+    .send-main-btn:hover:not(:disabled) {
+      background: var(--color-primary-hover);
+      border-color: var(--color-primary-hover);
+    }
+
+    .send-main-btn:disabled {
+      background: var(--color-surface-muted);
+      border-color: var(--color-border-strong);
+      color: var(--color-text-muted);
+      cursor: not-allowed;
+    }
+
+    .send-caret-btn {
+      width: 24px;
+      height: 28px;
+      padding: 0;
+      border: 1px solid var(--color-primary);
+      border-left: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 0 var(--radius) var(--radius) 0;
+      background: var(--color-primary);
+      color: var(--color-on-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .send-main-btn:disabled + .send-caret-btn {
+      background: var(--color-surface-muted);
+      border-color: var(--color-border-strong);
+      border-left-color: var(--color-border);
+      color: var(--color-text-muted);
+      cursor: not-allowed;
+    }
+
+    /* =========================================================================
+       ★ 核心改动区域：输入框下方靠左对齐的 Label + 下拉选择条
+         顺序：Agent → 项目 → 工作树（仅当项目是 Git 项目时显示）
+       ========================================================================= */
+    .context-picker-row {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding-top: 2px;
+    }
+
+    .picker-anchor {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .context-label-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      max-width: 260px;
+      padding: 0 9px;
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius);
+      background: var(--color-surface);
+      color: var(--color-text);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.12s ease-out, background-color 0.12s ease-out, color 0.12s ease-out;
+    }
+
+    .context-label-btn:hover {
+      border-color: var(--color-accent);
+      background: var(--color-surface-muted);
+    }
+
+    .context-label-btn.is-open {
+      border-color: var(--color-accent);
+      background: var(--color-accent-soft);
+    }
+
+    .context-label-btn.is-placeholder {
+      color: var(--color-text-muted);
+      font-weight: 400;
+      background: var(--color-surface);
+      border-style: dashed;
+    }
+
+    .context-label-btn.is-placeholder:hover,
+    .context-label-btn.is-placeholder.is-open {
+      color: var(--color-text);
+      border-style: solid;
+      border-color: var(--color-accent);
+      background: var(--color-accent-soft);
+    }
+
+    .context-label-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--color-text-muted);
+      flex-shrink: 0;
+    }
+
+    .context-label-btn:not(.is-placeholder) .context-label-icon {
+      color: var(--color-text);
+    }
+
+    .context-label-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .context-label-chevron {
+      color: var(--color-text-muted);
+      flex-shrink: 0;
+      transition: transform 0.12s ease-out;
+    }
+
+    .context-label-btn.is-open .context-label-chevron {
+      transform: rotate(180deg);
+    }
+
+    .picker-sep {
+      color: var(--color-text-muted);
+      opacity: 0.55;
+      font-size: 12px;
+      user-select: none;
+      margin: 0 -1px;
+    }
+
+    /* 下拉弹出面板（脱离文档流：1px 强边线 + 短距阴影，零 backdrop-filter） */
+    .picker-popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 40;
+      display: none;
+      flex-direction: column;
+      width: 300px;
+      max-width: calc(100vw - 32px);
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius);
+      background: var(--color-surface);
+      box-shadow: var(--shadow-popover);
+      overflow: hidden;
+    }
+
+    .picker-popover.is-open {
+      display: flex;
+    }
+
+    .picker-popover-head {
+      padding: 8px;
+      border-bottom: 1px solid var(--color-border);
+      background: var(--color-surface-muted);
+    }
+
+    .picker-search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .picker-search-icon {
+      position: absolute;
+      left: 8px;
+      color: var(--color-text-muted);
+      pointer-events: none;
+    }
+
+    .picker-search-input {
+      width: 100%;
+      height: 26px;
+      padding: 0 8px 0 26px;
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius);
+      background: var(--color-surface);
+      color: var(--color-text);
+      font-size: 12px;
+      outline: none;
+      transition: border-color 0.12s ease-out;
+    }
+
+    .picker-search-input:focus {
+      border-color: var(--color-accent);
+    }
+
+    .picker-list {
+      max-height: 264px;
+      overflow-y: auto;
+      padding: 4px 0;
+    }
+
+    .picker-option {
+      position: relative;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 12px;
+      border: none;
+      background: transparent;
+      color: var(--color-text);
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 0.12s ease-out;
+    }
+
+    .picker-option:hover:not(:disabled) {
+      background: var(--color-surface-muted);
+    }
+
+    .picker-option.is-selected {
+      background: var(--color-accent-soft);
+    }
+
+    .picker-option.is-selected::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--color-accent);
+    }
+
+    .picker-option:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .picker-option-main {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .picker-option-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .picker-option-title {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--color-text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .picker-option-sub {
+      font-size: 11px;
+      color: var(--color-text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .picker-option-sub.is-mono {
+      font-family: var(--font-mono);
+    }
+
+    .picker-chip {
+      display: inline-flex;
+      align-items: center;
+      height: 16px;
+      padding: 0 4px;
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius);
+      background: var(--color-surface-muted);
+      color: var(--color-text-muted);
+      font-size: 10px;
+      font-family: var(--font-mono);
+      line-height: 14px;
+      flex-shrink: 0;
+    }
+
+    .picker-chip.is-git {
+      border-color: var(--color-info-border);
+      background: var(--color-info-soft);
+      color: var(--color-info);
+    }
+
+    .picker-check {
+      color: var(--color-accent);
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .picker-empty {
+      padding: 18px 12px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--color-text-muted);
+    }
+
+    .picker-popover-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      border-top: 1px solid var(--color-border);
+      background: var(--color-surface-muted);
+      font-size: 11px;
+      color: var(--color-text-muted);
+    }
+
+    .picker-foot-link {
+      border: none;
+      background: none;
+      padding: 0;
+      color: var(--color-primary);
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .picker-foot-link:hover {
+      text-decoration: underline;
+    }
+
+    /* 状态提示条（点击发送演示反馈） */
+    .toast-bar {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border: 1px solid var(--color-success-border);
+      border-radius: var(--radius);
+      background: var(--color-success-soft);
+      color: var(--color-success);
+      font-size: 12px;
+    }
+
+    .toast-bar.is-visible {
+      display: flex;
+    }
+
+    .toast-bar.is-warn {
+      border-color: var(--color-warning-border);
+      background: var(--color-warning-soft);
+      color: var(--color-warning);
+    }
+
+    /* 设计说明折叠卡片（帮助评审） */
+    .spec-note {
+      margin-top: 32px;
+      padding: 12px 14px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius);
+      background: var(--color-surface);
+      font-size: 12px;
+      color: var(--color-text-muted);
+    }
+
+    .spec-note-title {
+      font-weight: 600;
+      color: var(--color-text);
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+
+    .spec-note ul {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .spec-note code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--color-text);
+      background: var(--color-surface-muted);
+      border: 1px solid var(--color-border);
+      border-radius: 2px;
+      padding: 0 4px;
+    }
+
+    @media (max-width: 900px) {
+      .left-nav {
+        display: none;
+      }
+      .proto-desc {
+        display: none;
+      }
+      .new-session-main {
+        padding: 24px 16px 40px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- 原型评审工具栏（仅原型可见，不属于实际实现） -->
+  <header class="proto-bar">
+    <div class="proto-bar-left">
+      <span class="proto-badge">原型 v1</span>
+      <span class="proto-title">新建会话界面重构</span>
+      <span class="proto-desc">顺序：Agent → 项目 → 工作树（仅 Git 项目）· 输入框下方靠左对齐</span>
+    </div>
+    <div class="proto-controls">
+      <div class="proto-group" aria-label="快捷演示状态">
+        <span class="proto-group-label">演示态</span>
+        <button class="proto-btn is-active" data-preset="empty">未选项目</button>
+        <button class="proto-btn" data-preset="git">Git 项目</button>
+        <button class="proto-btn" data-preset="nongit">非 Git 项目</button>
+        <button class="proto-btn" data-preset="collab">团队协同</button>
+      </div>
+      <div class="proto-group" aria-label="主题切换">
+        <span class="proto-group-label">主题</span>
+        <button class="proto-btn is-active" data-theme-btn="light">浅色</button>
+        <button class="proto-btn" data-theme-btn="warm">暖阳</button>
+        <button class="proto-btn" data-theme-btn="midnight">极光</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <!-- 左侧导航示意（对齐 UnifiedLeftNav 248px） -->
+    <aside class="left-nav" aria-label="导航栏示意">
+      <div class="nav-section">
+        <div class="nav-item is-active">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10"/></svg>
+          <span>新建会话</span>
+        </div>
+        <div class="nav-item">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>
+          <span>对话</span>
+        </div>
+        <div class="nav-item">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M5.5 6h5M5.5 9.5h3.5"/></svg>
+          <span>任务</span>
+        </div>
+        <div class="nav-item">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 2.5h8a1.5 1.5 0 0 1 1.5 1.5v9.5H4.5A1.5 1.5 0 0 1 3 12V2.5z"/><path d="M3 11.5h9.5"/></svg>
+          <span>知识库</span>
+        </div>
+        <div class="nav-item">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="5.5" r="2.2"/><path d="M2 13c0-2.2 1.8-3.8 4-3.8s4 1.6 4 3.8"/><circle cx="11.5" cy="6" r="1.7"/><path d="M10.5 13c.2-1.6 1.4-2.8 3.2-3"/></svg>
+          <span>组织与团队</span>
+        </div>
+        <div class="nav-item">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 4l-3 4 3 4M11 4l3 4-3 4M9 2.5l-2 11"/></svg>
+          <span>MCP 与技能</span>
+        </div>
+      </div>
+
+      <div class="nav-divider"></div>
+      <div class="nav-caption">项目</div>
+      <div class="nav-section">
+        <div class="nav-project">
+          <div class="nav-project-left">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4a1 1 0 0 1 1-1h3.5l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z"/></svg>
+            <span class="nav-project-name">dev_platform</span>
+          </div>
+          <span class="nav-project-git">git</span>
+        </div>
+        <div class="nav-project">
+          <div class="nav-project-left">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4a1 1 0 0 1 1-1h3.5l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z"/></svg>
+            <span class="nav-project-name">billing-service</span>
+          </div>
+          <span class="nav-project-git">git</span>
+        </div>
+        <div class="nav-project">
+          <div class="nav-project-left">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4a1 1 0 0 1 1-1h3.5l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z"/></svg>
+            <span class="nav-project-name">design-notes</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="nav-footer">
+        <span class="nav-footer-btn">设置</span>
+        <span class="nav-footer-btn">连接</span>
+        <span class="nav-footer-btn">退出</span>
+      </div>
+    </aside>
+
+    <!-- 主内容区：新建会话 -->
+    <main class="new-session-main">
+      <section class="new-session-inner" aria-label="新建会话">
+        <!-- 头部：标题 + 副标题 + 模式切换 -->
+        <div class="new-session-header">
+          <div>
+            <h1>新建会话</h1>
+            <p class="new-session-subtitle">描述你要做的事，在下方选择 Agent、项目与工作树</p>
+          </div>
+          <div class="mode-switch" role="tablist" aria-label="会话模式">
+            <button type="button" class="mode-btn is-active" id="mode-agent" role="tab" aria-selected="true">单 Agent</button>
+            <button type="button" class="mode-btn" id="mode-collab" role="tab" aria-selected="false">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+                <circle cx="8" cy="8" r="2.8" />
+                <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" />
+              </svg>
+              <span>团队协同</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 团队协同模式选中后展示的精简上下文条 -->
+        <div class="collab-summary" id="collab-summary">
+          <div class="collab-summary-left">
+            <span class="status-dot"></span>
+            <strong id="collab-summary-name">前端重构小组</strong>
+            <span class="collab-meta" id="collab-summary-model">中枢: claude-sonnet-4</span>
+          </div>
+          <span class="collab-meta" id="collab-summary-count">3 位协同专家 · 自动执行</span>
+        </div>
+
+        <!-- 输入框（视觉主体） -->
+        <div class="composer-frame">
+          <div class="composer-resizer" title="拖拽调整输入框高度，双击恢复自适应">
+            <span class="resizer-handle"></span>
+          </div>
+          <textarea
+            id="first-message"
+            class="composer-textarea"
+            rows="5"
+            placeholder="描述会话，例如：帮我检查构建失败的原因… (输入 / 使用命令，@ 引用文件或会话 · Enter 发送)"
+          ></textarea>
+          <div class="composer-bar">
+            <div class="composer-tools">
+              <button type="button" class="composer-tool-btn composer-plus-btn" title="添加图片或文件" aria-label="添加图片或文件">+</button>
+              <button type="button" class="composer-tool-btn" id="model-btn" title="选择模型">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <rect x="3" y="3" width="10" height="10" rx="1.5" />
+                  <path d="M6 1v2M10 1v2M6 13v2M10 13v2M1 6h2M1 10h2M13 6h2M13 10h2" />
+                </svg>
+                <span id="model-label">claude-sonnet-4.5</span>
+                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6l4 4 4-4"/></svg>
+              </button>
+              <div class="composer-mode-pill" id="exec-mode-pill" title="执行模式">
+                <button type="button" class="composer-mode-opt is-active" data-exec="build">Build</button>
+                <button type="button" class="composer-mode-opt" data-exec="plan">Plan</button>
+              </div>
+            </div>
+            <div class="composer-actions">
+              <button type="button" class="composer-tool-btn" title="润色提示词">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <path d="M8 1.8l1.2 3.5L12.7 6.5 9.2 7.7 8 11.2 6.8 7.7 3.3 6.5l3.5-1.2L8 1.8z" />
+                </svg>
+                <span>润色</span>
+              </button>
+              <div class="send-split-group">
+                <button type="button" class="send-main-btn" id="send-btn" disabled title="请先选择关联的项目">发送</button>
+                <button type="button" class="send-caret-btn" aria-label="选择发送快捷键" title="选择发送快捷键">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ★ 输入框下方靠左对齐的 Label + 下拉选择区：Agent → 项目 → 工作树 -->
+        <div class="context-picker-row" aria-label="会话上下文选择">
+          <!-- 1. Agent（协同模式下切为 协同团队） -->
+          <div class="picker-anchor" id="anchor-agent">
+            <button type="button" class="context-label-btn" id="btn-agent" aria-haspopup="listbox" aria-expanded="false">
+              <span class="context-label-icon" id="icon-agent"></span>
+              <span class="context-label-text" id="text-agent">OpenCode</span>
+              <svg class="context-label-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6l4 4 4-4"/></svg>
+            </button>
+            <div class="picker-popover" id="pop-agent" role="listbox" aria-label="选择 Agent">
+              <div class="picker-popover-head">
+                <div class="picker-search-wrap">
+                  <svg class="picker-search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+                  <input type="text" class="picker-search-input" id="search-agent" placeholder="搜索 Agent…" />
+                </div>
+              </div>
+              <div class="picker-list" id="list-agent"></div>
+            </div>
+          </div>
+
+          <span class="picker-sep" aria-hidden="true">/</span>
+
+          <!-- 2. 项目 -->
+          <div class="picker-anchor" id="anchor-project">
+            <button type="button" class="context-label-btn is-placeholder" id="btn-project" aria-haspopup="listbox" aria-expanded="false">
+              <span class="context-label-icon">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4a1 1 0 0 1 1-1h3.5l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z"/></svg>
+              </span>
+              <span class="context-label-text" id="text-project">项目</span>
+              <svg class="context-label-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6l4 4 4-4"/></svg>
+            </button>
+            <div class="picker-popover" id="pop-project" role="listbox" aria-label="选择项目">
+              <div class="picker-popover-head">
+                <div class="picker-search-wrap">
+                  <svg class="picker-search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+                  <input type="text" class="picker-search-input" id="search-project" placeholder="搜索项目名称或路径…" />
+                </div>
+              </div>
+              <div class="picker-list" id="list-project"></div>
+              <div class="picker-popover-foot">
+                <span id="project-count">共 4 个项目</span>
+                <button type="button" class="picker-foot-link" id="btn-clear-project" style="display:none;">清空选择</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. 工作树（仅当选定项目为 Git 项目时显示） -->
+          <span class="picker-sep" id="sep-worktree" aria-hidden="true" style="display:none;">/</span>
+          <div class="picker-anchor" id="anchor-worktree" style="display:none;">
+            <button type="button" class="context-label-btn" id="btn-worktree" aria-haspopup="listbox" aria-expanded="false">
+              <span class="context-label-icon">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <circle cx="4.5" cy="4" r="1.7"/>
+                  <circle cx="4.5" cy="12" r="1.7"/>
+                  <circle cx="11.5" cy="5.5" r="1.7"/>
+                  <path d="M4.5 5.7v4.6M11.5 7.2c0 2.8-3.8 2.8-7 2.8"/>
+                </svg>
+              </span>
+              <span class="context-label-text" id="text-worktree">主工作区</span>
+              <svg class="context-label-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6l4 4 4-4"/></svg>
+            </button>
+            <div class="picker-popover" id="pop-worktree" role="listbox" aria-label="选择工作树">
+              <div class="picker-popover-head">
+                <div class="picker-search-wrap">
+                  <svg class="picker-search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+                  <input type="text" class="picker-search-input" id="search-worktree" placeholder="搜索分支或路径…" />
+                </div>
+              </div>
+              <div class="picker-list" id="list-worktree"></div>
+              <div class="picker-popover-foot">
+                <span id="worktree-hint">当前 Git 仓库工作树</span>
+                <button type="button" class="picker-foot-link" id="btn-goto-worktree">管理工作树</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 演示提交反馈 -->
+        <div class="toast-bar" id="toast-bar" role="status"></div>
+
+        <!-- 评审说明 -->
+        <aside class="spec-note">
+          <div class="spec-note-title">本次重构原型说明（确认后再进入代码实现）</div>
+          <ul>
+            <li>原输入框上方的 3 个全宽表单行（关联项目 / 工作树 / Agent）全部收起，视觉焦点回到输入框本身。</li>
+            <li>输入框下方新增一行靠左对齐的 label 选择条，固定顺序为 <code>Agent</code> → <code>项目</code> → <code>工作树</code>。</li>
+            <li>默认「项目」为未选虚线框占位态；选定 <strong>Git 项目</strong> 后自动在右侧展示 <code>主工作区</code> label（点击弹出分支/工作树列表）；选定<strong>非 Git 项目</strong>时自动隐藏工作树。</li>
+            <li>点击每个 label 弹出带搜索框的下拉面板（1px 强边线 + 短距阴影，选中项左缘 2px accent 标尺，路径等宽字体展示）。</li>
+            <li>保持现有规范：<code>单 Agent / 团队协同</code> 切换时，第一位 label 切换为 <code>协同团队</code>；发送按钮在未选项目/团队时置灰并通过 <code>title</code> 说明原因。</li>
+            <li>交互提示：可点击上方「演示态」切换不同场景，或直接点击 <code>OpenCode</code> / <code>项目</code> / <code>主工作区</code> 体验下拉筛选与选择。</li>
+          </ul>
+        </aside>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const AGENTS = [
+        { id: 'opencode', label: 'OpenCode', sub: '支持模型切换、Plan 模式与会话预热', tag: 'ACP' },
+        { id: 'pi', label: 'Pi', sub: '轻量极速编码 Agent', tag: 'STDIO' },
+        { id: 'agy', label: 'Antigravity', sub: 'Google Antigravity CLI 协议', tag: 'CLI' },
+        { id: 'deepseek', label: 'DeepSeek CLI', sub: 'DeepSeek 原生命令行 Agent', tag: 'CLI' },
+        { id: 'builtin', label: 'Builtin Agent', sub: '平台内置闭环工具执行引擎', tag: '内置' },
+      ];
+
+      const GROUPS = [
+        { id: 1, name: '前端重构小组', model: 'claude-sonnet-4', count: 3, sub: '负责 UI 规范迁移、组件拆分与验收' },
+        { id: 2, name: '后端排障团队', model: 'gpt-5', count: 4, sub: '覆盖 Go 服务、SQLite 与网关性能诊断' },
+      ];
+
+      const PROJECTS = [
+        {
+          id: 1,
+          name: 'dev_platform',
+          path: '/data/projects/dev_platform',
+          isGit: true,
+          worktrees: [
+            { id: 0, branch: '主工作区', path: '/data/projects/dev_platform', tag: 'main', available: true },
+            { id: 11, branch: 'feat/new-session-bar', path: '/data/worktrees/dev_platform-ns', tag: 'worktree', available: true },
+            { id: 12, branch: 'fix/csrf-header', path: '/data/worktrees/dev_platform-csrf', tag: 'worktree', available: true },
+            { id: 13, branch: 'chore/old-cleanup', path: '/data/worktrees/dev_platform-old', tag: '路径缺失', available: false },
+          ],
+        },
+        {
+          id: 2,
+          name: 'billing-service',
+          path: '/data/projects/billing-service',
+          isGit: true,
+          worktrees: [
+            { id: 0, branch: '主工作区', path: '/data/projects/billing-service', tag: 'main', available: true },
+          ],
+        },
+        {
+          id: 3,
+          name: 'design-notes',
+          path: '/data/docs/design-notes',
+          isGit: false,
+          worktrees: [],
+        },
+        {
+          id: 4,
+          name: 'sandbox-scripts',
+          path: '/data/tmp/sandbox-scripts',
+          isGit: false,
+          worktrees: [],
+        },
+      ];
+
+      const state = {
+        mode: 'agent', // 'agent' | 'collab'
+        agentId: 'opencode',
+        groupId: null,
+        projectId: null,
+        worktreeId: 0,
+        openPicker: null, // 'agent' | 'project' | 'worktree' | null
+        execMode: 'build',
+      };
+
+      const checkSvg = '<svg class="picker-check" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 8.5 6.5 12 13 4.5"/></svg>';
+
+      function agentIconSvg() {
+        if (state.mode === 'collab') {
+          return '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/></svg>';
+        }
+        return '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><path d="M5.5 7l1.8 1.5L5.5 10M8.5 10h2.5"/></svg>';
+      }
+
+      const $ = (id) => document.getElementById(id);
+
+      function getSelectedProject() {
+        return PROJECTS.find((p) => p.id === state.projectId) || null;
+      }
+
+      function closeAllPickers() {
+        state.openPicker = null;
+        ['agent', 'project', 'worktree'].forEach((key) => {
+          $('pop-' + key).classList.remove('is-open');
+          $('btn-' + key).classList.remove('is-open');
+          $('btn-' + key).setAttribute('aria-expanded', 'false');
+        });
+      }
+
+      function openPicker(key) {
+        if (state.openPicker === key) {
+          closeAllPickers();
+          return;
+        }
+        closeAllPickers();
+        state.openPicker = key;
+        $('pop-' + key).classList.add('is-open');
+        $('btn-' + key).classList.add('is-open');
+        $('btn-' + key).setAttribute('aria-expanded', 'true');
+        const input = $('search-' + key);
+        input.value = '';
+        renderPickerList(key, '');
+        setTimeout(() => input.focus(), 10);
+      }
+
+      function renderPickerList(key, keyword) {
+        const q = (keyword || '').trim().toLowerCase();
+        const container = $('list-' + key);
+        container.innerHTML = '';
+
+        if (key === 'agent') {
+          if (state.mode === 'agent') {
+            const list = AGENTS.filter((a) => !q || a.label.toLowerCase().includes(q) || a.sub.toLowerCase().includes(q));
+            if (!list.length) {
+              container.innerHTML = '<div class="picker-empty">没有匹配的 Agent</div>';
+              return;
+            }
+            list.forEach((a) => {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'picker-option' + (a.id === state.agentId ? ' is-selected' : '');
+              btn.innerHTML = `
+                <div class="picker-option-main">
+                  <div class="picker-option-title-row">
+                    <span class="picker-option-title">${a.label}</span>
+                    <span class="picker-chip">${a.tag}</span>
+                  </div>
+                  <span class="picker-option-sub">${a.sub}</span>
+                </div>
+                ${a.id === state.agentId ? checkSvg : ''}
+              `;
+              btn.addEventListener('click', () => {
+                state.agentId = a.id;
+                closeAllPickers();
+                render();
+              });
+              container.appendChild(btn);
+            });
+          } else {
+            const list = GROUPS.filter((g) => !q || g.name.toLowerCase().includes(q) || g.sub.toLowerCase().includes(q));
+            if (!list.length) {
+              container.innerHTML = '<div class="picker-empty">没有匹配的协同团队</div>';
+              return;
+            }
+            list.forEach((g) => {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'picker-option' + (g.id === state.groupId ? ' is-selected' : '');
+              btn.innerHTML = `
+                <div class="picker-option-main">
+                  <div class="picker-option-title-row">
+                    <span class="picker-option-title">${g.name}</span>
+                    <span class="picker-chip">${g.count} 人</span>
+                  </div>
+                  <span class="picker-option-sub">${g.sub}</span>
+                </div>
+                ${g.id === state.groupId ? checkSvg : ''}
+              `;
+              btn.addEventListener('click', () => {
+                state.groupId = g.id;
+                closeAllPickers();
+                render();
+              });
+              container.appendChild(btn);
+            });
+          }
+          return;
+        }
+
+        if (key === 'project') {
+          const list = PROJECTS.filter((p) => !q || p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q));
+          if (!list.length) {
+            container.innerHTML = '<div class="picker-empty">没有匹配的项目</div>';
+            return;
+          }
+          list.forEach((p) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'picker-option' + (p.id === state.projectId ? ' is-selected' : '');
+            btn.innerHTML = `
+              <div class="picker-option-main">
+                <div class="picker-option-title-row">
+                  <span class="picker-option-title">${p.name}</span>
+                  ${p.isGit ? '<span class="picker-chip is-git">git</span>' : ''}
+                </div>
+                <span class="picker-option-sub is-mono">${p.path}</span>
+              </div>
+              ${p.id === state.projectId ? checkSvg : ''}
+            `;
+            btn.addEventListener('click', () => {
+              state.projectId = p.id;
+              state.worktreeId = 0;
+              closeAllPickers();
+              render();
+            });
+            container.appendChild(btn);
+          });
+          return;
+        }
+
+        if (key === 'worktree') {
+          const proj = getSelectedProject();
+          const all = proj ? proj.worktrees : [];
+          const list = all.filter((w) => !q || w.branch.toLowerCase().includes(q) || w.path.toLowerCase().includes(q));
+          if (!list.length) {
+            container.innerHTML = '<div class="picker-empty">没有匹配的工作树</div>';
+            return;
+          }
+          list.forEach((w) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.disabled = !w.available;
+            btn.className = 'picker-option' + (w.id === state.worktreeId ? ' is-selected' : '');
+            btn.innerHTML = `
+              <div class="picker-option-main">
+                <div class="picker-option-title-row">
+                  <span class="picker-option-title">${w.branch}</span>
+                  <span class="picker-chip">${w.tag}</span>
+                </div>
+                <span class="picker-option-sub is-mono">${w.path}${!w.available ? '（路径缺失）' : ''}</span>
+              </div>
+              ${w.id === state.worktreeId ? checkSvg : ''}
+            `;
+            btn.addEventListener('click', () => {
+              if (!w.available) return;
+              state.worktreeId = w.id;
+              closeAllPickers();
+              render();
+            });
+            container.appendChild(btn);
+          });
+        }
+      }
+
+      function render() {
+        // 模式切换
+        const isCollab = state.mode === 'collab';
+        $('mode-agent').classList.toggle('is-active', !isCollab);
+        $('mode-agent').setAttribute('aria-selected', String(!isCollab));
+        $('mode-collab').classList.toggle('is-active', isCollab);
+        $('mode-collab').setAttribute('aria-selected', String(isCollab));
+
+        $('model-btn').style.display = isCollab ? 'none' : 'inline-flex';
+        $('exec-mode-pill').style.display = isCollab ? 'none' : 'inline-flex';
+        $('first-message').placeholder = isCollab
+          ? '输入协同任务目标与需求描述，将自动交由中控调度大脑分解并分派各专家协同推进… (Enter 发送)'
+          : '描述会话，例如：帮我检查构建失败的原因… (输入 / 使用命令，@ 引用文件或会话 · Enter 发送)';
+
+        // 1. Agent / 协同团队 label
+        $('icon-agent').innerHTML = agentIconSvg();
+        $('search-agent').placeholder = isCollab ? '搜索协同团队…' : '搜索 Agent…';
+        if (isCollab) {
+          const group = GROUPS.find((g) => g.id === state.groupId);
+          $('text-agent').textContent = group ? group.name : '协同团队';
+          $('btn-agent').classList.toggle('is-placeholder', !group);
+          $('collab-summary').classList.toggle('is-visible', !!group);
+          if (group) {
+            $('collab-summary-name').textContent = group.name;
+            $('collab-summary-model').textContent = '中枢: ' + group.model;
+            $('collab-summary-count').textContent = group.count + ' 位协同专家 · 自动执行';
+          }
+        } else {
+          const agent = AGENTS.find((a) => a.id === state.agentId);
+          $('text-agent').textContent = agent ? agent.label : 'Agent';
+          $('btn-agent').classList.toggle('is-placeholder', !agent);
+          $('collab-summary').classList.remove('is-visible');
+        }
+
+        // 2. 项目 label
+        const proj = getSelectedProject();
+        $('text-project').textContent = proj ? proj.name : '项目';
+        $('btn-project').classList.toggle('is-placeholder', !proj);
+        $('btn-clear-project').style.display = proj ? 'inline-block' : 'none';
+        $('project-count').textContent = `共 ${PROJECTS.length} 个项目`;
+
+        // 3. 工作树 label（仅 Git 项目显示）
+        const showWt = !!(proj && proj.isGit);
+        $('sep-worktree').style.display = showWt ? 'inline' : 'none';
+        $('anchor-worktree').style.display = showWt ? 'inline-flex' : 'none';
+        if (showWt) {
+          const wt = proj.worktrees.find((w) => w.id === state.worktreeId) || proj.worktrees[0];
+          $('text-worktree').textContent = wt ? wt.branch : '主工作区';
+          $('worktree-hint').textContent = proj.worktrees.length <= 1 ? '暂无额外工作树' : `共 ${proj.worktrees.length} 个工作树`;
+        }
+
+        // 发送按钮状态
+        const sendBtn = $('send-btn');
+        if (!proj) {
+          sendBtn.disabled = true;
+          sendBtn.title = '请先选择关联的项目';
+        } else if (isCollab && !state.groupId) {
+          sendBtn.disabled = true;
+          sendBtn.title = '请先选择协同团队';
+        } else {
+          sendBtn.disabled = false;
+          sendBtn.title = '发送 (Enter)';
+        }
+
+        // 执行模式
+        document.querySelectorAll('.composer-mode-opt').forEach((el) => {
+          el.classList.toggle('is-active', el.getAttribute('data-exec') === state.execMode);
+        });
+      }
+
+      function showToast(msg, warn) {
+        const bar = $('toast-bar');
+        bar.textContent = msg;
+        bar.classList.toggle('is-warn', !!warn);
+        bar.classList.add('is-visible');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => bar.classList.remove('is-visible'), 3600);
+      }
+
+      // 绑定事件
+      $('btn-agent').addEventListener('click', (e) => { e.stopPropagation(); openPicker('agent'); });
+      $('btn-project').addEventListener('click', (e) => { e.stopPropagation(); openPicker('project'); });
+      $('btn-worktree').addEventListener('click', (e) => { e.stopPropagation(); openPicker('worktree'); });
+
+      ['agent', 'project', 'worktree'].forEach((key) => {
+        $('pop-' + key).addEventListener('click', (e) => e.stopPropagation());
+        $('search-' + key).addEventListener('input', (e) => renderPickerList(key, e.target.value));
+      });
+
+      $('btn-clear-project').addEventListener('click', () => {
+        state.projectId = null;
+        state.worktreeId = 0;
+        closeAllPickers();
+        render();
+      });
+
+      $('btn-goto-worktree').addEventListener('click', () => {
+        closeAllPickers();
+        showToast('演示：将跳转至当前项目的「项目设置 → 工作树」管理页');
+      });
+
+      $('mode-agent').addEventListener('click', () => {
+        state.mode = 'agent';
+        closeAllPickers();
+        render();
+      });
+
+      $('mode-collab').addEventListener('click', () => {
+        state.mode = 'collab';
+        closeAllPickers();
+        render();
+      });
+
+      document.querySelectorAll('.composer-mode-opt').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.execMode = el.getAttribute('data-exec');
+          render();
+        });
+      });
+
+      $('send-btn').addEventListener('click', () => {
+        const proj = getSelectedProject();
+        if (!proj) return;
+        const wt = proj.isGit ? (proj.worktrees.find((w) => w.id === state.worktreeId) || proj.worktrees[0]) : null;
+        const firstLabel = state.mode === 'collab'
+          ? (GROUPS.find((g) => g.id === state.groupId)?.name || '协同团队')
+          : (AGENTS.find((a) => a.id === state.agentId)?.label || 'Agent');
+        const target = wt ? `${firstLabel} / ${proj.name} / ${wt.branch}` : `${firstLabel} / ${proj.name}`;
+        showToast(`演示：即将创建会话 → ${target}`);
+      });
+
+      // 点击空白处或 Esc 关闭下拉
+      document.addEventListener('click', closeAllPickers);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeAllPickers();
+      });
+
+      // 原型顶栏：演示态切换
+      document.querySelectorAll('[data-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-preset]').forEach((b) => b.classList.remove('is-active'));
+          btn.classList.add('is-active');
+          const preset = btn.getAttribute('data-preset');
+          closeAllPickers();
+          if (preset === 'empty') {
+            state.mode = 'agent';
+            state.agentId = 'opencode';
+            state.projectId = null;
+            state.worktreeId = 0;
+          } else if (preset === 'git') {
+            state.mode = 'agent';
+            state.agentId = 'opencode';
+            state.projectId = 1;
+            state.worktreeId = 0;
+          } else if (preset === 'nongit') {
+            state.mode = 'agent';
+            state.agentId = 'pi';
+            state.projectId = 3;
+            state.worktreeId = 0;
+          } else if (preset === 'collab') {
+            state.mode = 'collab';
+            state.groupId = 1;
+            state.projectId = 1;
+            state.worktreeId = 11;
+          }
+          render();
+        });
+      });
+
+      // 原型顶栏：主题切换
+      document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-theme-btn]').forEach((b) => b.classList.remove('is-active'));
+          btn.classList.add('is-active');
+          document.documentElement.setAttribute('data-theme', btn.getAttribute('data-theme-btn'));
+        });
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

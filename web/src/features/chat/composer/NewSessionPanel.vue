@@ -38,11 +38,10 @@ import {
   type ImageAttachment,
   type PlatformCommand,
 } from '../../../api/sessions'
-import type { SelectOption } from '../../../shared/composables/useSearchableOptions'
-import SearchableSelect from '../../../shared/components/SearchableSelect.vue'
+import ContextLabelPicker, { type ContextPickerOption } from './ContextLabelPicker.vue'
+import BackendIcon from '../../../shared/components/BackendIcon.vue'
 import ModelSelect from './ModelSelect.vue'
 import ExecutionModeSwitch from './ExecutionModeSwitch.vue'
-import AgentSwitch from './AgentSwitch.vue'
 import ComposerDropdown from './dropdown/ComposerDropdown.vue'
 import { useComposerDropdown } from './dropdown/useComposerDropdown'
 import { ProviderSlashSource } from './dropdown/sources/ProviderSlashSource'
@@ -114,11 +113,12 @@ const sessionMode = ref<'agent' | 'collab'>('agent')
 const selectedExecutionMode = ref<ExecutionMode>('build')
 const selectedGroupId = ref<number | null>(null)
 
-const groupOptions = computed<SelectOption<number>[]>(() => {
+const groupOptions = computed<ContextPickerOption<number>[]>(() => {
   return (groupsStore.groups ?? []).map((g) => ({
     value: g.id,
-    label: `${g.name} (${g.orchestratorModel || 'Default'})`,
-    sublabel: g.description || undefined,
+    label: g.name,
+    sublabel: g.description || (g.orchestratorModel ? `中枢: ${g.orchestratorModel}` : undefined),
+    tag: g.memberCount ? `${g.memberCount} 人` : undefined,
   }))
 })
 
@@ -283,13 +283,14 @@ const projectWorktrees = computed(() =>
   selectedProjectId.value === null ? [] : worktreesStore.forProject(Number(selectedProjectId.value)),
 )
 
-const worktreeOptions = computed<SelectOption<number>[]>(() => {
+const worktreeOptions = computed<ContextPickerOption<number>[]>(() => {
   const project = selectedProject.value
-  const options: SelectOption<number>[] = [
+  const options: ContextPickerOption<number>[] = [
     {
       value: 0,
       label: '主工作区',
       sublabel: project?.path,
+      tag: 'main',
     },
   ]
   for (const worktree of projectWorktrees.value) {
@@ -297,10 +298,16 @@ const worktreeOptions = computed<SelectOption<number>[]>(() => {
       value: worktree.id,
       label: worktree.branch,
       sublabel: worktree.available ? worktree.path : `${worktree.path}（路径缺失）`,
+      tag: worktree.available ? 'worktree' : '路径缺失',
       disabled: !worktree.available,
     })
   }
   return options
+})
+
+const worktreeFooterText = computed(() => {
+  if (projectWorktrees.value.length === 0) return '暂无额外工作树'
+  return `共 ${projectWorktrees.value.length + 1} 个工作树`
 })
 
 // A restored draft may name a worktree that was removed or belongs to a
@@ -341,13 +348,33 @@ watch(projectIsGit, (isGit) => {
   }
 })
 
-const projectOptions = computed<SelectOption<number>[]>(() => {
+const projectOptions = computed<ContextPickerOption<number>[]>(() => {
   return (projectsStore.projects ?? []).map((p) => ({
     value: p.id,
     label: p.name,
     sublabel: p.path,
+    tag: p.isGit ? 'git' : undefined,
+    tagTone: p.isGit ? 'git' : undefined,
   }))
 })
+
+const projectFooterText = computed(() => {
+  const count = projectsStore.projects?.length ?? 0
+  return `共 ${count} 个项目`
+})
+
+function onClearProject() {
+  selectedProjectId.value = null
+  selectedWorktreeId.value = 0
+}
+
+function onManageWorktrees() {
+  if (selectedProjectId.value === null) return
+  void router.push({
+    name: 'project-settings',
+    params: { projectId: String(selectedProjectId.value) },
+  })
+}
 
 // 三个下拉的「输入即过滤 + 命中高亮 + 两行选项 + 触发器次级说明」整套契约由
 // shared/components/SearchableSelect.vue 负责（关键词一份一射，状态在组件内部），
@@ -736,6 +763,23 @@ const sortedBackends = computed(() =>
   [...selectableBackends.value].sort((a, b) => a.order - b.order),
 )
 
+const agentOptions = computed<ContextPickerOption<string>[]>(() =>
+  sortedBackends.value.map((entry) => ({
+    value: entry.backend,
+    label: entry.label || entry.backend,
+    backend: entry.backend,
+    testId: `agent-option-${entry.backend}`,
+  })),
+)
+
+const selectedAgentModelValue = computed<string | null>(() =>
+  selectedBackend.value === '' ? null : selectedBackend.value,
+)
+
+function onPickBackend(backend: string) {
+  selectBackend(backend as BackendId)
+}
+
 function firstSelectableBackend(): BackendId | '' {
   return selectableBackends.value[0]?.backend ?? ''
 }
@@ -978,14 +1022,16 @@ async function createSession() {
       <div class="new-session-header flex items-center justify-between mb-4">
         <div>
           <h1>新建会话</h1>
-          <p class="subtitle">选择会话模式与后端，描述你要做的事</p>
+          <p class="subtitle">描述你要做的事，在下方选择 Agent、项目与工作树</p>
         </div>
         <div class="session-mode-switch-group">
-          <div class="inline-flex p-0.5 rounded-lg bg-[var(--color-surface-muted)] border border-[var(--color-border)] select-none">
+          <div class="mode-switch" role="tablist" aria-label="会话模式">
             <button
               type="button"
-              class="px-3 py-1 text-xs font-medium rounded transition-colors"
-              :class="sessionMode === 'agent' ? 'bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'"
+              class="mode-btn"
+              :class="{ 'is-active': sessionMode === 'agent' }"
+              role="tab"
+              :aria-selected="sessionMode === 'agent' ? 'true' : 'false'"
               data-test="mode-agent"
               @click="sessionMode = 'agent'"
             >
@@ -993,14 +1039,16 @@ async function createSession() {
             </button>
             <button
               type="button"
-              class="px-3 py-1 text-xs font-medium rounded transition-colors flex items-center gap-1.5"
-              :class="sessionMode === 'collab' ? 'bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'"
+              class="mode-btn"
+              :class="{ 'is-active': sessionMode === 'collab' }"
+              role="tab"
+              :aria-selected="sessionMode === 'collab' ? 'true' : 'false'"
               data-test="mode-collab"
               @click="sessionMode = 'collab'"
             >
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8">
-                <circle cx="8" cy="8" r="3" />
-                <path d="M8 1v2M8 13v2M1 8h2M13 8h2" />
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6">
+                <circle cx="8" cy="8" r="2.8" />
+                <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" />
               </svg>
               <span>团队协同</span>
             </button>
@@ -1009,90 +1057,19 @@ async function createSession() {
       </div>
 
       <form class="create-session" @submit.prevent="createSession">
-        <div class="project-selector-group">
-          <label for="project-select" class="project-label">关联项目</label>
-          <SearchableSelect
-            id="project-select"
-            v-model="selectedProjectId"
-            class="project-select"
-            data-test="project-select"
-            placeholder="请选择项目…"
-            no-data-text="暂无可选项目"
-            mono-sub
-            :options="projectOptions"
-          />
-          <div
-            v-if="Array.isArray(projectsStore.projects) && projectsStore.projects.length === 0"
-            class="no-projects-hint"
-            data-test="no-projects-hint"
-          >
-            <span>暂无可用项目：</span>
-            <button
-              type="button"
-              class="btn-proj-link"
-              data-test="btn-create-project"
-              @click="emit('manage', 'create', null)"
-            >
-              新建项目
-            </button>
+        <div
+          v-if="sessionMode === 'collab' && selectedGroup"
+          class="collab-summary"
+          data-test="collab-summary"
+        >
+          <div class="collab-summary-left">
+            <span class="collab-status-dot" />
+            <span class="collab-summary-name">{{ selectedGroup.name }}</span>
+            <span class="collab-summary-meta font-mono">中枢: {{ selectedGroup.orchestratorModel }}</span>
           </div>
-        </div>
-
-        <div v-if="projectIsGit" class="worktree-selector-group" data-test="worktree-selector">
-          <div class="worktree-selector-head">
-            <label for="worktree-select" class="worktree-label">工作树</label>
-            <RouterLink
-              v-if="projectWorktrees.length === 0 && !worktreesStore.isLoading(Number(selectedProjectId))"
-              class="worktree-settings-link"
-              :to="{ name: 'project-settings', params: { projectId: String(selectedProjectId) } }"
-            >
-              前往项目设置创建工作树
-            </RouterLink>
-          </div>
-          <SearchableSelect
-            id="worktree-select"
-            v-model="selectedWorktreeId"
-            class="worktree-select"
-            data-test="worktree-select"
-            placeholder="主工作区"
-            no-data-text="没有匹配的工作树"
-            mono-sub
-            :options="worktreeOptions"
-          />
-        </div>
-
-        <div class="agent-selector-group">
-          <template v-if="sessionMode === 'agent'">
-            <span class="agent-label">Agent</span>
-            <AgentSwitch v-model="selectedBackend" :backends="sortedBackends" :loaded="agents.backendsLoaded" />
-          </template>
-          <template v-else>
-            <span class="agent-label">协同团队</span>
-            <div class="flex-1">
-              <SearchableSelect
-                id="group-select"
-                v-model="selectedGroupId"
-                class="group-select"
-                data-test="group-select"
-                placeholder="请选择协同团队…"
-                no-data-text="没有匹配的协同团队"
-                :options="groupOptions"
-              />
-              <div v-if="(groupsStore.groups ?? []).length === 0 && !groupsStore.loading" class="text-xs text-[var(--color-text-muted)] mt-1">
-                暂无协同团队，可前往 <RouterLink class="text-accent underline" to="/groups">团队中心</RouterLink> 创建。
-              </div>
-              <div v-else-if="selectedGroup" class="mt-2 p-2.5 rounded bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-xs flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                  <span class="w-1.5 h-1.5 rounded-full bg-accent" />
-                  <span class="font-medium text-[var(--color-text)]">{{ selectedGroup.name }}</span>
-                  <span class="text-[var(--color-text-muted)] text-2xs font-mono">中枢大脑: {{ selectedGroup.orchestratorModel }}</span>
-                </div>
-                <div class="text-[var(--color-text-muted)] text-2xs font-mono tabular-nums">
-                  {{ selectedGroup.memberCount }} 位协同专家 · 自动执行
-                </div>
-              </div>
-            </div>
-          </template>
+          <span class="collab-summary-meta font-mono">
+            {{ selectedGroup.memberCount }} 位协同专家 · 自动执行
+          </span>
         </div>
 
         <ChatComposerFrame
@@ -1202,6 +1179,132 @@ async function createSession() {
             />
           </template>
         </ChatComposerFrame>
+
+        <div class="context-picker-row" aria-label="会话上下文选择" data-test="context-picker-row">
+          <ContextLabelPicker
+            v-if="sessionMode === 'agent'"
+            :model-value="selectedAgentModelValue"
+            :options="agentOptions"
+            :placeholder="agents.backendsLoaded ? 'Agent' : '加载中…'"
+            search-placeholder="搜索 Agent…"
+            no-data-text="没有匹配的 Agent"
+            data-test="agent-picker"
+            aria-label="选择 Agent"
+            @update:model-value="onPickBackend"
+          >
+            <template #icon="{ selected }">
+              <BackendIcon
+                v-if="selected?.backend"
+                :backend="selected.backend as BackendId"
+                size="sm"
+              />
+              <svg v-else width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />
+                <path d="M5.5 7l1.8 1.5L5.5 10M8.5 10h2.5" />
+              </svg>
+            </template>
+            <template #option-icon="{ option }">
+              <BackendIcon
+                v-if="option.backend"
+                :backend="option.backend as BackendId"
+                size="sm"
+              />
+            </template>
+          </ContextLabelPicker>
+
+          <ContextLabelPicker
+            v-else
+            v-model="selectedGroupId"
+            :options="groupOptions"
+            placeholder="协同团队"
+            search-placeholder="搜索协同团队…"
+            no-data-text="没有匹配的协同团队"
+            data-test="group-select"
+            aria-label="选择协同团队"
+          >
+            <template #icon>
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <circle cx="8" cy="8" r="2.8" />
+                <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" />
+              </svg>
+            </template>
+          </ContextLabelPicker>
+
+          <span class="picker-sep" aria-hidden="true">/</span>
+
+          <ContextLabelPicker
+            v-model="selectedProjectId"
+            :options="projectOptions"
+            placeholder="项目"
+            search-placeholder="搜索项目名称或路径…"
+            no-data-text="暂无可选项目"
+            mono-sub
+            clearable
+            :footer-text="projectFooterText"
+            :footer-action-label="Array.isArray(projectsStore.projects) && projectsStore.projects.length === 0 ? '新建项目' : undefined"
+            data-test="project-select"
+            aria-label="选择项目"
+            @clear="onClearProject"
+            @footer-action="emit('manage', 'create', null)"
+          >
+            <template #icon>
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M2 4a1 1 0 0 1 1-1h3.5l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z" />
+              </svg>
+            </template>
+          </ContextLabelPicker>
+
+          <template v-if="projectIsGit">
+            <span class="picker-sep" aria-hidden="true">/</span>
+            <div class="worktree-picker-wrap" data-test="worktree-selector">
+              <ContextLabelPicker
+                v-model="selectedWorktreeId"
+                :options="worktreeOptions"
+                placeholder="主工作区"
+                search-placeholder="搜索分支或路径…"
+                no-data-text="没有匹配的工作树"
+                mono-sub
+                :footer-text="worktreeFooterText"
+                footer-action-label="管理工作树"
+                data-test="worktree-select"
+                aria-label="选择工作树"
+                @footer-action="onManageWorktrees"
+              >
+                <template #icon>
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <circle cx="4.5" cy="4" r="1.7" />
+                    <circle cx="4.5" cy="12" r="1.7" />
+                    <circle cx="11.5" cy="5.5" r="1.7" />
+                    <path d="M4.5 5.7v4.6M11.5 7.2c0 2.8-3.8 2.8-7 2.8" />
+                  </svg>
+                </template>
+              </ContextLabelPicker>
+            </div>
+          </template>
+        </div>
+
+        <div
+          v-if="sessionMode === 'collab' && (groupsStore.groups ?? []).length === 0 && !groupsStore.loading"
+          class="hint"
+        >
+          暂无协同团队，可前往 <RouterLink to="/groups">团队中心</RouterLink> 创建。
+        </div>
+        <div
+          v-if="Array.isArray(projectsStore.projects) && projectsStore.projects.length === 0"
+          class="no-projects-hint"
+          data-test="no-projects-hint"
+        >
+          <span>暂无可用项目：</span>
+          <button
+            type="button"
+            class="btn-proj-link"
+            data-test="btn-create-project"
+            @click="emit('manage', 'create', null)"
+          >
+            新建项目
+          </button>
+        </div>
+
         <p v-if="toolNotice" class="notice-bar" role="status">{{ toolNotice }}</p>
         <p v-if="hasContent && !firstMessageReady" class="hint" data-test="model-required-hint">
           模型列表尚未就绪，暂时无法发送首条消息。
@@ -1286,76 +1389,109 @@ async function createSession() {
   font-size: 0.75rem;
 }
 
-.project-selector-group {
-  display: flex;
+.mode-switch {
+  display: inline-flex;
   align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: calc(var(--radius) + 1px);
+  background: var(--color-surface-muted);
+  user-select: none;
 }
 
-.project-label {
-  font-size: 0.75rem;
-  font-weight: 500;
+.mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
   color: var(--color-text-muted);
-  white-space: nowrap;
+  font: inherit;
+  font-size: var(--text-size-12);
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.12s ease-out, background-color 0.12s ease-out, border-color 0.12s ease-out;
 }
 
-.project-select {
-  /* 只接手布局：控件本体（高度 / 描边 / 背景）归 Element Plus 与 token 层。 */
-  flex: 1;
-  min-width: 0;
+.mode-btn:hover {
+  color: var(--color-text);
 }
 
-.worktree-selector-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  margin-bottom: 0.5rem;
-  padding: 0.5rem 0.75rem;
+.mode-btn.is-active {
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
 }
 
-.worktree-selector-head {
+.collab-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 12px;
+  padding: 7px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  font-size: var(--text-size-12);
 }
 
-.worktree-label {
-  font-size: 0.75rem;
+.collab-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.collab-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.collab-summary-name {
   font-weight: 500;
+  color: var(--color-text);
+}
+
+.collab-summary-meta {
+  font-size: var(--text-size-11);
   color: var(--color-text-muted);
   white-space: nowrap;
 }
 
-.worktree-settings-link {
-  font-size: 0.75rem;
-  color: var(--color-primary);
-  text-decoration: none;
-  white-space: nowrap;
+.context-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
 }
 
-.worktree-settings-link:hover {
-  text-decoration: underline;
+.worktree-picker-wrap {
+  display: inline-flex;
+  align-items: center;
 }
 
-.worktree-select {
-  flex: 1;
-  min-width: 0;
+.picker-sep {
+  color: var(--color-text-muted);
+  opacity: 0.55;
+  font-size: var(--text-size-12);
+  user-select: none;
+  margin: 0 -1px;
 }
 
 .no-projects-hint {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  font-size: 0.82rem;
+  font-size: var(--text-size-12);
   color: var(--color-text-muted);
   white-space: nowrap;
 }
@@ -1367,7 +1503,7 @@ async function createSession() {
   cursor: pointer;
   padding: 0;
   font: inherit;
-  font-size: 0.82rem;
+  font-size: var(--text-size-12);
   text-decoration: underline;
 }
 
@@ -1379,22 +1515,6 @@ async function createSession() {
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
-}
-
-.agent-selector-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.5rem 0.75rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-}
-
-.agent-label {
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--color-text-muted);
 }
 
 .composer-tool-btn {

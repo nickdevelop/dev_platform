@@ -1,28 +1,70 @@
-// Unit tests for the new session panel. 四个下拉（关联项目 / 工作树 / 协同团队 /
-// 提示词）都是 el-select：选项渲染在 Teleport 到 body 的浮层里，所以按组件树定位
-// （见 selectByTestId），不再读原生 <select> 的 value。
+// Unit tests for the new session panel. 上下文选择区位于输入框下方、靠左对齐，
+// 顺序为 Agent（或协同团队）→ 项目 → 工作树（仅 Git 项目显示），统一使用
+// ContextLabelPicker（label 触发器 + 带搜索框下拉面板）。
 //
-// 其余不变：the project and the agent backend each
-// occupy their own row, the backend is chosen through a segmented switch (never
-// a select or dropdown), the send-shortcut hint lives inside the textarea as
-// placeholder text, and the {backend, message?, model?} body is submitted with
-// no title. A failed creation is reported without navigating.
+// 其余不变：the send-shortcut hint lives inside the textarea as placeholder text,
+// and the {backend, message?, model?} body is submitted with no title. A failed
+// creation is reported without navigating.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import NewSessionPanel from '../features/chat/composer/NewSessionPanel.vue'
+import ContextLabelPicker from '../features/chat/composer/ContextLabelPicker.vue'
 import { useAgentsStore } from '../stores/agents'
 import { useProjectsStore } from '../stores/projects'
 import { useSessionsStore } from '../stores/sessions'
 import { usePromptsStore } from '../stores/prompts'
 import { useDraftsStore } from '../stores/drafts'
 import { clearModelCache } from '../shared/modelCache'
-import { optionHtml, optionLabels, pickOption, selectedValue, typeQuery } from './helpers/elSelect'
 import type { AgentInstance } from '../api/agents'
 import type { Project } from '../api/projects'
 import type { Capabilities } from '../api/sessions'
 import { installTestCSRF } from './csrf-fixture'
+
+function pickerByTestId(wrapper: VueWrapper<any>, testId: string): VueWrapper<any> {
+  const found = wrapper
+    .findAllComponents(ContextLabelPicker)
+    .find((entry) => entry.attributes('data-test') === testId)
+  if (!found) throw new Error(`下拉未渲染：${testId}`)
+  return found as VueWrapper<any>
+}
+
+async function openPickerMenu(wrapper: VueWrapper<any>, testId: string) {
+  const picker = pickerByTestId(wrapper, testId)
+  if (!picker.find(`[data-test="${testId}-menu"]`).exists()) {
+    await picker.find(`[data-test="${testId}-trigger"]`).trigger('click')
+    await flushPromises()
+  }
+  return picker
+}
+
+function selectedValue(wrapper: VueWrapper<any>, testId: string) {
+  return pickerByTestId(wrapper, testId).props('modelValue')
+}
+
+async function pickOption(wrapper: VueWrapper<any>, testId: string, value: unknown) {
+  const picker = await openPickerMenu(wrapper, testId)
+  const option = picker.find(`[role="option"][data-value="${String(value)}"]`)
+  if (!option.exists()) {
+    throw new Error(`下拉 ${testId} 中找不到选项值：${String(value)}`)
+  }
+  await option.trigger('click')
+  await flushPromises()
+}
+
+async function optionLabels(wrapper: VueWrapper<any>, testId: string) {
+  const picker = await openPickerMenu(wrapper, testId)
+  return picker
+    .findAll('.context-option-title')
+    .map((entry) => entry.text())
+}
+
+async function typeQuery(wrapper: VueWrapper<any>, testId: string, text: string) {
+  const picker = await openPickerMenu(wrapper, testId)
+  await picker.find(`[data-test="${testId}-search"]`).setValue(text)
+  await flushPromises()
+}
 
 function capabilities(overrides: Partial<Capabilities> = {}): Capabilities {
   return {
@@ -99,15 +141,11 @@ function setup(options: {
 }
 
 async function selectBackend(wrapper: ReturnType<typeof mount>, backend: string) {
-  const option = wrapper.find(`[data-test="agent-switch"] [data-backend="${backend}"]`)
-  if (option.exists()) {
-    await option.trigger('click')
-    await flushPromises()
-  }
+  await pickOption(wrapper, 'agent-picker', backend)
 }
 
 function backendButton(wrapper: ReturnType<typeof mount>, backend: string) {
-  return wrapper.find(`[data-test="agent-switch"] [data-backend="${backend}"]`)
+  return wrapper.find(`[data-test="agent-picker-menu"] [data-backend="${backend}"]`)
 }
 
 describe('NewSessionPanel', () => {
@@ -124,14 +162,12 @@ describe('NewSessionPanel', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders a segmented agent switch and a message composer, without a title or select', async () => {
+  it('renders label pickers for agent and project below the composer, without a title or legacy switch', async () => {
     const { wrapper } = setup()
     await flushPromises()
 
-    expect(wrapper.find('[data-test="agent-switch"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="agent-switch"] [data-backend="opencode-v2"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="agent-switch"] [data-backend="pi"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="agent-select"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="agent-picker"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="agent-switch"]').exists()).toBe(false)
     expect(wrapper.find('#first-message').exists()).toBe(true)
     expect(wrapper.find('#session-title').exists()).toBe(false)
     expect(wrapper.find('#backend-select').exists()).toBe(false)
@@ -139,23 +175,29 @@ describe('NewSessionPanel', () => {
     expect(wrapper.find('#new-session-model').exists()).toBe(false)
     expect(wrapper.find('[data-test="discover-sessions"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="project-select"]').exists()).toBe(true)
+
+    await openPickerMenu(wrapper, 'agent-picker')
+    expect(wrapper.find('[data-test="agent-picker-menu"] [data-backend="opencode-v2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="agent-picker-menu"] [data-backend="pi"]').exists()).toBe(true)
   })
 
-  it('places the agent switch on its own row directly below the project row', async () => {
+  it('places the context picker row below the composer in Agent → Project order', async () => {
     const { wrapper } = setup()
     await flushPromises()
 
     const form = wrapper.find('form.create-session')
     const groups = Array.from(form.element.children)
-      .slice(0, 3)
+      .slice(0, 2)
       .map((element) => element.className)
-    expect(groups[0]).toContain('project-selector-group')
-    expect(groups[1]).toContain('agent-selector-group')
-    expect(groups[2]).toContain('composer-frame')
+    expect(groups[0]).toContain('composer-frame')
+    expect(groups[1]).toContain('context-picker-row')
+
+    const row = form.find('[data-test="context-picker-row"]')
+    const pickerIds = row
+      .findAllComponents(ContextLabelPicker)
+      .map((entry: any) => entry.attributes('data-test'))
+    expect(pickerIds).toEqual(['agent-picker', 'project-select'])
     expect(wrapper.find('[data-test="prompt-select"]').exists()).toBe(false)
-    expect(form.find('.agent-selector-group [data-test="agent-switch"]').exists()).toBe(true)
-    // The agent switch is not part of the composer toolbar any more.
-    expect(form.find('.composer-tools [data-test="agent-switch"]').exists()).toBe(false)
   })
 
   it('shows the send shortcut hint inside the textarea placeholder, not below it', async () => {
@@ -312,12 +354,13 @@ describe('NewSessionPanel', () => {
     expect(createSpy).not.toHaveBeenCalled()
   })
 
-  it('hides a backend disabled platform-wide from the agent switch', async () => {
+  it('hides a backend disabled platform-wide from the agent picker', async () => {
     const { wrapper } = setup({ piEnabled: false })
     await flushPromises()
 
+    await openPickerMenu(wrapper, 'agent-picker')
     expect(backendButton(wrapper, 'pi').exists()).toBe(false)
-    expect(wrapper.findAll('[data-test="agent-switch"] [role="radio"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-test="agent-picker-menu"] [role="option"]')).toHaveLength(1)
     expect(backendButton(wrapper, 'opencode-v2').exists()).toBe(true)
     expect(backendButton(wrapper, 'opencode-v2').attributes('disabled')).toBeUndefined()
 
@@ -425,7 +468,7 @@ describe('NewSessionPanel', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="worktree-selector"]').exists()).toBe(true)
-    expect(optionLabels(wrapper, 'worktree-select')).toEqual(
+    expect(await optionLabels(wrapper, 'worktree-select')).toEqual(
       expect.arrayContaining(['主工作区', 'feature/login']),
     )
     await pickOption(wrapper, 'worktree-select', 5)
@@ -980,17 +1023,17 @@ describe('NewSessionPanel', () => {
     const { wrapper } = setup()
     await flushPromises()
 
-    // 1. Initially in agent mode: mode-agent is active, agent-switch exists
-    expect(wrapper.find('[data-test="mode-agent"]').classes()).toContain('bg-[var(--color-surface)]')
-    expect(wrapper.find('[data-test="agent-switch"]').exists()).toBe(true)
+    // 1. Initially in agent mode: mode-agent is active, agent-picker exists
+    expect(wrapper.find('[data-test="mode-agent"]').classes()).toContain('is-active')
+    expect(wrapper.find('[data-test="agent-picker"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="group-select"]').exists()).toBe(false)
 
     // 2. Click mode-collab button
     await wrapper.find('[data-test="mode-collab"]').trigger('click')
     await flushPromises()
 
-    // Now in collab mode: agent switch is hidden, group-select is rendered
-    expect(wrapper.find('[data-test="agent-switch"]').exists()).toBe(false)
+    // Now in collab mode: agent picker is hidden, group-select is rendered
+    expect(wrapper.find('[data-test="agent-picker"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="group-select"]').exists()).toBe(true)
 
     // 3. Mock groupsStore.createCollabSession
@@ -1062,39 +1105,29 @@ describe('NewSessionPanel', () => {
 
     it('narrows the options as the query grows, matching the sub-label too', async () => {
       const { wrapper } = await withProjects()
-      expect(optionLabels(wrapper, 'project-select')).toEqual(['alpha', 'beta', 'gamma'])
+      expect(await optionLabels(wrapper, 'project-select')).toEqual(['alpha', 'beta', 'gamma'])
 
-      // 库的默认过滤只认 label；路径挂在次级说明上，命中它也得留下（beta 的路径含 alpha）。
+      // 路径挂在次级说明上，命中它也得留下（beta 的路径含 alpha）。
       await typeQuery(wrapper, 'project-select', 'alpha')
-      expect(optionLabels(wrapper, 'project-select')).toEqual(['alpha', 'beta'])
+      expect(await optionLabels(wrapper, 'project-select')).toEqual(['alpha', 'beta'])
 
       await typeQuery(wrapper, 'project-select', 'gamma')
-      expect(optionLabels(wrapper, 'project-select')).toEqual(['gamma'])
+      expect(await optionLabels(wrapper, 'project-select')).toEqual(['gamma'])
 
-      // 清空搜索回到全量：el-select 收起时把空串交回 filter-method。
       await typeQuery(wrapper, 'project-select', '')
-      expect(optionLabels(wrapper, 'project-select')).toEqual(['alpha', 'beta', 'gamma'])
+      expect(await optionLabels(wrapper, 'project-select')).toEqual(['alpha', 'beta', 'gamma'])
     })
 
-    it('wraps the matched text and escapes anything that is not plain text', async () => {
+    it('renders untrusted project names as plain text without injecting HTML', async () => {
       const { wrapper } = await withProjects()
-      await typeQuery(wrapper, 'project-select', 'alpha')
-      // 命中的主标题包成语义色块，样式见 shared/styles/entity-editor.css。
-      expect(optionHtml(wrapper, 'project-select')).toContain(
-        '<span class="entity-option-hit">alpha</span>',
-      )
-
       useProjectsStore().projects = [
         { id: 4, name: '<img src=x onerror=alert(1)>', path: '/srv/x' },
       ] as Project[]
       await flushPromises()
       await typeQuery(wrapper, 'project-select', 'img')
-      const html = optionHtml(wrapper, 'project-select')
-      // 选项文案里有项目名这类用户可控内容，高亮必须先转义再插标签：
-      // 尖括号只剩实体，标签不会真的被浏览器建出来。
-      expect(html).not.toContain('<img')
-      expect(html).toContain('&lt;')
-      expect(html).toContain('<span class="entity-option-hit">img</span>')
+      const menuHtml = wrapper.find('[data-test="project-select-menu"]').element.innerHTML
+      expect(menuHtml).not.toContain('<img')
+      expect(menuHtml).toContain('&lt;img')
     })
   })
 
