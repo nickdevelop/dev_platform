@@ -149,13 +149,24 @@ describe('Desktop Connections & ConnectionSettings', () => {
     expect(openTabsStore.tabs.length).toBe(1)
     expect(authStore.authenticated).toBe(true)
 
-    // Test closing rem-1
-    await wrapper.find('[data-test="btn-close-rem-1"]').trigger('click')
+    // Test closing rem-1 (now inside the row's 「更多」 dropdown)
+    const rows = wrapper.findAll('tbody tr')
+    const rem1Row = rows.find((r) => r.text().includes('团队开发服'))
+    expect(rem1Row).toBeDefined()
+    await rem1Row!.find('button[aria-label="更多操作"]').trigger('click')
+    await nextTick()
+    const closeItem = Array.from(document.querySelectorAll<HTMLElement>('[data-test="btn-close-rem-1"]')).pop()
+    expect(closeItem).toBeDefined()
+    closeItem!.click()
     await nextTick()
     expect(mockApi.closeConnection).toHaveBeenCalledWith('rem-1')
 
-    // Test setting rem-1 as shortcut default
-    await wrapper.find('[data-test="btn-shortcut-rem-1"]').trigger('click')
+    // Test setting rem-1 as shortcut default (inside 「更多」 dropdown)
+    await rem1Row!.find('button[aria-label="更多操作"]').trigger('click')
+    await nextTick()
+    const shortcutItem = Array.from(document.querySelectorAll<HTMLElement>('[data-test="btn-shortcut-rem-1"]')).pop()
+    expect(shortcutItem).toBeDefined()
+    shortcutItem!.click()
     await nextTick()
     expect(mockApi.setShortcutConnection).toHaveBeenCalledWith('rem-1')
   })

@@ -43,6 +43,9 @@ export const useChatsStore = defineStore('chats', {
     groupsLoading: false,
     groupsError: '',
     selectedGroupId: null as number | null,
+    // Persistent left-column filter for the /chat workbench so navigating
+    // between /chat and /chat/:chatId never resets the selected assistant.
+    assistantFilter: 'all' as 'all' | number,
     chats: [] as Chat[],
     total: 0,
     loading: false,
@@ -123,6 +126,10 @@ export const useChatsStore = defineStore('chats', {
     // conversation list changed outside this store.
     invalidateList() {
       this.listNonce++
+    },
+
+    setAssistantFilter(filter: 'all' | number) {
+      this.assistantFilter = filter
     },
 
     async loadChats(groupId?: number) {

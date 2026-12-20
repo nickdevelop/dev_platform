@@ -404,8 +404,9 @@ async function handleUnregister(project: Project) {
 .project-info-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
+  line-height: 1.3;
 }
 
 .project-name-row {

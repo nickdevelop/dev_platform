@@ -13,7 +13,7 @@
 // identical.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Box, Monitor, Plus, Refresh, Search, SetUp } from '@element-plus/icons-vue'
+import { ArrowDown, Box, Monitor, Plus, Refresh, Search, SetUp } from '@element-plus/icons-vue'
 import { useTerminalStore } from '../../stores/terminal'
 import { useProjectTerminalStore } from '../../stores/projectTerminal'
 import { type TerminalServer, testServerConnection } from '../../api/terminal'
@@ -304,6 +304,15 @@ function openTerminalForServer(server: TerminalServer) {
 async function onDialogSaved() {
   showDialog.value = false
   await terminalStore.loadServers()
+}
+function handleServerMoreCommand(cmd: string, server: TerminalServer) {
+  if (cmd === 'test') {
+    void onTestServer(server)
+  } else if (cmd === 'edit') {
+    openEditDialog(server)
+  } else if (cmd === 'delete') {
+    void removeServer(server)
+  }
 }
 </script>
 
@@ -685,9 +694,9 @@ async function onDialogSaved() {
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" width="172" align="right" fixed="right">
+          <el-table-column label="操作" width="152" align="right" fixed="right">
             <template #default="{ row }">
-              <div class="inline-flex items-center gap-1">
+              <div class="inline-flex items-center">
                 <el-button
                   v-if="isDesktopTerminalAvailable"
                   link
@@ -708,25 +717,32 @@ async function onDialogSaved() {
                 >
                   测试
                 </el-button>
-                <el-button
-                  v-if="isDesktopTerminalAvailable"
-                  link
-                  type="primary"
-                  size="small"
-                  data-test="edit-server-btn"
-                  @click="openEditDialog(row as TerminalServer)"
+                <el-dropdown
+                  trigger="click"
+                  @command="(cmd: string) => handleServerMoreCommand(cmd, row as TerminalServer)"
                 >
-                  编辑
-                </el-button>
-                <el-button
-                  link
-                  type="danger"
-                  size="small"
-                  data-test="delete-server-btn"
-                  @click="removeServer(row as TerminalServer)"
-                >
-                  删除
-                </el-button>
+                  <el-button link size="small" aria-label="更多操作">
+                    更多<el-icon><ArrowDown /></el-icon>
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item
+                        v-if="isDesktopTerminalAvailable"
+                        command="edit"
+                        data-test="edit-server-btn"
+                      >
+                        编辑
+                      </el-dropdown-item>
+                      <el-dropdown-item
+                        command="delete"
+                        :divided="isDesktopTerminalAvailable"
+                        data-test="delete-server-btn"
+                      >
+                        删除
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </div>
             </template>
           </el-table-column>

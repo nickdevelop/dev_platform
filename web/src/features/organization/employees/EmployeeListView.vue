@@ -267,27 +267,28 @@ const emptyHint = computed(() =>
 
         <div class="list-band-table">
           <el-table :data="pagedEmployees" row-key="id" height="100%" data-test="employee-table">
-            <el-table-column label="AI 员工 / 岗位" min-width="190" show-overflow-tooltip>
+            <el-table-column label="AI 员工 / 岗位" min-width="260" show-overflow-tooltip>
               <template #default="{ row }">
-                <div class="flex items-center gap-2.5 min-w-0">
+                <div class="flex items-center gap-2 min-w-0">
                   <span
                     class="row-color-bar"
                     :style="{ background: row.color || 'var(--color-primary)' }"
                     aria-hidden="true"
                   />
-                  <span class="font-medium text-foreground truncate">{{ row.name }}</span>
-                  <span class="id-chip font-mono">#{{ row.id }}</span>
+                  <div class="row-two-line">
+                    <div class="row-line-main">
+                      <span class="font-medium text-foreground truncate">{{ row.name }}</span>
+                      <span class="id-chip font-mono">#{{ row.id }}</span>
+                    </div>
+                    <span class="row-line-sub truncate">
+                      {{ row.description || '专职数字员工' }}
+                    </span>
+                  </div>
                 </div>
               </template>
             </el-table-column>
 
-            <el-table-column label="岗位职责" min-width="200" show-overflow-tooltip>
-              <template #default="{ row }">
-                <span class="text-platform-text-muted">{{ row.description || '专职数字员工 / 协同专家角色' }}</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="执行引擎" width="164">
+            <el-table-column label="执行引擎" width="156">
               <template #default="{ row }">
                 <span class="engine-chip">
                   <BackendIcon :backend="row.backend || 'llm'" class="engine-icon" />
@@ -302,17 +303,9 @@ const emptyHint = computed(() =>
               </template>
             </el-table-column>
 
-            <el-table-column label="人设与规范" min-width="150" show-overflow-tooltip>
+            <el-table-column label="操作" width="104" align="right" fixed="right">
               <template #default="{ row }">
-                <span :class="row.promptId ? 'text-foreground' : 'text-platform-text-muted'">
-                  {{ personaLabel(row as AgentRole) }}
-                </span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="操作" width="124" align="right" fixed="right">
-              <template #default="{ row }">
-                <div class="inline-flex items-center gap-1">
+                <div class="inline-flex items-center">
                   <el-button
                     link
                     type="primary"
@@ -433,5 +426,25 @@ const emptyHint = computed(() =>
   width: 14px;
   height: 14px;
   flex: none;
+}
+
+.row-two-line {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.row-line-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.row-line-sub {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
 }
 </style>

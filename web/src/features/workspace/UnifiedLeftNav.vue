@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowDown,
   ArrowRight,
+  ChatDotRound,
   Clock,
   Connection,
   Fold,
@@ -111,9 +112,12 @@ onMounted(() => {
   }
 })
 
-// Active route checks for the 5 primary entries
+// Active route checks for the primary entries
 const isNewSessionActive = computed(
   () => route?.name === 'session-new' || route?.name === 'session-new-global',
+)
+const isChatActive = computed(
+  () => route?.meta?.chat === true || (route?.path?.startsWith('/chat') ?? false),
 )
 const isTasksActive = computed(
   () => route?.meta?.tasks === true || (route?.path?.startsWith('/tasks') ?? false),
@@ -130,9 +134,6 @@ const isOrgActive = computed(
 const isMcpActive = computed(
   () => route?.meta?.mcp === true || (route?.path?.startsWith('/mcp') ?? false),
 )
-
-const tasksBadgeCount = computed(() => tasksStore.tasks.length)
-const mcpBadgeCount = computed(() => mcpStore.servers.filter((s) => s.enabled).length)
 
 // Live-reconciled recent sessions across projects
 const reconciledRecent = computed(() => {
@@ -281,7 +282,7 @@ async function handleLogoutClick() {
       />
     </div>
 
-    <!-- Primary Navigation (5 items) -->
+    <!-- Primary Navigation (6 items) -->
     <nav class="primary-nav" aria-label="功能入口" data-test="primary-nav">
       <button
         type="button"
@@ -297,13 +298,23 @@ async function handleLogoutClick() {
       <button
         type="button"
         class="nav-item"
+        :class="{ active: isChatActive }"
+        data-test="nav-chat"
+        @click="navigateTo('chat')"
+      >
+        <el-icon class="nav-icon"><ChatDotRound /></el-icon>
+        <span class="nav-label">对话</span>
+      </button>
+
+      <button
+        type="button"
+        class="nav-item"
         :class="{ active: isTasksActive }"
         data-test="nav-tasks"
         @click="navigateTo('tasks')"
       >
         <el-icon class="nav-icon"><Clock /></el-icon>
         <span class="nav-label">任务</span>
-        <span v-if="tasksBadgeCount > 0" class="nav-badge font-mono">{{ tasksBadgeCount }}</span>
       </button>
 
       <button
@@ -337,7 +348,6 @@ async function handleLogoutClick() {
       >
         <el-icon class="nav-icon"><Grid /></el-icon>
         <span class="nav-label">MCP 与技能</span>
-        <span v-if="mcpBadgeCount > 0" class="nav-badge font-mono">{{ mcpBadgeCount }}</span>
       </button>
     </nav>
 

@@ -34,9 +34,9 @@
 │ UnifiedLeft  │ ┌───────────────────────────────────────┐ │ 仅会话 / 新建会话   │
 │ Nav (248px)  │ │ .page-header（通栏白底，1px 底边线）   │ │ 路由挂载：           │
 │              │ │   [标题 20px/600] [徽章?]     .actions │ │ WorkspaceDockPanel  │
-│ [主入口 5项]  │ │   .page-subtitle 12px 一句话职责      │ │                     │
+│ [主入口 6项]  │ │   .page-subtitle 12px 一句话职责      │ │                     │
 │  新建会话     │ ╞═══════════════════════════════════════╡ │ · FileSidebar (full)│
-│  任务         │ │ .page-tabs-bar?（Org 6项 / MCP 4项）   │ │ · 文件/Diff/Artifact │
+│  对话         │ │ .page-tabs-bar?（Org 6项 / MCP 4项）   │ │ · 文件/Diff/Artifact │
 │  知识库       │ ├───────────────────────────────────────┤ │ · + Quick Open      │
 │  组织与团队   │ │ L0 画布（--color-bg 灰底，100% 铺满）  │ │ · 最大化 / 收起      │
 │  MCP 与技能   │ │  ┌─ L1 .surface-card / Master-Detail ┐│ │                     │
@@ -51,7 +51,7 @@
 
 | 层级 | 组成与实现 | 菜单组织与契约 |
 |---|---|---|
-| **① 统一左侧导航（UnifiedLeftNav）** | `UnifiedLeftNav.vue`（默认 `248px`，支持 `200~320px` 拖拽、双击复位与 `Alt+1` 收折），L2 `--color-surface-muted` 底纹 + 1px 右边线 | 分四个固定纵向区段：<br>• **顶部主入口（5 项）**：`新建会话`、`任务`（含数量徽标）、`知识库`、`组织与团队`、`MCP 与技能`（含已启用计数）<br>• **最近会话（跨项目）**：调用 `GET /api/sessions/recent` 优先置顶运行时与待审批会话<br>• **项目树（单展开手风琴）**：`ProjectTree.vue` 同一时间仅展开 1 个项目，头部含「显示任务会话」`el-switch size="small"` 与「管理」按钮（整合新建/打开目录到 `ProjectsManagementDialog`）<br>• **底栏（3 键）**：`设置`（呼出 `SettingsModal`）、`连接`（桌面端 `el-popover` 切换连接；Web 端禁用）、`退出` |
+| **① 统一左侧导航（UnifiedLeftNav）** | `UnifiedLeftNav.vue`（默认 `248px`，支持 `200~320px` 拖拽、双击复位与 `Alt+1` 收折），L2 `--color-surface-muted` 底纹 + 1px 右边线 | 分四个固定纵向区段：<br>• **顶部主入口（6 项）**：`新建会话`、`对话`（左助手清单 / 中对话界面 / 右会话清单三列布局，对话区对齐会话对话紧凑边距）、`任务`、`知识库`、`组织与团队`、`MCP 与技能`<br>• **最近会话（跨项目）**：调用 `GET /api/sessions/recent` 优先置顶运行时与待审批会话<br>• **项目树（单展开手风琴）**：`ProjectTree.vue` 同一时间仅展开 1 个项目，头部含「显示任务会话」`el-switch size="small"` 与「管理」按钮（整合新建/打开目录到 `ProjectsManagementDialog`）<br>• **底栏（3 键）**：`设置`（呼出 `SettingsModal`）、`连接`（桌面端 `el-popover` 切换连接；Web 端禁用）、`退出` |
 | **② 主内容区（Center Stage）** | `.page-header` + 可选 `.page-tabs-bar` + 主体区（`.page-list-body` 或 `.page-scroll-body`） | • **组织与 MCP**：顶部通栏 `.page-header` + `.page-tabs-bar`（组织 6 Tab / MCP 4 Tab）<br>• **任务中心**：`TasksView` 按路由分发 Type 01 全宽总览表（`TaskListPage`）、Type 02 双 Tab 详情（`TaskDetailView`）、统一新建/编辑双栏表单（`TaskFormPage`）及标准抽屉（`TaskRunDrawer`）<br>• **知识库**：`KnowledgeView` 按路由分发 Type 01 全宽总览台（`KnowledgeOverviewPage`，4 指标条 + `ListToolbar` + 表格）、专注双栏阅读编辑工作台（`KnowledgeWorkspacePage`，页头快速切换器 + 可折叠目录树 + 全宽 Markdown 预览/源码编辑）及 Type 03 滑出抽屉（`KnowledgeOrganizerDrawer`，520px `el-drawer`）<br>• **工作区首页 `/`**：渲染 `EmptyWorkspace` 居中空态卡（快捷新建会话与终端入口） |
 | **③ 右侧工作空间与设置弹窗** | `WorkspaceDockPanel.vue`（仅会话/新建会话路由挂载，支持 `Alt+2`）与 `SettingsModal.vue`（1040×760 居中模态） | • `WorkspaceDockPanel` 内部通过 `FileSidebar view-mode="full"` 集成全量文件树与 Git 变更（不再拆出独立第 5 栏，移除工作区锁定按钮），支持 `+` 快速打开（`Ctrl+P`）与最大化切换<br>• `SettingsModal` 左侧固定 `204px` 导航（3 大组 9 个一级入口：偏好与交互 / 环境与连接 / AI 能力与引擎，含关键词搜索，移除左栏二级展开树与调试路由提示）：外观与显示、文档与写作（PlantUML + 提示词润色）、快捷键（桌面端）、服务连接、服务代理、终端与 SSH（内分 3 Tab）、模型服务（顶栏横向快切条）、Agent 配置（顶栏横排 + 内分 4 Tab）、引擎与插件（顶栏 3 Tab + 只读说明默认折叠） |
 

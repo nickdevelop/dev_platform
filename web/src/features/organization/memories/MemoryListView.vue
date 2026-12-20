@@ -360,13 +360,15 @@ const vectorizedCountOnPage = computed(
             height="100%"
             data-test="memory-table"
           >
-            <el-table-column label="标题与摘要" min-width="260">
+            <el-table-column label="记忆标题" min-width="260" show-overflow-tooltip>
               <template #default="{ row }">
                 <div class="mem-title-cell">
-                  <span class="font-medium text-foreground" :data-test="`memory-title-${row.id}`">
+                  <span class="font-medium text-foreground truncate" :data-test="`memory-title-${row.id}`">
                     {{ row.title }}
                   </span>
-                  <span class="mem-preview text-platform-text-muted">{{ row.content }}</span>
+                  <span class="mem-sub text-platform-text-muted truncate">
+                    {{ sourceLabel(row.source) }} · {{ row.hasEmbedding ? '已向量化' : '文本' }}
+                  </span>
                 </div>
               </template>
             </el-table-column>
@@ -420,14 +422,6 @@ const vectorizedCountOnPage = computed(
               </template>
             </el-table-column>
 
-            <el-table-column label="来源 / 向量" width="128">
-              <template #default="{ row }">
-                <span class="text-platform-text-muted">
-                  {{ sourceLabel(row.source) }} · {{ row.hasEmbedding ? '已向量化' : '文本' }}
-                </span>
-              </template>
-            </el-table-column>
-
             <el-table-column label="更新时间" width="144" align="right">
               <template #default="{ row }">
                 <span class="font-mono text-platform-text-muted">
@@ -436,7 +430,7 @@ const vectorizedCountOnPage = computed(
               </template>
             </el-table-column>
 
-            <el-table-column label="操作" width="124" align="right" fixed="right">
+            <el-table-column label="操作" width="104" align="right" fixed="right">
               <template #default="{ row }">
                 <div class="inline-flex items-center">
                   <el-button link size="small" type="primary" @click="openEditDialog(row as MemoryItem)">编辑</el-button>
@@ -514,8 +508,13 @@ const vectorizedCountOnPage = computed(
 .mem-title-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
+  line-height: 1.3;
+}
+
+.mem-sub {
+  font-size: var(--text-size-11);
 }
 
 .memory-list-body {

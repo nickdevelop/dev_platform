@@ -75,7 +75,11 @@ describe('Service Proxies UI Components', () => {
     const wrapper = mount(ProxySettings)
     await flushPromises()
 
-    await wrapper.find('[data-test="btn-delete-proxy-7"]').trigger('click')
+    await wrapper.find('button[aria-label="更多操作"]').trigger('click')
+    await flushPromises()
+    const deleteItem = inBodyAll('[data-test="btn-delete-proxy-7"]').pop()
+    expect(deleteItem).toBeDefined()
+    deleteItem?.click()
     await flushPromises()
 
     // ElMessageBox 挂在 document 上，不在组件树里。

@@ -151,16 +151,18 @@ onMounted(load)
       >
         <el-table-column label="会话" min-width="200">
           <template #default="{ row }">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="text-xs font-medium text-platform-text truncate" :title="row.title">
-                {{ row.title || '(未命名会话)' }}
-              </span>
-              <code class="font-mono text-platform-text-muted shrink-0">{{ row.sessionId.slice(0, 8) }}</code>
-            </div>
-            <div class="flex items-center gap-2.5 mt-0.5 text-platform-text-muted min-w-0">
-              <span class="truncate" :title="row.directory">{{ row.directory }}</span>
-              <span v-if="row.model" class="shrink-0">{{ row.model }}</span>
-              <span class="shrink-0 tabular-nums">{{ row.messageCount }} 条记录</span>
+            <div class="flex flex-col gap-px leading-tight min-w-0">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="font-medium text-platform-text truncate" :title="row.title">
+                  {{ row.title || '(未命名会话)' }}
+                </span>
+                <code class="font-mono text-platform-text-muted shrink-0">{{ row.sessionId.slice(0, 8) }}</code>
+              </div>
+              <div class="flex items-center gap-2 text-platform-text-muted min-w-0">
+                <span class="truncate" :title="row.directory">{{ row.directory }}</span>
+                <span v-if="row.model" class="shrink-0">{{ row.model }}</span>
+                <span class="shrink-0 tabular-nums">{{ row.messageCount }} 条</span>
+              </div>
             </div>
           </template>
         </el-table-column>

@@ -9,7 +9,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ChatLineRound, Plus } from '@element-plus/icons-vue'
+import { ArrowDown, ChatLineRound, Plus } from '@element-plus/icons-vue'
 import type {
   BotChannel,
   CreateBotChannelInput,
@@ -386,6 +386,16 @@ async function confirmResetContext(channel: BotChannel) {
   }
 }
 
+async function handleChannelMoreCommand(cmd: string, channel: BotChannel) {
+  if (cmd === 'reset-context') {
+    await confirmResetContext(channel)
+  } else if (cmd === 'edit') {
+    openEdit(channel)
+  } else if (cmd === 'delete') {
+    await confirmDeleteChannel(channel)
+  }
+}
+
 async function confirmDeleteChannel(channel: BotChannel) {
   try {
     await ElMessageBox.confirm(
@@ -613,18 +623,9 @@ async function confirmDeleteChannel(channel: BotChannel) {
               </template>
             </el-table-column>
 
-            <el-table-column label="操作" width="256" fixed="right" align="right">
+            <el-table-column label="操作" width="164" fixed="right" align="right">
               <template #default="{ row }">
-                <div class="inline-flex items-center gap-1">
-                  <el-button
-                    link
-                    size="small"
-                    type="primary"
-                    :data-test="`btn-qr-channel-${row.id}`"
-                    @click="openQrDialog(asChannel(row))"
-                  >
-                    {{ row.hasCredentials ? '重连' : '扫码' }}
-                  </el-button>
+                <div class="inline-flex items-center">
                   <el-button
                     link
                     size="small"
@@ -637,28 +638,43 @@ async function confirmDeleteChannel(channel: BotChannel) {
                   <el-button
                     link
                     size="small"
-                    :data-test="`btn-new-context-channel-${row.id}`"
-                    @click="confirmResetContext(asChannel(row))"
+                    type="primary"
+                    :data-test="`btn-qr-channel-${row.id}`"
+                    @click="openQrDialog(asChannel(row))"
                   >
-                    新会话
+                    {{ row.hasCredentials ? '重连' : '扫码' }}
                   </el-button>
-                  <el-button
-                    link
-                    size="small"
-                    :data-test="`btn-edit-channel-${row.id}`"
-                    @click="openEdit(asChannel(row))"
+                  <el-dropdown
+                    trigger="click"
+                    @command="(cmd: string) => handleChannelMoreCommand(cmd, asChannel(row))"
                   >
-                    编辑
-                  </el-button>
-                  <el-button
-                    link
-                    size="small"
-                    type="danger"
-                    :data-test="`btn-delete-channel-${row.id}`"
-                    @click="confirmDeleteChannel(asChannel(row))"
-                  >
-                    删除
-                  </el-button>
+                    <el-button link size="small" aria-label="更多操作">
+                      更多<el-icon><ArrowDown /></el-icon>
+                    </el-button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item
+                          command="reset-context"
+                          :data-test="`btn-new-context-channel-${row.id}`"
+                        >
+                          新会话
+                        </el-dropdown-item>
+                        <el-dropdown-item
+                          command="edit"
+                          :data-test="`btn-edit-channel-${row.id}`"
+                        >
+                          编辑
+                        </el-dropdown-item>
+                        <el-dropdown-item
+                          command="delete"
+                          divided
+                          :data-test="`btn-delete-channel-${row.id}`"
+                        >
+                          删除
+                        </el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
                 </div>
               </template>
             </el-table-column>
@@ -740,8 +756,9 @@ async function confirmDeleteChannel(channel: BotChannel) {
 .channel-binding-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
+  line-height: 1.3;
 }
 
 .channel-title-line {

@@ -197,6 +197,10 @@ const rightDockStyle = computed(() => {
 const missingProject = computed(
   () => ready.value && projectId.value !== null && !projects.byId(projectId.value),
 )
+const routeViewKey = computed(() =>
+  route.meta.chat === true ? 'chat-workbench' : route.fullPath,
+)
+
 const fullHeightPane = computed(() => route.meta.fullHeight === true)
 
 function onAddCodeCommentFromDock(card: any) {
@@ -574,7 +578,7 @@ async function logout() {
           <component
             :is="Component"
             v-if="Component"
-            :key="route.fullPath"
+            :key="routeViewKey"
             :hide-side-rail="true"
             @created="onCreated"
           />

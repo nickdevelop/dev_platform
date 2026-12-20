@@ -274,10 +274,12 @@ const emptyState = computed<'loading' | 'filtered' | 'empty'>(() => {
                   {{ item.type === 'role' ? '角色' : '流程' }}
                 </el-tag>
               </div>
-              <p class="prompt-item-desc">{{ item.description || '暂无描述' }}</p>
-              <span class="prompt-item-time font-mono">
-                {{ formatListTime(item.updatedAt || item.createdAt) }}
-              </span>
+              <div class="prompt-item-sub">
+                <span class="prompt-item-desc">{{ item.description || '暂无描述' }}</span>
+                <span class="prompt-item-time font-mono">
+                  {{ formatListTime(item.updatedAt || item.createdAt) }}
+                </span>
+              </div>
             </button>
           </div>
         </aside>
@@ -458,7 +460,7 @@ const emptyState = computed<'loading' | 'filtered' | 'empty'>(() => {
 .prompt-item {
   position: relative;
   width: 100%;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: transparent;
@@ -468,7 +470,8 @@ const emptyState = computed<'loading' | 'filtered' | 'empty'>(() => {
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
+  line-height: 1.3;
   transition: background-color 0.12s ease-out, border-color 0.12s ease-out;
 }
 
@@ -507,8 +510,16 @@ const emptyState = computed<'loading' | 'filtered' | 'empty'>(() => {
   font-weight: 600;
 }
 
+.prompt-item-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
 .prompt-item-desc {
-  margin: 0;
+  min-width: 0;
   font-size: var(--text-size-11);
   color: var(--color-text-muted);
   overflow: hidden;
@@ -517,6 +528,7 @@ const emptyState = computed<'loading' | 'filtered' | 'empty'>(() => {
 }
 
 .prompt-item-time {
+  flex: none;
   font-size: var(--text-size-10);
   color: var(--color-text-muted);
 }

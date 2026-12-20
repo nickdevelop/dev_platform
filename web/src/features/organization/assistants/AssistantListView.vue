@@ -303,48 +303,35 @@ const emptyHint = computed(() =>
 
         <div class="list-band-table">
           <el-table :data="pagedAssistants" row-key="id" height="100%" data-test="assistant-table">
-            <el-table-column label="AI 助手" min-width="200" show-overflow-tooltip>
+            <el-table-column label="AI 助手" min-width="260" show-overflow-tooltip>
               <template #default="{ row }">
-                <div class="flex items-center gap-2.5 min-w-0">
+                <div class="flex items-center gap-2 min-w-0">
                   <span class="row-avatar select-none">{{ getAssistantIcon(row as ChatGroup) }}</span>
-                  <span class="font-medium text-foreground truncate">{{ row.name }}</span>
-                  <el-tag
-                    v-if="row.systemKey"
-                    type="info"
-                    effect="plain"
-                    disable-transitions
-                  >
-                    系统内置
-                  </el-tag>
-                  <span class="id-chip font-mono">#{{ row.id }}</span>
+                  <div class="row-two-line">
+                    <div class="row-line-main">
+                      <span class="font-medium text-foreground truncate">{{ row.name }}</span>
+                      <el-tag
+                        v-if="row.systemKey"
+                        type="info"
+                        effect="plain"
+                        disable-transitions
+                      >
+                        系统内置
+                      </el-tag>
+                      <span class="id-chip font-mono">#{{ row.id }}</span>
+                    </div>
+                    <div class="row-line-sub truncate">
+                      <span class="font-mono">{{ getModelDisplayName(row.defaultModelId) }}</span>
+                      <span v-if="getPromptDisplayName(row.promptId)">
+                        · {{ getPromptDisplayName(row.promptId) }}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </template>
             </el-table-column>
 
-            <el-table-column label="人设来源" min-width="180" show-overflow-tooltip>
-              <template #default="{ row }">
-                <span class="text-platform-text-muted">{{ personaSummary(row as ChatGroup) }}</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="运行模型" width="170" show-overflow-tooltip>
-              <template #default="{ row }">
-                <span class="font-mono">{{ getModelDisplayName(row.defaultModelId) }}</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="提示词规范" min-width="150" show-overflow-tooltip>
-              <template #default="{ row }">
-                <span v-if="getPromptDisplayName(row.promptId)" class="text-foreground">
-                  {{ getPromptDisplayName(row.promptId) }}
-                </span>
-                <span v-else class="text-platform-text-muted">
-                  {{ row.systemPrompt ? '内联人设' : '通用' }}
-                </span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="加入快捷助手" width="128" align="center">
+            <el-table-column label="加入快捷助手" width="116" align="center">
               <template #default="{ row }">
                 <el-switch
                   size="small"
@@ -366,9 +353,9 @@ const emptyHint = computed(() =>
               </template>
             </el-table-column>
 
-            <el-table-column label="操作" width="124" align="right" fixed="right">
+            <el-table-column label="操作" width="104" align="right" fixed="right">
               <template #default="{ row }">
-                <div class="inline-flex items-center gap-1">
+                <div class="inline-flex items-center">
                   <el-button
                     link
                     type="primary"
@@ -480,6 +467,26 @@ const emptyHint = computed(() =>
 
 .persona-summary {
   margin: 0;
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+}
+
+.row-two-line {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.row-line-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.row-line-sub {
   font-size: var(--text-size-11);
   color: var(--color-text-muted);
 }

@@ -302,16 +302,6 @@ const emptyHint = computed(() =>
                   <span class="flow-node-label">协同任务</span>
                   <span class="flow-node-value font-mono">{{ team.taskCount || 0 }} 项</span>
                 </div>
-                <el-button
-                  link
-                  type="primary"
-                  size="small"
-                  class="flow-edit-link"
-                  :disabled="loadingDetail"
-                  @click="openEdit(team as Group)"
-                >
-                  查看与调整编制 →
-                </el-button>
               </div>
             </article>
           </div>
@@ -374,17 +364,17 @@ const emptyHint = computed(() =>
 .team-topo-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 
 .team-topo-card {
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
-  padding: 12px 14px;
+  padding: 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
   transition: border-color 0.12s ease-out;
 }
 
@@ -439,24 +429,27 @@ const emptyHint = computed(() =>
 }
 
 .team-topo-desc {
-  margin: 3px 0 0;
-  font-size: var(--text-size-12);
+  margin: 1px 0 0;
+  font-size: var(--text-size-11);
   color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .team-topo-actions {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
 }
 
 .team-topo-flow {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  padding: 8px 12px;
+  padding: 5px 10px;
   background: var(--color-surface-muted);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -464,9 +457,10 @@ const emptyHint = computed(() =>
 
 .flow-node {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 4px 10px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);

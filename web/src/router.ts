@@ -15,6 +15,7 @@ import EmptyWorkspace from './features/workspace/EmptyWorkspace.vue'
 import LoginView from './views/LoginView.vue'
 import NewSessionPanel from './features/chat/composer/NewSessionPanel.vue'
 import SessionChatPanel from './features/chat/SessionChatPanel.vue'
+import ChatPanel from './features/chat/pure/ChatPanel.vue'
 import McpSettingsView from './features/mcp/McpSettingsView.vue'
 import McpView from './features/mcp/McpView.vue'
 import OrgPromptsView from './features/organization/prompts/OrgPromptsView.vue'
@@ -57,11 +58,16 @@ export function createAppRouter() {
           },
           {
             path: 'chat',
-            redirect: { name: 'home' },
+            name: 'chat',
+            component: ChatPanel,
+            meta: { chat: true, fullHeight: true },
           },
           {
             path: 'chat/:chatId',
-            redirect: { name: 'home' },
+            name: 'chat-detail',
+            component: ChatPanel,
+            meta: { chat: true, fullHeight: true },
+            props: (route) => ({ chatId: Number(route.params.chatId) }),
           },
           {
             path: 'org',

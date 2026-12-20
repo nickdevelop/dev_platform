@@ -230,8 +230,11 @@ describe('TerminalSettingsView Component', () => {
   it('opens delete confirmation and deletes server', async () => {
     const { wrapper, terminalStore } = await mountView(true)
 
-    const deleteBtn = wrapper.find('[data-test="delete-server-btn"]')
-    await deleteBtn.trigger('click')
+    await wrapper.find('button[aria-label="更多操作"]').trigger('click')
+    await flushPromises()
+    const deleteItem = Array.from(document.querySelectorAll<HTMLElement>('[data-test="delete-server-btn"]')).pop()
+    expect(deleteItem).toBeDefined()
+    deleteItem?.click()
     await flushPromises()
 
     // ElMessageBox 挂在 document 上，不在组件树里。

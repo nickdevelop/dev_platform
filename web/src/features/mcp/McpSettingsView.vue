@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  ArrowDown,
   Connection,
   CopyDocument,
   Plus,
@@ -403,6 +404,14 @@ async function handleTestExisting(server: McpServer) {
     ElMessage.error(err?.message || `测试「${server.name}」失败`)
   } finally {
     testingId.value = 0
+  }
+}
+
+async function handleServerMoreCommand(cmd: string, server: McpServer) {
+  if (cmd === 'reconnect') {
+    await handleReconnect(server)
+  } else if (cmd === 'delete') {
+    await handleDelete(server)
   }
 }
 
@@ -846,7 +855,7 @@ function statusDotClass(status: string): string {
               </template>
             </el-table-column>
 
-            <el-table-column label="暴露名称 / 别称" min-width="210">
+            <el-table-column label="工具名称 / 摘要" min-width="280" show-overflow-tooltip>
               <template #default="{ row }">
                 <div class="srv-name-cell">
                   <div class="tool-name-inline">
@@ -854,7 +863,13 @@ function statusDotClass(status: string): string {
                     <el-tag v-if="row.alias" type="warning" effect="light" disable-transitions>别称</el-tag>
                     <el-tag v-if="row.readOnly" type="info" effect="plain" disable-transitions>只读</el-tag>
                   </div>
-                  <span v-if="row.alias" class="srv-slug font-mono">原名: {{ row.rawName }}</span>
+                  <span class="srv-slug truncate">
+                    <template v-if="row.alias">
+                      <span class="font-mono">原名: {{ row.rawName }}</span>
+                      <span v-if="row.description"> · {{ row.description }}</span>
+                    </template>
+                    <template v-else>{{ row.description || '—' }}</template>
+                  </span>
                 </div>
               </template>
             </el-table-column>
@@ -868,13 +883,7 @@ function statusDotClass(status: string): string {
               </template>
             </el-table-column>
 
-            <el-table-column label="描述" min-width="240" show-overflow-tooltip>
-              <template #default="{ row }">
-                <span class="text-platform-text-muted">{{ row.description || '—' }}</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="操作" width="132" align="right" fixed="right">
+            <el-table-column label="操作" width="120" align="right" fixed="right">
               <template #default="{ row }">
                 <div class="inline-flex items-center">
                   <el-button link size="small" type="primary" @click="openToolSchema(row as AggregatedToolRow)">
@@ -1202,7 +1211,7 @@ function statusDotClass(status: string): string {
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" width="200" align="right">
+          <el-table-column label="操作" width="152" align="right">
             <template #default="{ row }">
               <div class="inline-flex items-center">
                 <el-button
@@ -1214,17 +1223,25 @@ function statusDotClass(status: string): string {
                 >
                   测试
                 </el-button>
-                <el-button
-                  link
-                  size="small"
-                  type="primary"
-                  :loading="mcpStore.reconnectingId === row.id"
-                  @click="handleReconnect(row as McpServer)"
-                >
-                  重连
-                </el-button>
                 <el-button link size="small" type="primary" @click="openEdit(row as McpServer)">编辑</el-button>
-                <el-button link size="small" type="danger" @click="handleDelete(row as McpServer)">删除</el-button>
+                <el-dropdown
+                  trigger="click"
+                  @command="(cmd: string) => handleServerMoreCommand(cmd, row as McpServer)"
+                >
+                  <el-button link size="small" aria-label="更多操作">
+                    更多<el-icon><ArrowDown /></el-icon>
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="reconnect" :disabled="mcpStore.reconnectingId === row.id">
+                        重连
+                      </el-dropdown-item>
+                      <el-dropdown-item command="delete" divided>
+                        删除
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </div>
             </template>
           </el-table-column>
@@ -1815,6 +1832,8 @@ function statusDotClass(status: string): string {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  min-width: 0;
+  line-height: 1.3;
 }
 
 .srv-name {

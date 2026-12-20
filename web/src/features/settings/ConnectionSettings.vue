@@ -3,7 +3,7 @@
 // connections for concurrent multi-connection desktop sessions.
 import { computed, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import { Connection, Edit, Link, Monitor, Plus, Delete } from '@element-plus/icons-vue'
+import { ArrowDown, Connection, Link, Monitor, Plus } from '@element-plus/icons-vue'
 import {
   useDesktopConnection,
   type ServerConnection,
@@ -223,6 +223,17 @@ async function handleSetShortcut(conn: ServerConnection) {
     isOperating.value = false
   }
 }
+async function handleConnectionMoreCommand(cmd: string, conn: ServerConnection) {
+  if (cmd === 'disconnect') {
+    await handleClose(conn)
+  } else if (cmd === 'shortcut') {
+    await handleSetShortcut(conn)
+  } else if (cmd === 'edit') {
+    openEditForm(conn)
+  } else if (cmd === 'delete') {
+    await removeConnection(conn)
+  }
+}
 </script>
 
 <template>
@@ -321,9 +332,9 @@ async function handleSetShortcut(conn: ServerConnection) {
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" width="220" align="right" fixed="right">
+          <el-table-column label="操作" width="160" align="right" fixed="right">
             <template #default="{ row }">
-              <div class="inline-flex items-center gap-1">
+              <div class="inline-flex items-center">
                 <el-button
                   v-if="!isOpened(row.id)"
                   link
@@ -347,7 +358,18 @@ async function handleSetShortcut(conn: ServerConnection) {
                   切换
                 </el-button>
                 <el-button
-                  v-if="canClose(row.id)"
+                  v-if="row.type === 'remote'"
+                  link
+                  type="primary"
+                  size="small"
+                  :disabled="isOperating"
+                  :data-test="`btn-edit-connection-${row.id}`"
+                  @click="openEditForm(row as ServerConnection)"
+                >
+                  编辑
+                </el-button>
+                <el-button
+                  v-else-if="canClose(row.id)"
                   link
                   type="warning"
                   size="small"
@@ -357,41 +379,41 @@ async function handleSetShortcut(conn: ServerConnection) {
                 >
                   断开
                 </el-button>
-                <el-button
-                  v-if="row.id !== shortcutConnectionId"
-                  link
-                  type="primary"
-                  size="small"
-                  :disabled="isOperating"
-                  :data-test="`btn-shortcut-${row.id}`"
-                  @click="handleSetShortcut(row as ServerConnection)"
+                <el-dropdown
+                  v-if="row.id !== shortcutConnectionId || row.type === 'remote' || (row.type === 'remote' && canClose(row.id))"
+                  trigger="click"
+                  @command="(cmd: string) => handleConnectionMoreCommand(cmd, row as ServerConnection)"
                 >
-                  设为快捷默认
-                </el-button>
-                <template v-if="row.type === 'remote'">
-                  <el-button
-                    link
-                    type="primary"
-                    size="small"
-                    :icon="Edit"
-                    :disabled="isOperating"
-                    :data-test="`btn-edit-connection-${row.id}`"
-                    @click="openEditForm(row as ServerConnection)"
-                  >
-                    编辑
+                  <el-button link size="small" :disabled="isOperating" aria-label="更多操作">
+                    更多<el-icon><ArrowDown /></el-icon>
                   </el-button>
-                  <el-button
-                    link
-                    type="danger"
-                    size="small"
-                    :icon="Delete"
-                    :disabled="isOperating"
-                    :data-test="`btn-delete-connection-${row.id}`"
-                    @click="removeConnection(row as ServerConnection)"
-                  >
-                    删除
-                  </el-button>
-                </template>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item
+                        v-if="row.type === 'remote' && canClose(row.id)"
+                        command="disconnect"
+                        :data-test="`btn-close-${row.id}`"
+                      >
+                        断开
+                      </el-dropdown-item>
+                      <el-dropdown-item
+                        v-if="row.id !== shortcutConnectionId"
+                        command="shortcut"
+                        :data-test="`btn-shortcut-${row.id}`"
+                      >
+                        设为快捷默认
+                      </el-dropdown-item>
+                      <el-dropdown-item
+                        v-if="row.type === 'remote'"
+                        command="delete"
+                        divided
+                        :data-test="`btn-delete-connection-${row.id}`"
+                      >
+                        删除
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </div>
             </template>
           </el-table-column>

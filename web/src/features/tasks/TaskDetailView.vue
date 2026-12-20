@@ -450,9 +450,8 @@ async function copyPromptTemplate() {
                     <span class="expand-label expand-label--danger">失败原因</span>
                     <pre class="code-pre expand-pre">{{ asRun(row).error }}</pre>
                   </div>
-                  <div v-if="asRun(row).prompt" class="expand-section">
-                    <span class="expand-label">当次执行提示词快照</span>
-                    <pre class="code-pre expand-pre">{{ asRun(row).prompt }}</pre>
+                  <div v-else class="expand-section">
+                    <span class="expand-label">无失败信息，完整提示词快照与会话记录请在「查看会话」中查看。</span>
                   </div>
                 </div>
               </template>

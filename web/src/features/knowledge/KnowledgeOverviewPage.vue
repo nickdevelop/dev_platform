@@ -315,32 +315,31 @@ function asBase(row: unknown): KnowledgeBase {
               </ListEmptyState>
             </template>
 
-            <el-table-column label="知识库名称" min-width="210" show-overflow-tooltip>
+            <el-table-column label="知识库名称" min-width="260" show-overflow-tooltip>
               <template #default="{ row }">
                 <div class="cell-name" :data-test="`kb-row-${asBase(row).slug}`">
                   <el-icon class="cell-name-icon">
                     <MessageBox v-if="asBase(row).isInbox" />
                     <FolderOpened v-else />
                   </el-icon>
-                  <button
-                    type="button"
-                    class="cell-name-link"
-                    @click.stop="openBase(asBase(row).slug)"
-                  >
-                    {{ asBase(row).name }}
-                  </button>
-                  <el-tag v-if="asBase(row).isInbox" type="warning">GTD 收集箱</el-tag>
+                  <div class="cell-name-stack">
+                    <div class="cell-name-row">
+                      <button
+                        type="button"
+                        class="cell-name-link"
+                        @click.stop="openBase(asBase(row).slug)"
+                      >
+                        {{ asBase(row).name }}
+                      </button>
+                      <el-tag v-if="asBase(row).isInbox" type="warning">GTD 收集箱</el-tag>
+                    </div>
+                    <span class="cell-slug font-mono">{{ asBase(row).slug }}</span>
+                  </div>
                 </div>
               </template>
             </el-table-column>
 
-            <el-table-column label="目录标识 (slug)" width="170" show-overflow-tooltip>
-              <template #default="{ row }">
-                <span class="font-mono cell-muted">{{ asBase(row).slug }}</span>
-              </template>
-            </el-table-column>
-
-            <el-table-column label="收录范围与简介" min-width="260" show-overflow-tooltip>
+            <el-table-column label="收录范围与简介" min-width="240" show-overflow-tooltip>
               <template #default="{ row }">
                 <span class="cell-desc">
                   {{ asBase(row).description || '暂未填写收录范围说明' }}
@@ -367,7 +366,7 @@ function asBase(row: unknown): KnowledgeBase {
               </template>
             </el-table-column>
 
-            <el-table-column label="操作" width="160" align="right" fixed="right">
+            <el-table-column label="操作" width="136" align="right" fixed="right">
               <template #default="{ row }">
                 <div class="cell-actions" @click.stop>
                   <el-button
@@ -513,6 +512,29 @@ function asBase(row: unknown): KnowledgeBase {
   min-width: 0;
 }
 
+.cell-name-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.cell-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cell-slug {
+  font-size: var(--text-size-11);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cell-name-icon {
   flex-shrink: 0;
   color: var(--color-text-muted);
@@ -550,7 +572,7 @@ function asBase(row: unknown): KnowledgeBase {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 2px;
 }
 
 .kb-table-footer {

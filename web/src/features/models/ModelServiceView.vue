@@ -785,43 +785,37 @@ const emptyHint = computed(() => {
                 </template>
               </el-table-column>
 
-              <el-table-column label="操作" width="104" align="right" fixed="right">
+              <el-table-column label="操作" width="136" align="right" fixed="right">
                 <template #default="{ row }">
-                  <div class="inline-flex items-center gap-1">
-                    <el-tooltip content="测试连通性" placement="top">
-                      <el-button
-                        link
-                        type="primary"
-                        size="small"
-                        :icon="VideoPlay"
-                        :loading="testing[row.id]"
-                        :data-test-model="row.id"
-                        aria-label="测试"
-                        @click="runTest(activeService, row as ModelDto)"
-                      />
-                    </el-tooltip>
-                    <el-tooltip content="编辑模型" placement="top">
-                      <el-button
-                        link
-                        type="primary"
-                        size="small"
-                        :icon="Edit"
-                        :data-test="`btn-edit-model-${row.id}`"
-                        aria-label="编辑"
-                        @click="openModelEdit(row as ModelDto)"
-                      />
-                    </el-tooltip>
-                    <el-tooltip content="删除模型" placement="top">
-                      <el-button
-                        link
-                        type="danger"
-                        size="small"
-                        :icon="Delete"
-                        :data-test="`btn-delete-model-${row.id}`"
-                        aria-label="删除"
-                        @click="removeModel(row as ModelDto)"
-                      />
-                    </el-tooltip>
+                  <div class="inline-flex items-center">
+                    <el-button
+                      link
+                      type="primary"
+                      size="small"
+                      :loading="testing[row.id]"
+                      :data-test-model="row.id"
+                      @click="runTest(activeService, row as ModelDto)"
+                    >
+                      测试
+                    </el-button>
+                    <el-button
+                      link
+                      type="primary"
+                      size="small"
+                      :data-test="`btn-edit-model-${row.id}`"
+                      @click="openModelEdit(row as ModelDto)"
+                    >
+                      编辑
+                    </el-button>
+                    <el-button
+                      link
+                      type="danger"
+                      size="small"
+                      :data-test="`btn-delete-model-${row.id}`"
+                      @click="removeModel(row as ModelDto)"
+                    >
+                      删除
+                    </el-button>
                   </div>
                 </template>
               </el-table-column>
@@ -1121,8 +1115,9 @@ const emptyHint = computed(() => {
 .model-cell-stack {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
+  line-height: 1.3;
 }
 
 .model-cell-id {

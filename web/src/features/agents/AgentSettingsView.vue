@@ -876,21 +876,23 @@ function runDiagnostics() {
               </el-table-column>
               <el-table-column label="模型" min-width="240">
                 <template #default="{ row }">
-                  <div class="flex items-center gap-2 min-w-0">
-                    <el-tag :type="row.enabled !== false ? 'success' : 'info'">
-                      {{ row.enabled !== false ? '已启用' : '已停用' }}
-                    </el-tag>
-                    <span class="model-name text-xs font-medium text-platform-text truncate">{{ row.name || row.id }}</span>
-                  </div>
-                  <div class="flex items-center gap-2 text-2xs text-platform-text-muted min-w-0 mt-0.5">
-                    <code class="model-id font-mono truncate">{{ row.id }}</code>
-                    <span v-if="row.contextLimit" class="tabular-nums whitespace-nowrap">
-                      {{ Math.round(row.contextLimit / 1000) }}k 上下文
-                    </span>
-                    <span v-if="row.supportsImages" class="text-platform-primary whitespace-nowrap">图片</span>
-                    <span v-if="row.variants && row.variants.length" class="model-variants truncate">
-                      变体：{{ row.variants.join(' / ') }}
-                    </span>
+                  <div class="flex flex-col gap-px leading-tight min-w-0">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <el-tag :type="row.enabled !== false ? 'success' : 'info'">
+                        {{ row.enabled !== false ? '已启用' : '已停用' }}
+                      </el-tag>
+                      <span class="model-name font-medium text-platform-text truncate">{{ row.name || row.id }}</span>
+                    </div>
+                    <div class="flex items-center gap-2 text-platform-text-muted min-w-0">
+                      <code class="model-id font-mono truncate">{{ row.id }}</code>
+                      <span v-if="row.contextLimit" class="tabular-nums whitespace-nowrap">
+                        {{ Math.round(row.contextLimit / 1000) }}k 上下文
+                      </span>
+                      <span v-if="row.supportsImages" class="text-platform-primary whitespace-nowrap">图片</span>
+                      <span v-if="row.variants && row.variants.length" class="model-variants truncate">
+                        变体：{{ row.variants.join(' / ') }}
+                      </span>
+                    </div>
                   </div>
                 </template>
               </el-table-column>

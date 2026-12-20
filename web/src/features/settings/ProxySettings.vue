@@ -13,7 +13,7 @@
 // it (see frontend-ui-system.md §四 设置中心画布例外).
 import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CopyDocument, Link, Plus, Refresh, Share } from '@element-plus/icons-vue'
+import { ArrowDown, Plus, Refresh, Share } from '@element-plus/icons-vue'
 import { ProxyEditDialog } from '../proxies'
 import ListEmptyState from '../../shared/components/ListEmptyState.vue'
 import { copyToClipboard } from '../../shared/clipboard'
@@ -128,6 +128,14 @@ function onDialogSaved(saved: ServiceProxy) {
   else proxies.value.unshift(saved)
 }
 
+function handleProxyMoreCommand(cmd: string, proxy: ServiceProxy) {
+  if (cmd === 'copy') {
+    void copyUrl(proxy)
+  } else if (cmd === 'delete') {
+    void removeProxy(proxy)
+  }
+}
+
 onMounted(() => {
   fetchProxies()
 })
@@ -179,36 +187,13 @@ onMounted(() => {
             </template>
           </el-table-column>
 
-          <el-table-column label="访问路径 / 映射目标" min-width="236">
+          <el-table-column label="访问路径 / 映射目标" min-width="220">
             <template #default="{ row }">
               <div class="cell-stack">
-                <div class="flex items-center gap-1 min-w-0">
-                  <code class="path-code truncate" :title="getFullUrl(row.alias)">
-                    /proxy/{{ row.alias }}/
-                  </code>
-                  <el-button
-                    link
-                    type="primary"
-                    size="small"
-                    :icon="CopyDocument"
-                    title="复制访问链接"
-                    aria-label="复制访问链接"
-                    :data-test="`btn-copy-proxy-${row.id}`"
-                    @click="copyUrl(row as ServiceProxy)"
-                  />
-                  <el-button
-                    link
-                    type="primary"
-                    size="small"
-                    :icon="Link"
-                    title="在新窗口打开"
-                    aria-label="在新窗口打开"
-                    :disabled="!row.enabled"
-                    :data-test="`btn-open-proxy-${row.id}`"
-                    @click="openUrl(row as ServiceProxy)"
-                  />
-                </div>
-                <code class="cell-sub font-mono">
+                <code class="path-code truncate" :title="getFullUrl(row.alias)">
+                  /proxy/{{ row.alias }}/
+                </code>
+                <code class="cell-sub font-mono truncate">
                   → {{ row.type === 'directory' ? row.target : `127.0.0.1:${row.target}` }}
                 </code>
               </div>
@@ -241,9 +226,19 @@ onMounted(() => {
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" width="96" align="right" fixed="right">
+          <el-table-column label="操作" width="148" align="right" fixed="right">
             <template #default="{ row }">
-              <div class="inline-flex items-center gap-1">
+              <div class="inline-flex items-center">
+                <el-button
+                  link
+                  type="primary"
+                  size="small"
+                  :disabled="!row.enabled"
+                  :data-test="`btn-open-proxy-${row.id}`"
+                  @click="openUrl(row as ServiceProxy)"
+                >
+                  打开
+                </el-button>
                 <el-button
                   link
                   type="primary"
@@ -253,15 +248,24 @@ onMounted(() => {
                 >
                   编辑
                 </el-button>
-                <el-button
-                  link
-                  type="danger"
-                  size="small"
-                  :data-test="`btn-delete-proxy-${row.id}`"
-                  @click="removeProxy(row as ServiceProxy)"
+                <el-dropdown
+                  trigger="click"
+                  @command="(cmd: string) => handleProxyMoreCommand(cmd, row as ServiceProxy)"
                 >
-                  删除
-                </el-button>
+                  <el-button link size="small" aria-label="更多操作">
+                    更多<el-icon><ArrowDown /></el-icon>
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="copy" :data-test="`btn-copy-proxy-${row.id}`">
+                        复制链接
+                      </el-dropdown-item>
+                      <el-dropdown-item command="delete" divided :data-test="`btn-delete-proxy-${row.id}`">
+                        删除
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </div>
             </template>
           </el-table-column>

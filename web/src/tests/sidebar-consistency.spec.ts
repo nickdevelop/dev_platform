@@ -23,11 +23,12 @@ describe('v4 Navigation & Sidebar Consistency', () => {
     vi.unstubAllGlobals()
   })
 
-  it('UnifiedLeftNav renders 5 primary entries, recent sessions, single-expand project tree, and footer', async () => {
+  it('UnifiedLeftNav renders 6 primary entries, recent sessions, single-expand project tree, and footer', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
         { path: '/', name: 'home', component: { template: '<div />' } },
+        { path: '/chat', name: 'chat', component: { template: '<div />' } },
         { path: '/tasks', name: 'tasks', component: { template: '<div />' } },
         { path: '/knowledge', name: 'knowledge', component: { template: '<div />' } },
         { path: '/org/prompts', name: 'org-prompts', component: { template: '<div />' } },
@@ -50,16 +51,19 @@ describe('v4 Navigation & Sidebar Consistency', () => {
     })
     await flushPromises()
 
-    // 5 locked primary nav items
+    // 6 locked primary nav items
     const navItems = wrapper.findAll('[data-test="primary-nav"] .nav-item')
-    expect(navItems).toHaveLength(5)
+    expect(navItems).toHaveLength(6)
     expect(navItems.map((el) => el.find('.nav-label').text())).toEqual([
       '新建会话',
+      '对话',
       '任务',
       '知识库',
       '组织与团队',
       'MCP 与技能',
     ])
+    expect(wrapper.find('[data-test="nav-tasks"] .nav-badge').exists()).toBe(false)
+    expect(wrapper.find('[data-test="nav-mcp"] .nav-badge').exists()).toBe(false)
 
     // Cross-project recent & projects sections + task switch & manage button
     expect(wrapper.find('[data-test="recent-sessions-section"]').exists()).toBe(true)
@@ -82,6 +86,7 @@ describe('v4 Navigation & Sidebar Consistency', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/', name: 'home', component: { template: '<div />' } },
+        { path: '/chat', name: 'chat', component: { template: '<div />' } },
         { path: '/tasks', name: 'tasks', component: { template: '<div />' } },
         { path: '/knowledge', name: 'knowledge', component: { template: '<div />' } },
         { path: '/org/prompts', name: 'org-prompts', component: { template: '<div />' } },

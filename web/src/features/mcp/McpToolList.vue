@@ -71,7 +71,7 @@ function openEdit(tool: McpToolSummary) {
         </template>
       </el-table-column>
 
-      <el-table-column label="工具名称 / 别称" min-width="190">
+      <el-table-column label="工具名称 / 摘要" min-width="280" show-overflow-tooltip>
         <template #default="{ row }">
           <div class="tool-name-cell">
             <div class="tool-name-line">
@@ -83,20 +83,18 @@ function openEdit(tool: McpToolSummary) {
                 只读
               </el-tag>
             </div>
-            <span v-if="row.alias" class="tool-raw-sub font-mono">原名: {{ row.rawName }}</span>
+            <span class="tool-raw-sub truncate">
+              <template v-if="row.alias">
+                <span class="font-mono">原名: {{ row.rawName }}</span>
+                <span v-if="row.description"> · {{ row.description }}</span>
+              </template>
+              <template v-else>{{ row.description || '—' }}</template>
+            </span>
           </div>
         </template>
       </el-table-column>
 
-      <el-table-column label="描述" min-width="260" show-overflow-tooltip>
-        <template #default="{ row }">
-          <span :class="{ 'text-platform-text-muted': !row.description }">
-            {{ row.description || '—' }}
-          </span>
-        </template>
-      </el-table-column>
-
-      <el-table-column label="操作" width="132" align="right">
+      <el-table-column label="操作" width="120" align="right">
         <template #default="{ row }">
           <div class="inline-flex items-center">
             <el-button link size="small"
@@ -151,7 +149,9 @@ function openEdit(tool: McpToolSummary) {
 .tool-name-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.3;
 }
 
 .tool-name-line {

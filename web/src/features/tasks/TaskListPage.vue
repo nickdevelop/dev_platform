@@ -516,7 +516,7 @@ const emptyStateKind = computed<'loading' | 'filtered' | 'empty'>(() => {
               </template>
             </el-table-column>
 
-            <el-table-column label="操作" width="184" align="right" fixed="right">
+            <el-table-column label="操作" width="168" align="right" fixed="right">
               <template #default="{ row }">
                 <div class="cell-actions" @click.stop>
                   <el-button
@@ -687,8 +687,9 @@ const emptyStateKind = computed<'loading' | 'filtered' | 'empty'>(() => {
 .cell-task-main {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
+  line-height: 1.3;
   cursor: pointer;
 }
 
@@ -749,8 +750,9 @@ const emptyStateKind = computed<'loading' | 'filtered' | 'empty'>(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
+  line-height: 1.3;
 }
 
 .cron-chip {
@@ -769,7 +771,7 @@ const emptyStateKind = computed<'loading' | 'filtered' | 'empty'>(() => {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 2px;
 }
 
 .danger-text {
