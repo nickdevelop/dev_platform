@@ -220,5 +220,7 @@ describe('ChatPanel three-column workbench', () => {
     expect(wrapper.find('[data-test="chat-time-group-本月"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="chat-session-item-1"]').text()).toBe('今天的对话')
     expect(wrapper.find('.session-card-meta').exists()).toBe(false)
+    expect(wrapper.find('[data-test="chat-session-del-1"]').exists()).toBe(false)
+    expect(wrapper.find('.session-card-del').exists()).toBe(false)
   })
 })

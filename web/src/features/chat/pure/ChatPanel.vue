@@ -17,7 +17,6 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ChatDotRound,
-  Delete,
   Edit,
   Plus,
   Refresh,
@@ -824,16 +823,6 @@ onBeforeUnmount(() => {
               <span class="session-card-title" :title="item.title || '新对话'">
                 {{ item.title || '新对话' }}
               </span>
-              <el-button
-                class="session-card-del"
-                link
-                size="small"
-                :icon="Delete"
-                title="删除对话"
-                aria-label="删除对话"
-                :data-test="`chat-session-del-${item.id}`"
-                @click.stop="confirmDeleteChat(item)"
-              />
             </div>
           </div>
 
@@ -1302,18 +1291,6 @@ onBeforeUnmount(() => {
 .session-card.active .session-card-title {
   color: var(--color-primary);
   font-weight: 600;
-}
-
-.session-card-del {
-  opacity: 0;
-  flex-shrink: 0;
-  margin-top: -1px;
-  transition: opacity 0.12s ease-out;
-}
-
-.session-card:hover .session-card-del,
-.session-card.active .session-card-del {
-  opacity: 1;
 }
 
 .load-more-wrap {
