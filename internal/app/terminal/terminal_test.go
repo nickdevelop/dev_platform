@@ -1,12 +1,17 @@
 package terminal
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/gin-gonic/gin"
 
 	"devplatform/internal/app/database"
 	"devplatform/internal/app/secrets"
@@ -387,5 +392,43 @@ func TestTerminalConfig(t *testing.T) {
 	}
 	if cfg.FontFamily != "" {
 		t.Errorf("expected empty font family after reset, got %q", cfg.FontFamily)
+	}
+}
+
+func TestUpdateLocalShellReturnsUnifiedErrorEnvelope(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupTestDB(t)
+	store, err := secrets.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("secrets store: %v", err)
+	}
+	srv := NewService(NewRepository(db), store, fake.New())
+	defer srv.Close()
+
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(
+		http.MethodPut,
+		"/api/terminal/local/shell",
+		bytes.NewBufferString(`{"path":"/definitely/nonexistent/shell-bin-xyz"}`),
+	)
+	c.Request.Header.Set("Content-Type", "application/json")
+	srv.handleUpdateLocalShell(c)
+
+	if !c.IsAborted() {
+		t.Fatal("expected Gin context to be aborted via httpx")
+	}
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	var body struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if body.Error != "invalid_shell_path" {
+		t.Fatalf("error code = %q, want invalid_shell_path", body.Error)
 	}
 }

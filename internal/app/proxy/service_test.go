@@ -447,3 +447,42 @@ func setupTestRouterWithGateway(svc *Service) *gin.Engine {
 	return r
 }
 
+func TestProxyGatewayBadGatewayRedactsUpstreamError(t *testing.T) {
+	db := setupTestDB(t)
+	svc := NewService(NewRepository(db))
+	// Grab an unused ephemeral port so the upstream dial fails with ECONNREFUSED.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	deadPort := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	if _, err := svc.Create(CreateProxyRequest{
+		Name:   "Dead Service",
+		Alias:  "dead-svc",
+		Type:   TypePort,
+		Target: fmt.Sprintf("%d", deadPort),
+	}); err != nil {
+		t.Fatalf("create proxy: %v", err)
+	}
+
+	router := setupTestRouterWithGateway(svc)
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/proxy/dead-svc/hello")
+	if err != nil {
+		t.Fatalf("GET proxy: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", resp.StatusCode)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if got := strings.TrimSpace(string(body)); got != `{"error":"bad_gateway"}` {
+		t.Fatalf("body = %q, want redacted bad_gateway JSON", got)
+	}
+}
+

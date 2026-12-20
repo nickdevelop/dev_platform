@@ -139,6 +139,20 @@ describe('ProxyManager & ConnectionProxy', () => {
       req.end()
     })
     assert.strictEqual(traversalRes.status, 403)
+
+    // Symlink pointing outside webDir must be rejected with 403.
+    const outsideFile = path.join(tempUserDataDir, 'outside-secret.txt')
+    fs.writeFileSync(outsideFile, 'secret', 'utf-8')
+    const linkPath = path.join(tempWebDir, 'escape-link.txt')
+    try {
+      fs.symlinkSync(outsideFile, linkPath)
+      const symlinkRes = await httpGet(`http://127.0.0.1:${localPort}/escape-link.txt`)
+      assert.strictEqual(symlinkRes.status, 403)
+    } finally {
+      try {
+        fs.unlinkSync(linkPath)
+      } catch {}
+    }
   })
 
   it('returns 503 when local service is not running', async () => {

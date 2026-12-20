@@ -45,3 +45,34 @@ func TestNewHTTPHandlerRoutesMCPGatewayWithBearerAuth(t *testing.T) {
 		t.Fatalf("authenticated /mcp status = %d, want 200", resp2.StatusCode)
 	}
 }
+
+func TestWrapMCPGatewayRecoversPanicAndPreservesFlush(t *testing.T) {
+	panicHandler := wrapMCPGateway(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic("boom")
+	}))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	panicHandler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("panic status = %d, want 500", rec.Code)
+	}
+	if got := rec.Body.String(); got != `{"error":"internal_error"}` {
+		t.Fatalf("panic body = %q, want internal_error JSON", got)
+	}
+
+	flushed := false
+	sseHandler := wrapMCPGateway(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			t.Fatal("wrapped writer does not implement http.Flusher")
+		}
+		w.WriteHeader(http.StatusOK)
+		flusher.Flush()
+		flushed = true
+	}))
+	recSSE := httptest.NewRecorder()
+	sseHandler.ServeHTTP(recSSE, httptest.NewRequest(http.MethodGet, "/mcp", nil))
+	if !flushed || !recSSE.Flushed {
+		t.Fatal("expected wrapped writer to forward Flush()")
+	}
+}

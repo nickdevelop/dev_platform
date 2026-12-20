@@ -717,8 +717,10 @@ func runServer(args []string) error {
 		// Bodies are small and bounded (maxRequestBodyBytes); a slow client
 		// must not be able to hold a connection open indefinitely.
 		ReadTimeout: 30 * time.Second,
-		// Responses are small JSON documents today. Revisit when streaming
-		// agent output is added, since WriteTimeout caps the whole response.
+		// Default cap for ordinary JSON API responses. Streaming SSE, file
+		// transfers, and /proxy handlers MUST override this via
+		// http.NewResponseController(w).SetWriteDeadline(...) per write or by
+		// clearing the deadline for long-lived streams.
 		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  120 * time.Second,
 	}
