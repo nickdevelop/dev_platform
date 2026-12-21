@@ -547,3 +547,120 @@ func TestCreateWorktreeWithUnicodeBranchNames(t *testing.T) {
 		t.Fatalf("CreateWorktree(bad branch) = %v, want ErrGitOperationFailed", err)
 	}
 }
+
+func TestCreateWorktreeExistingBranchAndOccupancy(t *testing.T) {
+	svc, _, _, _ := newTestService(t)
+	ctx := context.Background()
+	repo := initGitRepo(t)
+	project, err := svc.Register(repo)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	// Create a local branch that is not checked out anywhere.
+	runGit(t, repo, "branch", "feature/existing")
+
+	// External worktree on a separate branch.
+	runGit(t, repo, "branch", "feature/external")
+	extDir := filepath.Join(filepath.Dir(repo), "ext-wt")
+	runGit(t, repo, "worktree", "add", extDir, "feature/external")
+
+	mainBranch := runGit(t, repo, "rev-parse", "--abbrev-ref", "HEAD")
+
+	// Checking out an existing free branch succeeds.
+	wt, err := svc.CreateWorktree(ctx, project.ID, CreateWorktreeInput{
+		Mode:   WorktreeCreateModeExisting,
+		Branch: "feature/existing",
+	})
+	if err != nil {
+		t.Fatalf("CreateWorktree existing: %v", err)
+	}
+	if wt.Branch != "feature/existing" {
+		t.Fatalf("wt.Branch = %q, want feature/existing", wt.Branch)
+	}
+
+	// Checking out a branch already in main/managed/external fails with ErrBranchCheckedOut.
+	for _, taken := range []string{mainBranch, "feature/existing", "feature/external"} {
+		if _, err := svc.CreateWorktree(ctx, project.ID, CreateWorktreeInput{
+			Mode:   WorktreeCreateModeExisting,
+			Branch: taken,
+		}); !errors.Is(err, ErrBranchCheckedOut) {
+			t.Fatalf("CreateWorktree existing(%s) = %v, want ErrBranchCheckedOut", taken, err)
+		}
+	}
+
+	// Missing local branch fails with ErrBranchNotFound.
+	if _, err := svc.CreateWorktree(ctx, project.ID, CreateWorktreeInput{
+		Mode:   WorktreeCreateModeExisting,
+		Branch: "does/not-exist",
+	}); !errors.Is(err, ErrBranchNotFound) {
+		t.Fatalf("CreateWorktree existing(missing) = %v, want ErrBranchNotFound", err)
+	}
+
+	// ListBranches classifies owners accurately.
+	branches, err := svc.ListBranches(ctx, project.ID)
+	if err != nil {
+		t.Fatalf("ListBranches: %v", err)
+	}
+	if branches.CheckedOut[mainBranch].Kind != "main" {
+		t.Fatalf("main owner = %+v, want kind=main", branches.CheckedOut[mainBranch])
+	}
+	if branches.CheckedOut["feature/existing"].Kind != "managed" || branches.CheckedOut["feature/existing"].WorktreeID != wt.ID {
+		t.Fatalf("managed owner = %+v, want kind=managed id=%d", branches.CheckedOut["feature/existing"], wt.ID)
+	}
+	if branches.CheckedOut["feature/external"].Kind != "external" {
+		t.Fatalf("external owner = %+v, want kind=external", branches.CheckedOut["feature/external"])
+	}
+}
+
+func TestRemoveWorktreeWithDeleteBranchSafeSemantics(t *testing.T) {
+	svc, _, _, _ := newTestService(t)
+	ctx := context.Background()
+	repo := initGitRepo(t)
+	project, err := svc.Register(repo)
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	// Case 1: unmerged commit -> worktree removed, branch kept (partial success).
+	wtUnmerged, err := svc.CreateWorktree(ctx, project.ID, CreateWorktreeInput{
+		Branch: "feature/unmerged",
+	})
+	if err != nil {
+		t.Fatalf("CreateWorktree unmerged: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wtUnmerged.Path, "unmerged.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	runGit(t, wtUnmerged.Path, "add", "unmerged.txt")
+	runGit(t, wtUnmerged.Path, "commit", "-m", "unmerged commit")
+
+	res, err := svc.RemoveWorktreeWithOptions(ctx, project.ID, wtUnmerged.ID, true)
+	if err != nil {
+		t.Fatalf("RemoveWorktreeWithOptions(unmerged): %v", err)
+	}
+	if !res.Removed || res.BranchDeleted || res.BranchError != "branch_not_merged" {
+		t.Fatalf("unexpected unmerged result: %+v", res)
+	}
+	if got := runGit(t, repo, "branch", "--list", "feature/unmerged"); got == "" {
+		t.Fatal("unmerged branch should have been kept")
+	}
+
+	// Case 2: merged branch -> both worktree and branch removed.
+	wtMerged, err := svc.CreateWorktree(ctx, project.ID, CreateWorktreeInput{
+		Branch: "feature/merged",
+	})
+	if err != nil {
+		t.Fatalf("CreateWorktree merged: %v", err)
+	}
+	resMerged, err := svc.RemoveWorktreeWithOptions(ctx, project.ID, wtMerged.ID, true)
+	if err != nil {
+		t.Fatalf("RemoveWorktreeWithOptions(merged): %v", err)
+	}
+	if !resMerged.Removed || !resMerged.BranchDeleted {
+		t.Fatalf("unexpected merged result: %+v", resMerged)
+	}
+	if got := runGit(t, repo, "branch", "--list", "feature/merged"); got != "" {
+		t.Fatalf("merged branch still exists: %q", got)
+	}
+}

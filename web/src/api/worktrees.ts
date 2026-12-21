@@ -19,11 +19,22 @@ interface WorktreeListResponse {
   worktrees: ProjectWorktree[]
 }
 
+export type WorktreeCreateMode = 'new' | 'existing'
+
 export interface CreateWorktreeBody {
+  mode?: WorktreeCreateMode
   branch?: string
   baseBranch?: string
   commit?: string
   path?: string
+}
+
+export interface RemoveWorktreeResult {
+  removed: boolean
+  branch: string
+  branchDeleted: boolean
+  branchError?: string
+  branchMessage?: string
 }
 
 export async function listProjectWorktrees(projectId: number): Promise<ProjectWorktree[]> {
@@ -38,6 +49,14 @@ export function createProjectWorktree(
   return mutate<ProjectWorktree>('POST', `/projects/${projectId}/worktrees`, body)
 }
 
-export function removeProjectWorktree(projectId: number, worktreeId: number): Promise<void> {
-  return mutate<void>('DELETE', `/projects/${projectId}/worktrees/${worktreeId}`)
+export function removeProjectWorktree(
+  projectId: number,
+  worktreeId: number,
+  deleteBranch = false,
+): Promise<RemoveWorktreeResult | void> {
+  const query = deleteBranch ? '?deleteBranch=true' : ''
+  return mutate<RemoveWorktreeResult | void>(
+    'DELETE',
+    `/projects/${projectId}/worktrees/${worktreeId}${query}`,
+  )
 }

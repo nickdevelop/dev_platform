@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { describeApiError, UnauthorizedError } from '../../api/client'
 import { updateProjectName, type Project } from '../../api/projects'
 import { getProjectGitInfo, type GitInfo } from '../../api/git'
-import { getGitBranches, getGitCommits, type GitCommitItem } from '../../api/files'
+import {
+  getGitBranches,
+  getGitCommits,
+  type BranchCheckoutOwner,
+  type GitCommitItem,
+} from '../../api/files'
 import { useProjectsStore } from '../../stores/projects'
 import { useWorktreesStore } from '../../stores/worktrees'
+import type { WorktreeCreateMode } from '../../api/worktrees'
 import SearchableSelect from '../../shared/components/SearchableSelect.vue'
 import type { SelectOption } from '../../shared/composables/useSearchableOptions'
 
@@ -36,8 +42,11 @@ const gitInfo = ref<GitInfo | null>(null)
 const gitLoading = ref(false)
 const branches = ref<string[]>([])
 const currentBranch = ref('')
+const checkedOutBranches = ref<Record<string, BranchCheckoutOwner>>({})
 const commits = ref<GitCommitItem[]>([])
 
+const createMode = ref<WorktreeCreateMode>('existing')
+const existingBranch = ref('')
 const baseType = ref<'branch' | 'commit'>('branch')
 const branchInput = ref('')
 const baseBranch = ref('')
@@ -50,6 +59,34 @@ const creating = ref(false)
 const branchOptions = computed<SelectOption<string>[]>(() =>
   branches.value.map((b) => ({ value: b, label: b })),
 )
+
+const existingBranchOptions = computed<SelectOption<string>[]>(() =>
+  branches.value.map((b) => {
+    const owner = checkedOutBranches.value[b]
+    if (!owner) return { value: b, label: b }
+    return {
+      value: b,
+      label: b,
+      sublabel: ownerKindLabel(owner.kind),
+    }
+  }),
+)
+
+const selectedExistingOwner = computed<BranchCheckoutOwner | null>(() => {
+  const b = existingBranch.value.trim()
+  if (!b) return null
+  return checkedOutBranches.value[b] ?? null
+})
+
+function ownerKindLabel(kind: BranchCheckoutOwner['kind']): string {
+  if (kind === 'main') return '主目录'
+  if (kind === 'managed') return '平台 worktree'
+  return '外部 worktree'
+}
+
+const removeDialogVisible = ref(false)
+const removeTarget = ref<{ id: number; branch: string } | null>(null)
+const deleteBranchOnRemove = ref(false)
 const removeBusy = ref(false)
 
 const defaultPathHint = computed(() => {
@@ -69,6 +106,7 @@ async function loadGitDetails(force = false) {
     gitInfo.value = null
     branches.value = []
     currentBranch.value = ''
+    checkedOutBranches.value = {}
     commits.value = []
     return
   }
@@ -76,16 +114,21 @@ async function loadGitDetails(force = false) {
   try {
     const [info, result, commitList] = await Promise.all([
       getProjectGitInfo(props.projectId).catch(() => null),
-      getGitBranches(props.projectId).catch(() => ({ branches: [], current: '' })),
+      getGitBranches(props.projectId).catch(() => ({ branches: [], current: '', checkedOut: {} })),
       getGitCommits(props.projectId, 20).catch(() => []),
     ])
     gitInfo.value = info
     gitInfoUnavailable.value = info === null
     branches.value = result.branches ?? []
     currentBranch.value = result.current || info?.branch || ''
+    checkedOutBranches.value = result.checkedOut ?? {}
     commits.value = commitList
     if (!baseBranch.value || !branches.value.includes(baseBranch.value)) {
       baseBranch.value = currentBranch.value
+    }
+    if (!existingBranch.value || !branches.value.includes(existingBranch.value)) {
+      const firstFree = branches.value.find((b) => !checkedOutBranches.value[b])
+      existingBranch.value = firstFree || currentBranch.value || branches.value[0] || ''
     }
   } catch (error) {
     if (error instanceof UnauthorizedError) return
@@ -138,9 +181,21 @@ function onSelectRecentCommit(hash: string) {
   }
 }
 
+function switchToNewFromOccupiedBranch() {
+  const b = existingBranch.value.trim()
+  createMode.value = 'new'
+  baseType.value = 'branch'
+  if (b) {
+    baseBranch.value = b
+  }
+}
+
 const canCreate = computed(() => {
   if (creating.value) return false
   if (gitBlockedReason.value) return false
+  if (createMode.value === 'existing') {
+    return Boolean(existingBranch.value.trim()) && !selectedExistingOwner.value
+  }
   if (baseType.value === 'commit') {
     return Boolean(commitInput.value.trim() || selectedRecentCommit.value)
   }
@@ -177,6 +232,35 @@ const gitBlockedReason = computed(() => {
 async function createWorktree() {
   if (!props.projectId || !project.value?.isGit || gitBlockedReason.value || creating.value) return
 
+  if (createMode.value === 'existing') {
+    const branch = existingBranch.value.trim()
+    if (!branch) {
+      ElMessage.warning('请选择要检出的分支')
+      return
+    }
+    if (selectedExistingOwner.value) {
+      ElMessage.warning(`分支「${branch}」已被占用，请先基于它新建分支`)
+      return
+    }
+    creating.value = true
+    try {
+      await worktreesStore.create(props.projectId, {
+        mode: 'existing',
+        branch,
+        ...(pathInput.value.trim() ? { path: pathInput.value.trim() } : {}),
+      })
+      pathInput.value = ''
+      ElMessage.success(`工作树「${branch}」创建成功`)
+      await loadGitDetails(true)
+    } catch (error) {
+      if (error instanceof UnauthorizedError) return
+      ElMessage.error(describeApiError(error))
+    } finally {
+      creating.value = false
+    }
+    return
+  }
+
   let branch = branchInput.value.trim()
   const isCommitMode = baseType.value === 'commit'
   const commit = commitInput.value.trim()
@@ -199,6 +283,7 @@ async function createWorktree() {
   creating.value = true
   try {
     await worktreesStore.create(props.projectId, {
+      mode: 'new',
       branch,
       ...(isCommitMode ? { commit } : baseBranch.value ? { baseBranch: baseBranch.value } : {}),
       ...(pathInput.value.trim() ? { path: pathInput.value.trim() } : {}),
@@ -217,28 +302,44 @@ async function createWorktree() {
   }
 }
 
-async function removeWorktree(id: number, branch: string) {
+function removeWorktree(id: number, branch: string) {
   if (!props.projectId || removeBusy.value) return
+  removeTarget.value = { id, branch }
+  deleteBranchOnRemove.value = false
+  removeDialogVisible.value = true
+}
 
-  try {
-    await ElMessageBox.confirm(
-      `确定移除工作树「${branch}」吗？磁盘上的工作树目录将被清理，但 Git 分支将保留。`,
-      '移除 Git 工作树',
-      {
-        confirmButtonText: '确定移除',
-        cancelButtonText: '取消',
-        confirmButtonClass: 'el-button--danger',
-        type: 'warning',
-      },
-    )
-  } catch {
-    return
-  }
+function closeRemoveDialog() {
+  if (removeBusy.value) return
+  removeDialogVisible.value = false
+  removeTarget.value = null
+  deleteBranchOnRemove.value = false
+}
+
+async function confirmRemoveWorktree() {
+  if (!props.projectId || !removeTarget.value || removeBusy.value) return
+  const { id, branch } = removeTarget.value
+  const deleteBranch = deleteBranchOnRemove.value
 
   removeBusy.value = true
   try {
-    await worktreesStore.remove(props.projectId, id)
-    ElMessage.success(`工作树「${branch}」已移除`)
+    const result = await worktreesStore.remove(props.projectId, id, deleteBranch)
+    removeDialogVisible.value = false
+    removeTarget.value = null
+    deleteBranchOnRemove.value = false
+
+    if (deleteBranch && result && !result.branchDeleted) {
+      const reason =
+        result.branchError === 'branch_not_merged'
+          ? `分支「${branch}」存在未合并提交，已保留`
+          : result.branchMessage || `分支「${branch}」未能删除，已保留`
+      ElMessage.warning(`工作树「${branch}」已移除；${reason}`)
+    } else if (deleteBranch && result?.branchDeleted) {
+      const extra = result.branchMessage ? `（${result.branchMessage}）` : ''
+      ElMessage.success(`工作树「${branch}」及分支已移除${extra}`)
+    } else {
+      ElMessage.success(`工作树「${branch}」已移除`)
+    }
     await loadGitDetails(true)
   } catch (error) {
     if (error instanceof UnauthorizedError) return
@@ -324,64 +425,109 @@ function formatDate(value?: string): string {
         <!-- Create Worktree Form -->
         <div class="worktree-create-card">
           <div class="base-type-toggle">
-            <span class="form-label">基准模式</span>
-            <el-radio-group v-model="baseType" size="small">
-              <el-radio-button value="branch" data-test="base-type-branch">基于分支</el-radio-button>
-              <el-radio-button value="commit" data-test="base-type-commit">基于提交 (Commit ID)</el-radio-button>
+            <span class="form-label">创建方式</span>
+            <el-radio-group v-model="createMode" size="small">
+              <el-radio-button value="existing" data-test="create-mode-existing">检出已有分支</el-radio-button>
+              <el-radio-button value="new" data-test="create-mode-new">新建分支</el-radio-button>
             </el-radio-group>
           </div>
 
-          <div class="create-fields-grid">
+          <template v-if="createMode === 'existing'">
             <div class="form-row">
-              <label class="form-label" for="wt-branch-input">
-                新分支名 {{ baseType === 'commit' ? '(可选)' : '' }}
-              </label>
-              <el-input
-                id="wt-branch-input"
-                v-model="branchInput"
-                :placeholder="baseType === 'commit' ? '例如: wt-7a3f8c1 (留空自动生成)' : '例如: feature/login'"
-                size="default"
-              />
-            </div>
-
-            <div v-if="baseType === 'branch'" class="form-row">
-              <label class="form-label" for="wt-base-branch">基于来源分支</label>
+              <label class="form-label" for="wt-existing-branch">选择本地分支</label>
               <SearchableSelect
-                id="wt-base-branch"
-                v-model="baseBranch"
-                placeholder="选择来源分支"
-                no-data-text="没有匹配的分支"
+                id="wt-existing-branch"
+                v-model="existingBranch"
+                placeholder="选择已有本地分支"
+                no-data-text="没有匹配的本地分支"
                 size="default"
                 mono-label
-                :options="branchOptions"
+                :options="existingBranchOptions"
               />
             </div>
 
-            <div v-else class="form-row">
-              <label class="form-label" for="wt-commit-input">Commit ID</label>
-              <div class="commit-input-wrap">
+            <div
+              v-if="selectedExistingOwner"
+              class="branch-occupied-hint"
+              data-test="branch-occupied-hint"
+            >
+              <span class="occupied-text">
+                该分支已被占用（{{ ownerKindLabel(selectedExistingOwner.kind) }}）：
+                <code>{{ selectedExistingOwner.path }}</code>
+              </span>
+              <el-button
+                type="primary"
+                link
+                size="small"
+                data-test="new-branch-from-occupied-btn"
+                @click="switchToNewFromOccupiedBranch"
+              >
+                基于它新建分支
+              </el-button>
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="base-type-toggle">
+              <span class="form-label">基准模式</span>
+              <el-radio-group v-model="baseType" size="small">
+                <el-radio-button value="branch" data-test="base-type-branch">基于分支</el-radio-button>
+                <el-radio-button value="commit" data-test="base-type-commit">基于提交 (Commit ID)</el-radio-button>
+              </el-radio-group>
+            </div>
+
+            <div class="create-fields-grid">
+              <div class="form-row">
+                <label class="form-label" for="wt-branch-input">
+                  新分支名 {{ baseType === 'commit' ? '(可选)' : '' }}
+                </label>
                 <el-input
-                  id="wt-commit-input"
-                  v-model="commitInput"
-                  placeholder="输入 Commit Hash"
-                  data-test="worktree-commit-input"
+                  id="wt-branch-input"
+                  v-model="branchInput"
+                  :placeholder="baseType === 'commit' ? '例如: wt-7a3f8c1 (留空自动生成)' : '例如: feature/login'"
                   size="default"
                 />
-                <select
-                  v-if="commits.length > 0"
-                  v-model="selectedRecentCommit"
-                  class="recent-commit-select"
-                  data-test="worktree-recent-commits"
-                  @change="onSelectRecentCommit(selectedRecentCommit)"
-                >
-                  <option value="">从最近提交选择…</option>
-                  <option v-for="c in commits" :key="c.hash" :value="c.hash">
-                    [{{ c.shortHash }}] {{ c.message }}
-                  </option>
-                </select>
+              </div>
+
+              <div v-if="baseType === 'branch'" class="form-row">
+                <label class="form-label" for="wt-base-branch">基于来源分支</label>
+                <SearchableSelect
+                  id="wt-base-branch"
+                  v-model="baseBranch"
+                  placeholder="选择来源分支"
+                  no-data-text="没有匹配的分支"
+                  size="default"
+                  mono-label
+                  :options="branchOptions"
+                />
+              </div>
+
+              <div v-else class="form-row">
+                <label class="form-label" for="wt-commit-input">Commit ID</label>
+                <div class="commit-input-wrap">
+                  <el-input
+                    id="wt-commit-input"
+                    v-model="commitInput"
+                    placeholder="输入 Commit Hash"
+                    data-test="worktree-commit-input"
+                    size="default"
+                  />
+                  <select
+                    v-if="commits.length > 0"
+                    v-model="selectedRecentCommit"
+                    class="recent-commit-select"
+                    data-test="worktree-recent-commits"
+                    @change="onSelectRecentCommit(selectedRecentCommit)"
+                  >
+                    <option value="">从最近提交选择…</option>
+                    <option v-for="c in commits" :key="c.hash" :value="c.hash">
+                      [{{ c.shortHash }}] {{ c.message }}
+                    </option>
+                  </select>
+                </div>
               </div>
             </div>
-          </div>
+          </template>
 
           <div class="form-row">
             <label class="form-label" for="wt-path-input">检出目录 (可选)</label>
@@ -453,6 +599,40 @@ function formatDate(value?: string): string {
     <template #footer>
       <div class="dialog-footer">
         <el-button @click="emit('update:visible', false)">关闭</el-button>
+      </div>
+    </template>
+  </el-dialog>
+
+  <el-dialog
+    v-model="removeDialogVisible"
+    title="移除 Git 工作树"
+    width="460px"
+    append-to-body
+    :close-on-click-modal="!removeBusy"
+    data-test="worktree-remove-dialog"
+  >
+    <div class="remove-dialog-body">
+      <p class="remove-dialog-desc">
+        确定移除工作树「<code>{{ removeTarget?.branch }}</code>」吗？磁盘上的工作树目录将被清理。
+      </p>
+      <el-checkbox
+        v-model="deleteBranchOnRemove"
+        data-test="worktree-delete-branch-checkbox"
+      >
+        同时删除分支 <code>{{ removeTarget?.branch }}</code>（使用安全删除 <code>git branch -d</code>，未合并将保留）
+      </el-checkbox>
+    </div>
+    <template #footer>
+      <div class="dialog-footer">
+        <el-button :disabled="removeBusy" @click="closeRemoveDialog">取消</el-button>
+        <el-button
+          type="danger"
+          :loading="removeBusy"
+          data-test="worktree-confirm-remove-btn"
+          @click="confirmRemoveWorktree"
+        >
+          确定移除
+        </el-button>
       </div>
     </template>
   </el-dialog>
@@ -617,6 +797,47 @@ function formatDate(value?: string): string {
   font-size: var(--text-size-11);
   line-height: 1.5;
   color: var(--color-warning);
+}
+
+.branch-occupied-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 3px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  font-size: var(--text-size-11);
+  color: var(--color-warning);
+}
+
+.occupied-text {
+  min-width: 0;
+  word-break: break-all;
+}
+
+.occupied-text code {
+  font-family: var(--font-mono);
+  color: var(--color-text);
+}
+
+.remove-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: var(--text-size-13);
+  color: var(--color-text);
+}
+
+.remove-dialog-desc {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.remove-dialog-desc code,
+.remove-dialog-body code {
+  font-family: var(--font-mono);
 }
 
 .worktree-list {

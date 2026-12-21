@@ -203,15 +203,26 @@ export function commitGitChanges(
   return mutate<GitCommitItem>('POST', `/projects/${projectId}/git/commit${query}`, { message })
 }
 
+export interface BranchCheckoutOwner {
+  branch: string
+  path: string
+  kind: 'main' | 'managed' | 'external'
+  worktreeId?: number
+}
+
+export interface GitBranchesResponse {
+  branches: string[]
+  current: string
+  checkedOut?: Record<string, BranchCheckoutOwner>
+}
+
 export function getGitBranches(
   projectId: number,
   worktreeId?: number,
-): Promise<{ branches: string[]; current: string }> {
+): Promise<GitBranchesResponse> {
   const params = withWorktree(new URLSearchParams(), worktreeId)
   const query = params.toString() ? `?${params.toString()}` : ''
-  return get<{ branches: string[]; current: string }>(
-    `/projects/${projectId}/git/branches${query}`,
-  )
+  return get<GitBranchesResponse>(`/projects/${projectId}/git/branches${query}`)
 }
 
 export function checkoutGitBranch(

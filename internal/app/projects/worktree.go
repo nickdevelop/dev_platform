@@ -34,7 +34,39 @@ var (
 	ErrInvalidCommitRef = errors.New("projects: invalid commit reference")
 	// ErrCommitNotFound reports that the requested commit was not found in the repository.
 	ErrCommitNotFound = errors.New("projects: commit not found")
+	// ErrBranchNotFound reports that the requested local branch does not exist.
+	ErrBranchNotFound = errors.New("projects: branch not found")
+	// ErrBranchCheckedOut reports that the requested branch is already checked out
+	// in the main checkout or another worktree.
+	ErrBranchCheckedOut = errors.New("projects: branch is already checked out")
+	// ErrInvalidWorktreeMode reports an unrecognized worktree creation mode.
+	ErrInvalidWorktreeMode = errors.New("projects: invalid worktree mode")
 )
+
+const (
+	// WorktreeCreateModeNew creates a new branch when adding a worktree.
+	WorktreeCreateModeNew = "new"
+	// WorktreeCreateModeExisting checks out an existing local branch in a new worktree.
+	WorktreeCreateModeExisting = "existing"
+)
+
+// BranchCheckoutOwner describes where a local branch is currently checked out.
+type BranchCheckoutOwner struct {
+	Branch     string `json:"branch"`
+	Path       string `json:"path"`
+	Kind       string `json:"kind"` // "main" | "managed" | "external"
+	WorktreeID uint   `json:"worktreeId,omitempty"`
+}
+
+// RemoveWorktreeResult reports the outcome of removing a worktree, including
+// whether an optional safe branch deletion succeeded.
+type RemoveWorktreeResult struct {
+	Removed       bool   `json:"removed"`
+	Branch        string `json:"branch"`
+	BranchDeleted bool   `json:"branchDeleted"`
+	BranchError   string `json:"branchError,omitempty"`
+	BranchMessage string `json:"branchMessage,omitempty"`
+}
 
 // Worktree is the JSON-stable representation of one platform-managed git
 // worktree. Available is computed when listing: a worktree whose directory was
@@ -52,13 +84,18 @@ type Worktree struct {
 
 // CreateWorktreeInput is the validated request for creating one worktree.
 type CreateWorktreeInput struct {
-	// Branch is the new branch checked out in the worktree.
-	// When empty and Commit is provided, defaults to wt-<short-commit>.
+	// Mode selects "new" (default, creates a new branch) or "existing" (checks
+	// out an existing local branch without creating a new one).
+	Mode string `json:"mode,omitempty"`
+	// Branch is the new branch (mode="new") or existing local branch
+	// (mode="existing") checked out in the worktree.
+	// When empty in mode="new" and Commit is provided, defaults to wt-<short-commit>.
 	Branch string `json:"branch"`
 	// BaseBranch is the branch the new branch starts from. Empty means HEAD.
+	// Ignored in mode="existing".
 	BaseBranch string `json:"baseBranch,omitempty"`
 	// Commit is an explicit commit ID or ref to create the worktree from.
-	// Takes precedence over BaseBranch when provided.
+	// Takes precedence over BaseBranch when provided. Ignored in mode="existing".
 	Commit string `json:"commit,omitempty"`
 	// Path optionally overrides the default sibling directory. Empty means
 	// <project parent>/<repo>-worktrees/<branch slug>.
@@ -95,7 +132,70 @@ func (s *Service) ListWorktrees(ctx context.Context, projectID uint) ([]Worktree
 	return list, nil
 }
 
-// CreateWorktree creates a git worktree with a new branch for the project.
+// listCheckedOutBranches parses `git worktree list --porcelain` and classifies
+// each checked-out local branch as owned by the main checkout, a platform-managed
+// worktree, or an external worktree.
+func (s *Service) listCheckedOutBranches(ctx context.Context, projectRoot string, projectID uint) (map[string]BranchCheckoutOwner, error) {
+	out, err := gitRun(ctx, projectRoot, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	managed, _ := s.repo.ListWorktrees(projectID)
+	dirs := platform.New().Dirs()
+
+	owners := make(map[string]BranchCheckoutOwner)
+	var curPath string
+	var curBranch string
+	flush := func() {
+		if curPath == "" || curBranch == "" {
+			curPath = ""
+			curBranch = ""
+			return
+		}
+		owner := BranchCheckoutOwner{
+			Branch: curBranch,
+			Path:   curPath,
+			Kind:   "external",
+		}
+		if dirs.SamePath(curPath, projectRoot) {
+			owner.Kind = "main"
+		} else {
+			for _, wt := range managed {
+				if dirs.SamePath(curPath, wt.Path) {
+					owner.Kind = "managed"
+					owner.WorktreeID = wt.ID
+					break
+				}
+			}
+		}
+		owners[curBranch] = owner
+		curPath = ""
+		curBranch = ""
+	}
+
+	for _, rawLine := range strings.Split(out, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			flush()
+			continue
+		}
+		if strings.HasPrefix(line, "worktree ") {
+			flush()
+			curPath = strings.TrimSpace(strings.TrimPrefix(line, "worktree "))
+		} else if strings.HasPrefix(line, "branch ") {
+			ref := strings.TrimSpace(strings.TrimPrefix(line, "branch "))
+			if strings.HasPrefix(ref, "refs/heads/") {
+				curBranch = strings.TrimPrefix(ref, "refs/heads/")
+			}
+		}
+	}
+	flush()
+	return owners, nil
+}
+
+// CreateWorktree creates a git worktree for the project. By default (mode="new")
+// it creates a new branch; with mode="existing" it checks out an existing local
+// branch that is not already checked out in another worktree.
 // The project must be the root of a git work tree. The directory is created by
 // git; an existing target is never reused or overwritten.
 func (s *Service) CreateWorktree(ctx context.Context, projectID uint, input CreateWorktreeInput) (Worktree, error) {
@@ -108,6 +208,18 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID uint, input Crea
 	}
 	if err := s.requireGitRoot(ctx, row.Path); err != nil {
 		return Worktree{}, err
+	}
+
+	mode := strings.TrimSpace(input.Mode)
+	if mode == "" {
+		mode = WorktreeCreateModeNew
+	}
+	if mode != WorktreeCreateModeNew && mode != WorktreeCreateModeExisting {
+		return Worktree{}, ErrInvalidWorktreeMode
+	}
+
+	if mode == WorktreeCreateModeExisting {
+		return s.createWorktreeExistingBranch(ctx, row, input)
 	}
 
 	var startPoint string
@@ -239,50 +351,168 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID uint, input Crea
 	return created, nil
 }
 
+// createWorktreeExistingBranch checks out an existing local branch in a new
+// worktree directory without creating a branch.
+func (s *Service) createWorktreeExistingBranch(ctx context.Context, row Project, input CreateWorktreeInput) (Worktree, error) {
+	branch := strings.TrimSpace(input.Branch)
+	if !validateBranchName(branch) {
+		return Worktree{}, ErrInvalidBranchName
+	}
+
+	if _, err := gitOutput(ctx, row.Path, "rev-parse", "--verify", "refs/heads/"+branch); err != nil {
+		return Worktree{}, fmt.Errorf("%w: %q", ErrBranchNotFound, branch)
+	}
+
+	if owners, err := s.listCheckedOutBranches(ctx, row.Path, row.ID); err == nil {
+		if owner, taken := owners[branch]; taken {
+			return Worktree{}, fmt.Errorf("%w: %s (%s)", ErrBranchCheckedOut, branch, owner.Path)
+		}
+	}
+
+	target, err := s.resolveWorktreeTarget(row, branch, strings.TrimSpace(input.Path))
+	if err != nil {
+		return Worktree{}, err
+	}
+
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return Worktree{}, fmt.Errorf("projects: create worktree parent for %q: %w", target, err)
+	}
+	if _, err := os.Lstat(target); err == nil {
+		return Worktree{}, fmt.Errorf("%w: %q", ErrWorktreeExists, target)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Worktree{}, fmt.Errorf("projects: inspect worktree target %q: %w", target, err)
+	}
+
+	if _, err := gitRun(ctx, row.Path, "worktree", "add", target, branch); err != nil {
+		_ = os.RemoveAll(target)
+		return Worktree{}, err
+	}
+
+	created, err := s.repo.CreateWorktree(Worktree{
+		ProjectID: row.ID,
+		Path:      target,
+		Branch:    branch,
+	})
+	if err != nil {
+		// Only remove the worktree directory we just created; never delete the
+		// caller's pre-existing branch.
+		_, _ = gitRun(ctx, row.Path, "worktree", "remove", "--force", target)
+		return Worktree{}, err
+	}
+	created.Available = directoryExists(created.Path)
+	return created, nil
+}
+
 // RemoveWorktree stops every live instance in the worktree, refuses a dirty
 // working tree, removes the directory through git, and finally drops the
 // platform record. The branch is deliberately kept.
 func (s *Service) RemoveWorktree(ctx context.Context, projectID, worktreeID uint) error {
+	_, err := s.RemoveWorktreeWithOptions(ctx, projectID, worktreeID, false)
+	return err
+}
+
+// RemoveWorktreeWithOptions stops every live instance in the worktree, refuses
+// a dirty working tree, removes the directory through git, drops the platform
+// record, and optionally attempts a safe `git branch -d` on the branch recorded
+// on the worktree. If removing the worktree succeeds but deleting the branch
+// fails (e.g. unmerged commits), it returns a partial-success result with err == nil.
+func (s *Service) RemoveWorktreeWithOptions(ctx context.Context, projectID, worktreeID uint, deleteBranch bool) (RemoveWorktreeResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	row, err := s.load(projectID)
 	if err != nil {
-		return err
+		return RemoveWorktreeResult{}, err
 	}
 	worktree, err := s.repo.GetWorktree(projectID, worktreeID)
 	if err != nil {
-		return err
+		return RemoveWorktreeResult{}, err
 	}
 
 	pathExists := directoryExists(worktree.Path)
+	var actualBranch string
 	if pathExists {
 		out, statusErr := gitOutputLimit(ctx, worktree.Path, 1<<20, "status", "--porcelain")
 		if statusErr != nil {
-			return statusErr
+			return RemoveWorktreeResult{}, statusErr
 		}
 		if strings.TrimSpace(out) != "" {
-			return fmt.Errorf("%w: %q", ErrWorktreeDirty, worktree.Path)
+			return RemoveWorktreeResult{}, fmt.Errorf("%w: %q", ErrWorktreeDirty, worktree.Path)
+		}
+		if deleteBranch {
+			actualBranch, _ = gitOutput(ctx, worktree.Path, "rev-parse", "--abbrev-ref", "HEAD")
 		}
 	}
 
 	if s.stopper == nil {
-		return fmt.Errorf("%w: no instance stopper is configured", ErrInstanceStop)
+		return RemoveWorktreeResult{}, fmt.Errorf("%w: no instance stopper is configured", ErrInstanceStop)
 	}
 	if err := s.stopper.StopProjectWorktreeInstances(ctx, projectID, worktreeID); err != nil {
-		return fmt.Errorf("%w: %v", ErrInstanceStop, err)
+		return RemoveWorktreeResult{}, fmt.Errorf("%w: %v", ErrInstanceStop, err)
 	}
 
 	if pathExists {
 		if _, err := gitRun(ctx, row.Path, "worktree", "remove", worktree.Path); err != nil {
-			return err
+			return RemoveWorktreeResult{}, err
 		}
 	} else {
 		// The directory is already gone; prune git's stale admin entry.
 		_, _ = gitRun(ctx, row.Path, "worktree", "prune")
 	}
 
-	return s.repo.DeleteWorktree(projectID, worktreeID)
+	if err := s.repo.DeleteWorktree(projectID, worktreeID); err != nil {
+		return RemoveWorktreeResult{}, err
+	}
+
+	result := RemoveWorktreeResult{
+		Removed: true,
+		Branch:  worktree.Branch,
+	}
+	if !deleteBranch {
+		return result, nil
+	}
+
+	mismatchNote := ""
+	if actualBranch != "" && actualBranch != worktree.Branch {
+		mismatchNote = fmt.Sprintf("工作树移除前实际处于分支 %s，已按创建时记录的分支 %s 处理。", actualBranch, worktree.Branch)
+	}
+
+	if owners, err := s.listCheckedOutBranches(ctx, row.Path, projectID); err == nil {
+		if owner, taken := owners[worktree.Branch]; taken {
+			result.BranchError = "branch_checked_out"
+			msg := fmt.Sprintf("分支 %s 仍在 %s 检出，已保留。", worktree.Branch, owner.Path)
+			if mismatchNote != "" {
+				msg = mismatchNote + " " + msg
+			}
+			result.BranchMessage = msg
+			return result, nil
+		}
+	}
+
+	if _, err := gitRun(ctx, row.Path, "branch", "-d", worktree.Branch); err != nil {
+		detail := strings.TrimSpace(strings.TrimPrefix(err.Error(), ErrGitOperationFailed.Error()+": "))
+		lowerDetail := strings.ToLower(detail)
+		if strings.Contains(lowerDetail, "not fully merged") || strings.Contains(detail, "没有完全合并") {
+			result.BranchError = "branch_not_merged"
+		} else {
+			result.BranchError = "branch_delete_failed"
+		}
+		if detail == "" {
+			detail = err.Error()
+		}
+		if mismatchNote != "" {
+			result.BranchMessage = mismatchNote + " " + detail
+		} else {
+			result.BranchMessage = detail
+		}
+		return result, nil
+	}
+
+	result.BranchDeleted = true
+	if mismatchNote != "" {
+		result.BranchMessage = mismatchNote
+	}
+	return result, nil
 }
 
 // ResolveWorktreeDirectory returns the canonical working directory of one

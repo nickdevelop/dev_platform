@@ -147,6 +147,12 @@ func respondServiceError(c *gin.Context, err error) {
 		respondError(c, http.StatusBadRequest, "invalid_commit_ref")
 	case errors.Is(err, ErrCommitNotFound):
 		respondError(c, http.StatusNotFound, "commit_not_found")
+	case errors.Is(err, ErrBranchNotFound):
+		respondError(c, http.StatusNotFound, "branch_not_found")
+	case errors.Is(err, ErrBranchCheckedOut):
+		httpx.RespondErrorWithMessage(c, http.StatusConflict, "branch_checked_out", strings.TrimPrefix(err.Error(), ErrBranchCheckedOut.Error()+": "))
+	case errors.Is(err, ErrInvalidWorktreeMode):
+		respondError(c, http.StatusBadRequest, "invalid_worktree_mode")
 	case errors.Is(err, ErrGitOperationFailed):
 		if detail, ok := strings.CutPrefix(err.Error(), ErrGitOperationFailed.Error()+": "); ok && strings.TrimSpace(detail) != "" {
 			httpx.RespondErrorWithMessage(c, http.StatusBadRequest, "git_operation_failed", strings.TrimSpace(detail))
@@ -391,7 +397,9 @@ func (s *Service) handleCreateWorktree(c *gin.Context) {
 }
 
 // handleRemoveWorktree stops the worktree's instances, removes its directory
-// through git and drops the platform record. The branch is kept.
+// through git and drops the platform record. When ?deleteBranch=true is passed,
+// it attempts a safe `git branch -d` on the recorded branch and returns a 200
+// JSON result reporting whether the branch was deleted or kept.
 func (s *Service) handleRemoveWorktree(c *gin.Context) {
 	id, ok := projectID(c)
 	if !ok {
@@ -401,8 +409,15 @@ func (s *Service) handleRemoveWorktree(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := s.RemoveWorktree(c.Request.Context(), id, worktreeID); err != nil {
+	rawDelete := strings.TrimSpace(c.Query("deleteBranch"))
+	deleteBranch := rawDelete == "true" || rawDelete == "1"
+	result, err := s.RemoveWorktreeWithOptions(c.Request.Context(), id, worktreeID, deleteBranch)
+	if err != nil {
 		respondServiceError(c, err)
+		return
+	}
+	if deleteBranch {
+		c.JSON(http.StatusOK, result)
 		return
 	}
 	c.Status(http.StatusNoContent)

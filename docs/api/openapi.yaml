@@ -1207,7 +1207,10 @@ paths:
       description: >-
         Stops every live agent instance in the worktree, refuses to remove a
         working tree with uncommitted or untracked changes, removes the directory
-        through git, and drops the platform record. The branch is kept.
+        through git, and drops the platform record. By default the branch is kept;
+        when deleteBranch=true is supplied, a safe `git branch -d` is attempted
+        on the branch recorded when the worktree was created, returning 200 with
+        partial-success status if the branch cannot be safely deleted.
       operationId: removeProjectWorktree
       security:
         - cookieAuth: []
@@ -1215,7 +1218,20 @@ paths:
         - $ref: '#/components/parameters/ProjectId'
         - $ref: '#/components/parameters/WorktreeIdPath'
         - $ref: '#/components/parameters/CSRFToken'
+        - name: deleteBranch
+          in: query
+          required: false
+          description: When true, attempt a safe `git branch -d` on the worktree's recorded branch after removing the worktree.
+          schema:
+            type: boolean
+            default: false
       responses:
+        '200':
+          description: Worktree removed with safe branch deletion outcome (when deleteBranch=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoveProjectWorktreeResult'
         '204':
           description: Worktree removed.
         '401':
@@ -1583,6 +1599,10 @@ paths:
                       type: string
                   current:
                     type: string
+                  checkedOut:
+                    type: object
+                    additionalProperties:
+                      $ref: '#/components/schemas/BranchCheckoutOwner'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -7509,17 +7529,28 @@ components:
       required:
         - branch
       properties:
+        mode:
+          type: string
+          enum: [new, existing]
+          default: new
+          description: >-
+            "new" creates a new branch (default); "existing" checks out an
+            existing local branch that is not already checked out elsewhere.
         branch:
           type: string
           description: >-
-            New branch to create and check out in the worktree. Accepts any
-            branch name supported by git (including Chinese, Japanese, emoji);
-            only empty values and a leading `-` (which git would read as a CLI
-            option) are rejected before invoking git, and git's own rejections
-            are passed through in `git_operation_failed.message`.
+            New branch (mode="new") or existing local branch (mode="existing")
+            to check out in the worktree. Accepts any branch name supported by
+            git (including Chinese, Japanese, emoji); only empty values and a
+            leading `-` (which git would read as a CLI option) are rejected
+            before invoking git, and git's own rejections are passed through in
+            `git_operation_failed.message`.
         baseBranch:
           type: string
-          description: Branch to start from; omitted means HEAD. Same rules as branch.
+          description: Branch to start from in mode="new"; omitted means HEAD.
+        commit:
+          type: string
+          description: Commit ID or ref to start from in mode="new".
         path:
           type: string
           description: >-
@@ -7527,6 +7558,39 @@ components:
             directory. The target must not exist and must be outside the project
             working tree.
       additionalProperties: false
+    BranchCheckoutOwner:
+      type: object
+      required:
+        - branch
+        - path
+        - kind
+      properties:
+        branch:
+          type: string
+        path:
+          type: string
+        kind:
+          type: string
+          enum: [main, managed, external]
+        worktreeId:
+          type: integer
+    RemoveProjectWorktreeResult:
+      type: object
+      required:
+        - removed
+        - branch
+        - branchDeleted
+      properties:
+        removed:
+          type: boolean
+        branch:
+          type: string
+        branchDeleted:
+          type: boolean
+        branchError:
+          type: string
+        branchMessage:
+          type: string
     ProjectDisplayConfig:
       type: object
       required:

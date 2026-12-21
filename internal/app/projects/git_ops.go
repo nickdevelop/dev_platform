@@ -212,8 +212,9 @@ func (s *Service) CommitChanges(ctx context.Context, projectID uint, message str
 
 // GitBranchesResult represents the branch list and current active branch.
 type GitBranchesResult struct {
-	Branches []string `json:"branches"`
-	Current  string   `json:"current"`
+	Branches   []string                       `json:"branches"`
+	Current    string                         `json:"current"`
+	CheckedOut map[string]BranchCheckoutOwner `json:"checkedOut,omitempty"`
 }
 
 // ListBranches returns all local branches and the currently checked out branch.
@@ -251,6 +252,12 @@ func (s *Service) ListBranches(ctx context.Context, projectID uint, worktreeID .
 			branchName = strings.TrimSpace(strings.TrimPrefix(line, "+ "))
 		}
 		result.Branches = append(result.Branches, branchName)
+	}
+
+	if row, err := s.load(projectID); err == nil {
+		if owners, ownerErr := s.listCheckedOutBranches(ctx, row.Path, projectID); ownerErr == nil && len(owners) > 0 {
+			result.CheckedOut = owners
+		}
 	}
 
 	return result, nil

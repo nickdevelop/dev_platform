@@ -8,6 +8,7 @@ import {
   removeProjectWorktree,
   type CreateWorktreeBody,
   type ProjectWorktree,
+  type RemoveWorktreeResult,
 } from '../api/worktrees'
 
 export const useWorktreesStore = defineStore('worktrees', {
@@ -73,13 +74,18 @@ export const useWorktreesStore = defineStore('worktrees', {
       return created
     },
 
-    async remove(projectId: number, worktreeId: number): Promise<void> {
-      await removeProjectWorktree(projectId, worktreeId)
+    async remove(
+      projectId: number,
+      worktreeId: number,
+      deleteBranch = false,
+    ): Promise<RemoveWorktreeResult | void> {
+      const result = await removeProjectWorktree(projectId, worktreeId, deleteBranch)
       this.byProject = {
         ...this.byProject,
         [projectId]: (this.byProject[projectId] ?? []).filter((entry) => entry.id !== worktreeId),
       }
       this.revision += 1
+      return result
     },
 
     invalidate(projectId: number) {
