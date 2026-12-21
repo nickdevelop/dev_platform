@@ -4,9 +4,11 @@ import {
   createKnowledgeDir,
   deleteKnowledgeBase,
   deleteKnowledgeNode,
+  deleteKnowledgeSuggestion,
   getKnowledgeTree,
   getKnowledgeWorkspace,
   listKnowledgeBases,
+  listKnowledgeSuggestions,
   moveKnowledgeNode,
   readKnowledgeDoc,
   renameKnowledgeNode,
@@ -15,6 +17,7 @@ import {
   type CreateKnowledgeBaseBody,
   type KnowledgeBase,
   type KnowledgeDocDetail,
+  type KnowledgeDocSuggestion,
   type KnowledgeTreeNode,
   type KnowledgeWorkspaceInfo,
   type MoveKnowledgeNodeBody,
@@ -75,6 +78,9 @@ export const useKnowledgeStore = defineStore('knowledge', {
     draftContent: '',
     viewMode: 'preview' as DocViewMode,
     aiDrawerOpen: false,
+    pendingOrganizerDraft: null as string | null,
+    activeSuggestions: [] as KnowledgeDocSuggestion[],
+    suggestionsLoading: false,
     expandedFolders: {} as Record<string, boolean>,
     kbSearch: '',
     treeFilter: '',
@@ -171,7 +177,36 @@ export const useKnowledgeStore = defineStore('knowledge', {
       this.draftContent = ''
       this.saveError = ''
       this.treeFilter = ''
+      this.activeSuggestions = []
       await this.loadTree(slug, { selectFirstIfEmpty: true })
+    },
+
+    async loadSuggestions(slug: string, path: string): Promise<KnowledgeDocSuggestion[]> {
+      this.suggestionsLoading = true
+      try {
+        const res = await listKnowledgeSuggestions(slug, path)
+        const list = res.suggestions ?? []
+        if (slug === this.activeKbSlug && path === this.activeDocPath) {
+          this.activeSuggestions = list
+        }
+        return list
+      } catch {
+        if (slug === this.activeKbSlug && path === this.activeDocPath) {
+          this.activeSuggestions = []
+        }
+        return []
+      } finally {
+        this.suggestionsLoading = false
+      }
+    },
+
+    async rejectSuggestion(inboxPath: string): Promise<void> {
+      await deleteKnowledgeSuggestion(inboxPath)
+      this.activeSuggestions = this.activeSuggestions.filter((s) => s.inboxPath !== inboxPath)
+      await this.loadBases()
+      if (this.trees['inbox']) {
+        await this.loadTree('inbox')
+      }
     },
 
     async openDoc(slug: string, path: string): Promise<KnowledgeDocDetail> {
@@ -183,6 +218,7 @@ export const useKnowledgeStore = defineStore('knowledge', {
           this.activeDocPath = doc.path
           this.activeDoc = doc
           this.draftContent = doc.content
+          void this.loadSuggestions(slug, doc.path)
         }
         return doc
       } finally {
@@ -323,7 +359,10 @@ export const useKnowledgeStore = defineStore('knowledge', {
           this.activeDocPath = null
           this.activeDoc = null
           this.draftContent = ''
+          this.activeSuggestions = []
         }
+      } else if (this.activeDocPath) {
+        await this.loadSuggestions(slug, this.activeDocPath)
       }
     },
 
@@ -351,6 +390,17 @@ export const useKnowledgeStore = defineStore('knowledge', {
 
     setAiDrawerOpen(open: boolean) {
       this.aiDrawerOpen = open
+    },
+
+    openOrganizerWithPrompt(prompt: string) {
+      this.pendingOrganizerDraft = prompt
+      this.aiDrawerOpen = true
+    },
+
+    consumePendingOrganizerDraft(): string | null {
+      const text = this.pendingOrganizerDraft
+      this.pendingOrganizerDraft = null
+      return text
     },
   },
 })

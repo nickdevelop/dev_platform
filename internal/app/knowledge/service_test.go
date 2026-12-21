@@ -229,7 +229,7 @@ func TestMCPProviderSaveToInbox(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(tools) != 2 || tools[0].Name != ToolSaveToInbox || tools[1].Name != ToolReadDoc {
+	if len(tools) != 3 || tools[0].Name != ToolSaveToInbox || tools[1].Name != ToolReadDoc || tools[2].Name != ToolSuggestEdit {
 		t.Fatalf("unexpected tools: %+v", tools)
 	}
 
@@ -296,5 +296,70 @@ func TestMCPProviderReadDoc(t *testing.T) {
 	missingRes, err := provider.CallTool(context.Background(), ToolReadDoc, json.RawMessage(`{"kb":"inbox","path":"missing.md"}`), coremcp.ExecutionMeta{})
 	if err != nil || !missingRes.IsError {
 		t.Fatalf("expected error result for missing doc, got (%+v, %v)", missingRes, err)
+	}
+}
+
+func TestMCPProviderSuggestEditLifecycle(t *testing.T) {
+	svc, _, _ := newTestEnv(t)
+	fixedNow := time.Date(2026, 12, 21, 10, 30, 0, 0, time.Local)
+	svc.now = func() time.Time { return fixedNow }
+
+	if _, err := svc.CreateBase(CreateBaseInput{Slug: "specs", Name: "规范库"}); err != nil {
+		t.Fatalf("CreateBase: %v", err)
+	}
+	if _, err := svc.SaveDoc("specs", SaveDocInput{
+		Path:    "architecture/api.md",
+		Content: "# API 规范\n\n默认超时 5s。\n",
+	}); err != nil {
+		t.Fatalf("SaveDoc: %v", err)
+	}
+
+	provider := NewMCPProvider(svc)
+	args := json.RawMessage(`{"kb":"specs","path":"architecture/api.md","title":"修正超时默认值","suggestion":"默认超时已调整为 30s。","tags":["API","修订"]}`)
+	res, err := provider.CallTool(context.Background(), ToolSuggestEdit, args, coremcp.ExecutionMeta{SessionID: "sess-200"})
+	if err != nil || res.IsError {
+		t.Fatalf("CallTool suggest failed: (%+v, %v)", res, err)
+	}
+	var out SuggestEditResult
+	if err := json.Unmarshal([]byte(res.ExtractText()), &out); err != nil {
+		t.Fatalf("decode suggest result: %v", err)
+	}
+	if out.KBSlug != InboxSlug || out.TargetKB != "specs" || out.TargetPath != "architecture/api.md" {
+		t.Fatalf("unexpected suggest result: %+v", out)
+	}
+	if out.TargetURL != "/knowledge/specs?doc=architecture%2Fapi.md" {
+		t.Fatalf("unexpected target_url: %q", out.TargetURL)
+	}
+
+	list, err := svc.ListSuggestions("specs", "architecture/api.md")
+	if err != nil {
+		t.Fatalf("ListSuggestions: %v", err)
+	}
+	if len(list) != 1 || list[0].InboxPath != out.Filename || list[0].SourceSession != "sess-200" {
+		t.Fatalf("unexpected suggestions: %+v", list)
+	}
+	if !strings.Contains(list[0].Content, "默认超时已调整为 30s") {
+		t.Fatalf("unexpected suggestion content: %q", list[0].Content)
+	}
+
+	// Rejecting deletes the inbox file and clears the comment list.
+	if err := svc.DeleteSuggestion(out.Filename); err != nil {
+		t.Fatalf("DeleteSuggestion: %v", err)
+	}
+	listAfter, err := svc.ListSuggestions("specs", "architecture/api.md")
+	if err != nil {
+		t.Fatalf("ListSuggestions after delete: %v", err)
+	}
+	if len(listAfter) != 0 {
+		t.Fatalf("expected 0 suggestions after delete, got %+v", listAfter)
+	}
+
+	// Regular inbox note cannot be deleted via DeleteSuggestion.
+	saved, err := svc.SaveToInbox(SaveToInboxInput{Title: "普通笔记", Content: "正文"})
+	if err != nil {
+		t.Fatalf("SaveToInbox: %v", err)
+	}
+	if err := svc.DeleteSuggestion(saved.Filename); err == nil {
+		t.Fatalf("expected error deleting non-suggestion inbox file")
 	}
 }

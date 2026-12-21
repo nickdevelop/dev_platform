@@ -21,6 +21,8 @@ func (s *Service) RegisterRoutes(r gin.IRouter) {
 		kb.GET("/bases/:slug/tree", s.handleTree)
 		kb.GET("/bases/:slug/doc", s.handleReadDoc)
 		kb.PUT("/bases/:slug/doc", s.handleSaveDoc)
+		kb.GET("/bases/:slug/suggestions", s.handleListSuggestions)
+		kb.DELETE("/suggestions", s.handleDeleteSuggestion)
 		kb.POST("/bases/:slug/dirs", s.handleCreateDir)
 		kb.POST("/nodes/rename", s.handleRenameNode)
 		kb.POST("/nodes/move", s.handleMoveNode)
@@ -184,6 +186,23 @@ func (s *Service) handleMoveNode(c *gin.Context) {
 
 func (s *Service) handleDeleteNode(c *gin.Context) {
 	if err := s.DeleteNode(c.Param("slug"), c.Query("path")); err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"deleted": true})
+}
+
+func (s *Service) handleListSuggestions(c *gin.Context) {
+	suggestions, err := s.ListSuggestions(c.Param("slug"), c.Query("path"))
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"suggestions": suggestions})
+}
+
+func (s *Service) handleDeleteSuggestion(c *gin.Context) {
+	if err := s.DeleteSuggestion(c.Query("inboxPath")); err != nil {
 		respondServiceError(c, err)
 		return
 	}

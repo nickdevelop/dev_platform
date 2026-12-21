@@ -23,7 +23,6 @@ const emit = defineEmits<{
   'new-doc': [parentDir: string]
   'new-folder': [parentDir: string]
   'rename-node': [node: KnowledgeTreeNode]
-  'move-node': [node: KnowledgeTreeNode]
 }>()
 
 const store = useKnowledgeStore()
@@ -227,22 +226,13 @@ async function onDeleteNode(node: KnowledgeTreeNode) {
 
         <span class="tree-label" :title="row.node.name">{{ row.node.name }}</span>
 
-        <div class="tree-actions" @click.stop>
+        <div v-if="row.node.type === 'folder'" class="tree-actions" @click.stop>
           <el-button
-            v-if="row.node.type === 'folder'"
             link
             size="small"
             :icon="Plus"
             title="在此新建文档"
             @click="emit('new-doc', row.node.path)"
-          />
-          <el-button
-            v-else
-            link
-            size="small"
-            :icon="ArrowRight"
-            title="移动 / 归档"
-            @click="emit('move-node', row.node)"
           />
           <el-button
             link
@@ -386,7 +376,9 @@ async function onDeleteNode(node: KnowledgeTreeNode) {
 .tree-actions {
   display: none;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
+  margin-left: auto;
   flex-shrink: 0;
 }
 

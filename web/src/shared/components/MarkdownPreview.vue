@@ -118,6 +118,10 @@ async function onPreviewClick(event: MouseEvent) {
   }
 
   event.preventDefault()
+  if (href.startsWith('/knowledge/')) {
+    emit('open-file', href)
+    return
+  }
   const baseDir = getDirectory(props.filePath)
   const resolved = resolveRelativePath(baseDir, href)
   emit('open-file', resolved)

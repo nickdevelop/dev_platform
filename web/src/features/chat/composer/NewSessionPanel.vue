@@ -1362,13 +1362,15 @@ async function createSession() {
 .new-session {
   display: flex;
   justify-content: center;
-  padding: 3rem 1rem;
+  align-items: center;
+  padding: 2rem 1rem;
   min-height: 100%;
   box-sizing: border-box;
 }
 
 .new-session-inner {
   width: min(48rem, 100%);
+  margin: auto 0;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;

@@ -146,9 +146,11 @@ async function onSwitchBase(nextSlug: string) {
           @new-doc="nodeDialogContext = { mode: 'new-doc', parentDir: $event }"
           @new-folder="nodeDialogContext = { mode: 'new-folder', parentDir: $event }"
           @rename-node="nodeDialogContext = { mode: 'rename', node: $event }"
-          @move-node="movingNode = $event"
         />
-        <KnowledgeDocPane @move-doc="movingNode = $event" />
+        <KnowledgeDocPane
+          @move-doc="movingNode = $event"
+          @rename-doc="nodeDialogContext = { mode: 'rename', node: $event }"
+        />
       </div>
     </div>
 

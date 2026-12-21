@@ -8,6 +8,8 @@ import { useKnowledgeStore } from '../stores/knowledge'
 import { useSessionsStore } from '../stores/sessions'
 import KnowledgeView from '../features/knowledge/KnowledgeView.vue'
 import KnowledgeDocPane from '../features/knowledge/KnowledgeDocPane.vue'
+import KnowledgeTreePane from '../features/knowledge/KnowledgeTreePane.vue'
+import { listKnowledgeSuggestions, deleteKnowledgeSuggestion } from '../api/knowledge'
 
 vi.mock('../api/knowledge', () => ({
   getKnowledgeWorkspace: vi.fn(async () => ({
@@ -83,6 +85,8 @@ vi.mock('../api/knowledge', () => ({
   renameKnowledgeNode: vi.fn(),
   moveKnowledgeNode: vi.fn(),
   deleteKnowledgeNode: vi.fn(),
+  listKnowledgeSuggestions: vi.fn(async () => ({ suggestions: [] })),
+  deleteKnowledgeSuggestion: vi.fn(async () => ({ deleted: true })),
 }))
 
 describe('knowledge feature', () => {
@@ -233,5 +237,74 @@ describe('knowledge feature', () => {
 
     await store.saveCurrentDoc()
     expect(store.isDirty).toBe(false)
+  })
+
+  it('hides hover actions on file nodes while keeping folder actions in KnowledgeTreePane', async () => {
+    const store = useKnowledgeStore()
+    await store.initialize()
+    await store.selectBase('arch-specs')
+
+    const wrapper = mount(KnowledgeTreePane)
+    await flushPromises()
+
+    const folderRow = wrapper.find('[data-test="tree-node-backend"]')
+    const fileRow = wrapper.find('[data-test="tree-node-backend/boundaries.md"]')
+    expect(folderRow.find('.tree-actions').exists()).toBe(true)
+    expect(fileRow.find('.tree-actions').exists()).toBe(false)
+  })
+
+  it('emits rename-doc from KnowledgeDocPane toolbar and handles suggestion accept/reject', async () => {
+    vi.mocked(listKnowledgeSuggestions).mockResolvedValueOnce({
+      suggestions: [
+        {
+          inboxPath: '2026-12-21-suggest-timeout.md',
+          title: '修正超时默认值',
+          content: '默认超时已改为 30s。',
+          targetKb: 'arch-specs',
+          targetPath: 'backend/boundaries.md',
+          targetUrl: '/knowledge/arch-specs?doc=backend%2Fboundaries.md',
+          sourceSession: 'sess-200',
+          createdAt: '2026-12-21 10:30',
+        },
+      ],
+    })
+
+    const router = createAppRouter()
+    await router.push('/knowledge/arch-specs')
+    await router.isReady()
+
+    const store = useKnowledgeStore()
+    await store.initialize()
+    await store.selectBase('arch-specs')
+
+    const wrapper = mount(KnowledgeDocPane, {
+      global: {
+        plugins: [router],
+        stubs: {
+          CodeView: {
+            name: 'CodeView',
+            props: ['content', 'filePath'],
+            template: '<div data-test="stub-code-view" />',
+          },
+        },
+      },
+    })
+    await flushPromises()
+
+    const renameBtn = wrapper.find('[data-test="doc-rename-btn"]')
+    expect(renameBtn.exists()).toBe(true)
+    await renameBtn.trigger('click')
+    expect(wrapper.emitted('rename-doc')).toHaveLength(1)
+
+    expect(wrapper.find('[data-test="doc-suggestions-panel"]').exists()).toBe(true)
+    await wrapper.find('[data-test="suggestion-accept-btn"]').trigger('click')
+    expect(store.aiDrawerOpen).toBe(true)
+    expect(store.pendingOrganizerDraft).toContain('arch-specs/backend/boundaries.md')
+    expect(store.pendingOrganizerDraft).toContain('inbox/2026-12-21-suggest-timeout.md')
+    expect(store.pendingOrganizerDraft).toContain('修正超时默认值')
+
+    await store.rejectSuggestion('2026-12-21-suggest-timeout.md')
+    expect(deleteKnowledgeSuggestion).toHaveBeenCalledWith('2026-12-21-suggest-timeout.md')
+    expect(store.activeSuggestions).toHaveLength(0)
   })
 })

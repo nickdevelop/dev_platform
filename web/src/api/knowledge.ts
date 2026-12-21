@@ -143,9 +143,37 @@ export function moveKnowledgeNode(body: MoveKnowledgeNodeBody): Promise<MoveKnow
   return mutate<MoveKnowledgeNodeResult>('POST', '/knowledge/nodes/move', body)
 }
 
+export interface KnowledgeDocSuggestion {
+  inboxPath: string
+  title: string
+  content: string
+  targetKb: string
+  targetPath: string
+  targetUrl: string
+  sourceSession?: string
+  tags?: string[]
+  createdAt?: string
+}
+
 export function deleteKnowledgeNode(slug: string, path: string): Promise<{ deleted: boolean }> {
   return mutate<{ deleted: boolean }>(
     'DELETE',
     `/knowledge/bases/${encodeURIComponent(slug)}/nodes?path=${encodeURIComponent(path)}`,
+  )
+}
+
+export function listKnowledgeSuggestions(
+  slug: string,
+  path: string,
+): Promise<{ suggestions: KnowledgeDocSuggestion[] }> {
+  return get<{ suggestions: KnowledgeDocSuggestion[] }>(
+    `/knowledge/bases/${encodeURIComponent(slug)}/suggestions?path=${encodeURIComponent(path)}`,
+  )
+}
+
+export function deleteKnowledgeSuggestion(inboxPath: string): Promise<{ deleted: boolean }> {
+  return mutate<{ deleted: boolean }>(
+    'DELETE',
+    `/knowledge/suggestions?inboxPath=${encodeURIComponent(inboxPath)}`,
   )
 }

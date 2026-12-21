@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Document, MagicStick, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
@@ -103,6 +103,24 @@ watch(organizerProjectId, (pid) => {
     void loadOrganizerSessions()
   }
 })
+
+// Consume preset prompts triggered from document suggestion acceptance.
+watch(
+  () => store.pendingOrganizerDraft,
+  (pending) => {
+    if (!pending) return
+    const text = store.consumePendingOrganizerDraft()
+    if (!text) return
+    creatingNew.value = true
+    activeSessionId.value = null
+    draftText.value = text
+    void nextTick(() => {
+      const el = document.getElementById('kb-organizer-input') as HTMLTextAreaElement | null
+      el?.focus()
+    })
+  },
+  { immediate: true },
+)
 
 // Auto-refresh knowledge bases & active tree when a turn finishes or emits file changes.
 watch(

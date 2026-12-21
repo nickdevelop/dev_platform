@@ -90,7 +90,13 @@ type Frontmatter struct {
 	CreatedAt     string   `json:"createdAt,omitempty" yaml:"created_at,omitempty"`
 	SourceSession string   `json:"sourceSession,omitempty" yaml:"source_session,omitempty"`
 	Tags          []string `json:"tags,omitempty" yaml:"tags,omitempty"`
+	Kind          string   `json:"kind,omitempty" yaml:"kind,omitempty"`
+	TargetKB      string   `json:"targetKb,omitempty" yaml:"target_kb,omitempty"`
+	TargetPath    string   `json:"targetPath,omitempty" yaml:"target_path,omitempty"`
 }
+
+// SuggestionKind marks an inbox Markdown note as an edit suggestion comment.
+const SuggestionKind = "suggestion"
 
 // DocumentDetail is returned when reading or saving a Markdown document.
 type DocumentDetail struct {
@@ -176,6 +182,39 @@ type SaveToInboxResult struct {
 	KBSlug   string `json:"kb_slug"`
 	Filename string `json:"filename"`
 	Path     string `json:"path"`
+}
+
+// SuggestEditInput defines the payload for submitting a knowledge document edit suggestion.
+type SuggestEditInput struct {
+	KB            string   `json:"kb"`
+	Path          string   `json:"path"`
+	Title         string   `json:"title"`
+	Suggestion    string   `json:"suggestion"`
+	Tags          []string `json:"tags,omitempty"`
+	SourceSession string   `json:"-"`
+}
+
+// SuggestEditResult reports the persisted suggestion note and its target link.
+type SuggestEditResult struct {
+	KBSlug     string `json:"kb_slug"`
+	Filename   string `json:"filename"`
+	Path       string `json:"path"`
+	TargetKB   string `json:"target_kb"`
+	TargetPath string `json:"target_path"`
+	TargetURL  string `json:"target_url"`
+}
+
+// DocSuggestion represents an edit suggestion comment linked to a knowledge document.
+type DocSuggestion struct {
+	InboxPath     string   `json:"inboxPath"`
+	Title         string   `json:"title"`
+	Content       string   `json:"content"`
+	TargetKB      string   `json:"targetKb"`
+	TargetPath    string   `json:"targetPath"`
+	TargetURL     string   `json:"targetUrl"`
+	SourceSession string   `json:"sourceSession,omitempty"`
+	Tags          []string `json:"tags,omitempty"`
+	CreatedAt     string   `json:"createdAt,omitempty"`
 }
 
 // DocumentChangeKind identifies the lifecycle event emitted for future indexing extensions.

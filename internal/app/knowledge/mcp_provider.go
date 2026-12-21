@@ -15,6 +15,9 @@ const ToolSaveToInbox = "knowledge_save_to_inbox"
 // ToolReadDoc is the MCP tool name exposed to read a knowledge document in full.
 const ToolReadDoc = "knowledge_read"
 
+// ToolSuggestEdit is the MCP tool name exposed to submit an edit suggestion for a document.
+const ToolSuggestEdit = "knowledge_suggest_edit"
+
 // MCPProvider exposes knowledge inbox writing as a coremcp.ToolProvider.
 type MCPProvider struct {
 	service *Service
@@ -67,6 +70,26 @@ func (p *MCPProvider) ListTools(_ context.Context) ([]coremcp.Tool, error) {
 				ReadOnlyHint: boolPtr(true),
 			},
 		},
+		{
+			Name:        ToolSuggestEdit,
+			Description: "当发现指定知识库文档中的信息有误或需要补充修订时，提交一条修改建议。建议会保存在收集箱（inbox）并关联到目标文档，以评论形式展示在目标文档下方，供人工审核接受或拒绝。",
+			InputSchema: json.RawMessage(`{
+				"type": "object",
+				"properties": {
+					"kb": {"type": "string", "description": "目标知识库 slug（例如 inbox、specs）"},
+					"path": {"type": "string", "description": "目标文档在知识库内的相对路径（例如 architecture/api.md）"},
+					"title": {"type": "string", "description": "修改建议标题 / 问题概要（必填）"},
+					"suggestion": {"type": "string", "description": "具体修改建议与依据（Markdown 内容，必填）"},
+					"tags": {"type": "array", "items": {"type": "string"}, "description": "可选标签列表"}
+				},
+				"required": ["kb", "path", "title", "suggestion"]
+			}`),
+			Annotations: &coremcp.ToolAnnotations{
+				Title:           "提交知识库文档修改建议",
+				ReadOnlyHint:    boolPtr(false),
+				DestructiveHint: boolPtr(false),
+			},
+		},
 	}, nil
 }
 
@@ -80,6 +103,8 @@ func (p *MCPProvider) CallTool(_ context.Context, name string, args json.RawMess
 		return p.callSaveToInbox(args, meta)
 	case ToolReadDoc:
 		return p.callReadDoc(args)
+	case ToolSuggestEdit:
+		return p.callSuggestEdit(args, meta)
 	default:
 		return coremcp.TextResult(fmt.Sprintf("未知知识库工具: %s", name), true), nil
 	}
@@ -130,5 +155,35 @@ func (p *MCPProvider) callReadDoc(args json.RawMessage) (coremcp.CallToolResult,
 		return coremcp.TextResult(err.Error(), true), nil
 	}
 	encoded, _ := json.Marshal(doc)
+	return coremcp.TextResult(string(encoded), false), nil
+}
+
+func (p *MCPProvider) callSuggestEdit(args json.RawMessage, meta coremcp.ExecutionMeta) (coremcp.CallToolResult, error) {
+	var input struct {
+		KB         string   `json:"kb"`
+		Path       string   `json:"path"`
+		Title      string   `json:"title"`
+		Suggestion string   `json:"suggestion"`
+		Tags       []string `json:"tags"`
+	}
+	if err := json.Unmarshal(args, &input); err != nil {
+		return coremcp.TextResult(fmt.Sprintf("参数解析失败: %v", err), true), nil
+	}
+	source := strings.TrimSpace(meta.SessionID)
+	if source == "" {
+		source = strings.TrimSpace(meta.Source)
+	}
+	res, err := p.service.SuggestEdit(SuggestEditInput{
+		KB:            input.KB,
+		Path:          input.Path,
+		Title:         input.Title,
+		Suggestion:    input.Suggestion,
+		Tags:          input.Tags,
+		SourceSession: source,
+	})
+	if err != nil {
+		return coremcp.TextResult(err.Error(), true), nil
+	}
+	encoded, _ := json.Marshal(res)
 	return coremcp.TextResult(string(encoded), false), nil
 }

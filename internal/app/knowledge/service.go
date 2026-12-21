@@ -3,8 +3,10 @@ package knowledge
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -767,4 +769,261 @@ func (s *Service) SaveToInbox(input SaveToInboxInput) (SaveToInboxResult, error)
 		Filename: chosenName,
 		Path:     chosenPath,
 	}, nil
+}
+
+func buildDocTargetURL(kbSlug, relPath string) string {
+	return fmt.Sprintf("/knowledge/%s?doc=%s", url.PathEscape(kbSlug), url.QueryEscape(relPath))
+}
+
+func dedupeTags(tags []string) []string {
+	if len(tags) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(tags))
+	out := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		t := strings.TrimSpace(tag)
+		if t != "" && !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// SuggestEdit validates the target document and stores an edit suggestion Markdown note
+// in inbox/ with frontmatter linking back to the target document.
+func (s *Service) SuggestEdit(input SuggestEditInput) (SuggestEditResult, error) {
+	targetKB, err := validateSlug(input.KB)
+	if err != nil {
+		return SuggestEditResult{}, err
+	}
+	if _, err := s.repo.GetBySlug(targetKB); err != nil {
+		return SuggestEditResult{}, err
+	}
+	targetRel, err := cleanRelPath(input.Path, false)
+	if err != nil {
+		return SuggestEditResult{}, err
+	}
+	if !isAllowedExt(targetRel) {
+		return SuggestEditResult{}, ErrInvalidExt
+	}
+	targetKBDir, err := s.resolveKBDir(targetKB)
+	if err != nil {
+		return SuggestEditResult{}, err
+	}
+	targetFull, err := resolveWithinDir(targetKBDir, targetRel)
+	if err != nil {
+		return SuggestEditResult{}, err
+	}
+	info, err := os.Stat(targetFull)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return SuggestEditResult{}, ErrNodeNotFound
+		}
+		return SuggestEditResult{}, fmt.Errorf("knowledge: stat target %q: %w", targetRel, err)
+	}
+	if info.IsDir() {
+		return SuggestEditResult{}, ErrInvalidPath
+	}
+
+	title := strings.TrimSpace(input.Title)
+	if title == "" {
+		return SuggestEditResult{}, fmt.Errorf("%w: title is required", ErrInvalidName)
+	}
+	body := strings.TrimSpace(strings.ReplaceAll(input.Suggestion, "\r\n", "\n"))
+	if body == "" {
+		return SuggestEditResult{}, fmt.Errorf("%w: suggestion is required", ErrInvalidPath)
+	}
+
+	if _, err := s.repo.EnsureInbox(InboxSlug, InboxName, DefaultInboxDescription); err != nil {
+		return SuggestEditResult{}, err
+	}
+	inboxDir, err := s.resolveKBDir(InboxSlug)
+	if err != nil {
+		return SuggestEditResult{}, err
+	}
+	if err := os.MkdirAll(inboxDir, 0o755); err != nil {
+		return SuggestEditResult{}, fmt.Errorf("knowledge: ensure inbox dir: %w", err)
+	}
+
+	now := s.now()
+	targetURL := buildDocTargetURL(targetKB, targetRel)
+	fm := Frontmatter{
+		Title:         title,
+		CreatedAt:     formatDisplayTime(now),
+		SourceSession: strings.TrimSpace(input.SourceSession),
+		Tags:          dedupeTags(input.Tags),
+		Kind:          SuggestionKind,
+		TargetKB:      targetKB,
+		TargetPath:    targetRel,
+	}
+	header, err := renderFrontmatterBlock(fm)
+	if err != nil {
+		return SuggestEditResult{}, fmt.Errorf("knowledge: format suggestion frontmatter: %w", err)
+	}
+
+	content := fmt.Sprintf("%s> 关联文档：[%s/%s](%s)\n\n%s\n", header, targetKB, targetRel, targetURL, body)
+
+	datePrefix := now.Local().Format("2006-01-02")
+	slugPart := buildSafeSlug(title)
+	stem := datePrefix + "-suggest-" + slugPart
+
+	var chosenName string
+	var chosenPath string
+	for attempt := 1; attempt <= 999; attempt++ {
+		name := stem + ".md"
+		if attempt > 1 {
+			name = fmt.Sprintf("%s-%d.md", stem, attempt)
+		}
+		candidate, err := resolveWithinDir(inboxDir, name)
+		if err != nil {
+			return SuggestEditResult{}, err
+		}
+		if _, err := os.Stat(candidate); errors.Is(err, os.ErrNotExist) {
+			chosenName = name
+			chosenPath = candidate
+			break
+		}
+	}
+	if chosenPath == "" {
+		return SuggestEditResult{}, ErrNodeExists
+	}
+
+	if err := writeFileAtomic(chosenPath, []byte(content)); err != nil {
+		return SuggestEditResult{}, err
+	}
+	s.emitChanged(DocumentChangedEvent{
+		Kind:    DocumentSaved,
+		KBSlug:  InboxSlug,
+		RelPath: chosenName,
+	})
+	return SuggestEditResult{
+		KBSlug:     InboxSlug,
+		Filename:   chosenName,
+		Path:       chosenPath,
+		TargetKB:   targetKB,
+		TargetPath: targetRel,
+		TargetURL:  targetURL,
+	}, nil
+}
+
+// ListSuggestions scans inbox/ for suggestion notes targeting (kbSlug, relPath).
+func (s *Service) ListSuggestions(kbSlug, relPath string) ([]DocSuggestion, error) {
+	validSlug, err := validateSlug(kbSlug)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.repo.GetBySlug(validSlug); err != nil {
+		return nil, err
+	}
+	cleanRel, err := cleanRelPath(relPath, false)
+	if err != nil {
+		return nil, err
+	}
+
+	inboxDir, err := s.resolveKBDir(InboxSlug)
+	if err != nil {
+		return nil, err
+	}
+	var suggestions []DocSuggestion
+	err = filepath.WalkDir(inboxDir, func(fullPath string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			if errors.Is(walkErr, os.ErrNotExist) {
+				return nil
+			}
+			return walkErr
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if fullPath != inboxDir && strings.HasPrefix(name, ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasPrefix(name, ".") || !isAllowedExt(name) {
+			return nil
+		}
+		raw, err := os.ReadFile(fullPath)
+		if err != nil {
+			return nil
+		}
+		fm, body := parseFrontmatter(string(raw))
+		if fm.Kind != SuggestionKind || fm.TargetKB != validSlug || fm.TargetPath != cleanRel {
+			return nil
+		}
+		relInbox, err := filepath.Rel(inboxDir, fullPath)
+		if err != nil {
+			return nil
+		}
+		relInbox = filepath.ToSlash(relInbox)
+		createdAt := strings.TrimSpace(fm.CreatedAt)
+		if createdAt == "" {
+			if info, statErr := d.Info(); statErr == nil {
+				createdAt = formatDisplayTime(info.ModTime())
+			}
+		}
+		title := strings.TrimSpace(fm.Title)
+		if title == "" {
+			title = strings.TrimSuffix(filepath.Base(relInbox), filepath.Ext(relInbox))
+		}
+		suggestions = append(suggestions, DocSuggestion{
+			InboxPath:     relInbox,
+			Title:         title,
+			Content:       stripSuggestionLinkHeader(body),
+			TargetKB:      fm.TargetKB,
+			TargetPath:    fm.TargetPath,
+			TargetURL:     buildDocTargetURL(fm.TargetKB, fm.TargetPath),
+			SourceSession: strings.TrimSpace(fm.SourceSession),
+			Tags:          fm.Tags,
+			CreatedAt:     createdAt,
+		})
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("knowledge: scan inbox suggestions: %w", err)
+	}
+	sort.Slice(suggestions, func(i, j int) bool {
+		if suggestions[i].CreatedAt != suggestions[j].CreatedAt {
+			return suggestions[i].CreatedAt > suggestions[j].CreatedAt
+		}
+		return suggestions[i].InboxPath > suggestions[j].InboxPath
+	})
+	if suggestions == nil {
+		suggestions = []DocSuggestion{}
+	}
+	return suggestions, nil
+}
+
+func stripSuggestionLinkHeader(body string) string {
+	trimmed := strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+	if strings.HasPrefix(trimmed, "> 关联文档：") {
+		if idx := strings.Index(trimmed, "\n"); idx >= 0 {
+			return strings.TrimSpace(trimmed[idx+1:])
+		}
+		return ""
+	}
+	return trimmed
+}
+
+// DeleteSuggestion verifies that inboxPath refers to a suggestion note in inbox/ and deletes it.
+func (s *Service) DeleteSuggestion(inboxPath string) error {
+	cleanRel, err := cleanRelPath(inboxPath, false)
+	if err != nil {
+		return err
+	}
+	if !isAllowedExt(cleanRel) {
+		return ErrInvalidExt
+	}
+	doc, err := s.ReadDoc(InboxSlug, cleanRel)
+	if err != nil {
+		return err
+	}
+	if doc.Frontmatter.Kind != SuggestionKind {
+		return ErrInvalidTarget
+	}
+	return s.DeleteNode(InboxSlug, cleanRel)
 }

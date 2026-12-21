@@ -19,6 +19,12 @@ const routeSlug = computed(() =>
     : '',
 )
 
+const routeDocPath = computed(() =>
+  typeof route.query.doc === 'string' && route.query.doc.trim()
+    ? route.query.doc.trim()
+    : '',
+)
+
 async function syncFromRoute() {
   if (!store.basesLoaded) {
     await store.initialize()
@@ -28,6 +34,14 @@ async function syncFromRoute() {
   if (slug !== store.activeKbSlug || !store.trees[slug]) {
     await store.selectBase(slug)
   }
+  const docPath = routeDocPath.value
+  if (docPath && docPath !== store.activeDocPath) {
+    try {
+      await store.openDoc(slug, docPath)
+    } catch {
+      // Ignore missing or invalid query doc path.
+    }
+  }
 }
 
 onMounted(() => {
@@ -36,7 +50,7 @@ onMounted(() => {
   })
 })
 
-watch(routeSlug, () => {
+watch([routeSlug, routeDocPath], () => {
   void syncFromRoute().catch(() => {
     // Store records errors; prevent unhandled rejections.
   })

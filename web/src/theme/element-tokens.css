@@ -710,6 +710,15 @@ html .el-table .el-button + .el-button {
   margin-left: 0;
 }
 
+/* 知识库目录树悬浮操作按钮靠右紧凑排列 */
+html .tree-actions .el-button {
+  padding: 0 3px;
+}
+
+html .tree-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
 /* Row actions are the only way into a record, and the library gives a link
    button 2px of padding: the hit area is the glyph, and the gap between 复制 and
    编辑 answers nothing. Give them a real target that still fits the 24px tier. */
